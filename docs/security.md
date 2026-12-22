@@ -230,10 +230,12 @@ partly in place, the gap is named rather than implied away.
   Each force-release is audited under its own action, with the holder it
   was taken from. Deleting a subtree in which another actor holds a live
   claim is refused with `conflict` for everyone but an administrator.
-- **Deletion is recoverable.** Pages are soft-deleted with their revision
-  history. An administrator restores a deleted subtree with
-  `POST /api/v1/pages/{id}/restore`, which refuses rather than guesses when a
-  live page has taken one of its paths or its parent is gone or has moved.
+- **Deletion is recoverable.** Deleted pages and files wait in the trash of
+  their space, pages with their revision history. Whoever deleted one, or
+  somebody who runs the space, can restore it; the restore refuses rather than
+  guesses when a live page has taken one of the paths or the parent is gone or
+  has moved. Deleting for good is for people who run the space, never for a
+  token, and is audited.
 - **Rate limiting.** Agent tokens are rate-limited per token (not per IP,
   since an agent may sit behind a shared address), 60 requests per minute by
   default. Browser use of the API is not rate limited, but password sign-in

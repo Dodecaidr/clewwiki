@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { fileBlobs, pageFiles, pageFileVersions, pages } from '@clewwiki/db';
 import {
   blobKey,
@@ -16,11 +17,12 @@ import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { fileLimits, getFileStore } from './store';
+import { fileHref } from './urls';
 
 /**
- * Files attached to pages, in versions.
+ * Files, in versions: attached to a page, or in a folder of a space.
  *
- * A file is a name on a page. Putting bytes under a name the page already has
+ * A file is a name on a page or in a folder. Putting bytes under a name that is already there
  * — in any case — adds the next version of that file; putting the bytes it
  * already has as its latest version adds nothing. Nothing is ever changed in
  * place: going back to an old version adds a new one with the old bytes, so
@@ -65,7 +67,10 @@ export interface FileVersionRecord {
 export interface FileRecord {
   id: string;
   workspaceId: string;
-  pageId: string;
+  /** Null for a file of the space itself. */
+  pageId: string | null;
+  /** Where a file of the space is; empty at the top, and for a page's file. */
+  folder: string;
   name: string;
   latestVersion: number;
   createdAt: Date;
@@ -75,7 +80,7 @@ export interface FileRecord {
 }
 
 export interface FileAccess extends FileRecord {
-  /** The space whose visibility decides who may see the file: its page's. */
+  /** The space whose visibility decides who may see the file: its own, or its page's. */
   spaceId: string;
 }
 
@@ -98,6 +103,7 @@ const fileColumns = {
   id: pageFiles.id,
   workspaceId: pageFiles.workspaceId,
   pageId: pageFiles.pageId,
+  folder: pageFiles.folder,
   name: pageFiles.name,
   latestVersion: pageFiles.latestVersion,
   createdAt: pageFiles.createdAt,
@@ -120,6 +126,42 @@ export function checkFileName(raw: string): string {
   return name;
 }
 
+export const MAX_FOLDER_LENGTH = 300;
+const MAX_FOLDER_DEPTH = 8;
+
+/** Tidies a folder path and refuses one that is not made of plain names. */
+export function checkFolder(raw: string | null | undefined): string {
+  const parts = (raw ?? '')
+    .split('/')
+    .map((part) => normalizeFileName(part))
+    .filter((part) => part !== '');
+  for (const part of parts) {
+    const problem = fileNameProblem(part);
+    if (problem !== null) throw new PageServiceError('validation', problem, { folder: raw });
+  }
+  const folder = parts.join('/');
+  if (parts.length > MAX_FOLDER_DEPTH || [...folder].length > MAX_FOLDER_LENGTH) {
+    throw new PageServiceError(
+      'validation',
+      `A folder is at most ${MAX_FOLDER_DEPTH} levels deep and ${MAX_FOLDER_LENGTH} characters long`,
+      { folder: raw },
+    );
+  }
+  return folder;
+}
+
+/** The live file called `name` in a home, in any case. */
+export function namedIn(home: FileHome, name: string): SQL {
+  const place =
+    'pageId' in home
+      ? sql`${pageFiles.pageId} = ${home.pageId}`
+      : sql`${pageFiles.spaceId} = ${home.spaceId} and lower(${pageFiles.folder}) = lower(${home.folder})`;
+  return sql`(${place} and lower(${pageFiles.name}) = lower(${name}) and ${pageFiles.deletedAt} is null)`;
+}
+
+const homeColumns = (home: FileHome) =>
+  'pageId' in home ? { pageId: home.pageId } : { spaceId: home.spaceId, folder: home.folder };
+
 function checkNote(note: string | null | undefined): string | null {
   if (note === null || note === undefined) return null;
   const trimmed = note.trim();
@@ -141,9 +183,12 @@ export class FileTooLargeError extends Error {
   }
 }
 
+/** Where a file lives: on a page, or in a folder of a space. */
+export type FileHome = { pageId: string } | { spaceId: string; folder: string };
+
 export interface UploadFileInput {
   workspaceId: string;
-  pageId: string;
+  home: FileHome;
   name: string;
   body: ReadableStream<Uint8Array>;
   /** What the uploader said the file is; a label only, see `contentTypeOf`. */
@@ -202,12 +247,12 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
 
   try {
     return await getDatabase().transaction(async (tx) => {
-      await lockFileName(tx, input.pageId, name);
+      await lockFileName(tx, input.home, name);
 
       const [existing] = await tx
         .select(fileColumns)
         .from(pageFiles)
-        .where(and(eq(pageFiles.pageId, input.pageId), sql`lower(${pageFiles.name}) = lower(${name})`))
+        .where(namedIn(input.home, name))
         .limit(1);
 
       if (existing) {
@@ -235,7 +280,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
       if (usage?.held !== true && used + staged.byteSize > limits.storeBytes) {
         throw new PageServiceError(
           'conflict',
-          'The file store of this workspace is full; an administrator can raise FILES_STORE_MAX_MB or remove files',
+          'The file store of this workspace is full; an administrator can raise FILES_STORE_MAX_MB or delete files for good in the trash',
           { used_bytes: used, limit_bytes: limits.storeBytes },
         );
       }
@@ -262,7 +307,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
           .insert(pageFiles)
           .values({
             workspaceId: input.workspaceId,
-            pageId: input.pageId,
+            ...homeColumns(input.home),
             name,
             latestVersion: 1,
             createdByType: input.actor.type,
@@ -301,7 +346,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
           action: 'file.version_added',
           target: file.id,
           metadata: {
-            pageId: input.pageId,
+            ...homeColumns(input.home),
             name: file.name,
             version: version.version,
             bytes: version.byteSize,
@@ -324,8 +369,9 @@ type Tx = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0
  * The lock every writer of one file's versions takes, whatever it is doing —
  * upload, restore, import — so version numbers are handed out one at a time.
  */
-export async function lockFileName(tx: Tx, pageId: string, name: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`file:${pageId}:${name.toLowerCase()}`}, 0))`);
+export async function lockFileName(tx: Tx, home: FileHome, name: string): Promise<void> {
+  const place = 'pageId' in home ? home.pageId : `${home.spaceId}/${home.folder.toLowerCase()}`;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`file:${place}:${name.toLowerCase()}`}, 0))`);
 }
 
 /**
@@ -347,6 +393,15 @@ export async function touchBlob(tx: Tx, workspaceId: string, sha256: string, byt
     });
 }
 
+const liveFile = (input: { workspaceId: string; fileId: string }) =>
+  and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId), isNull(pageFiles.deletedAt));
+
+export function homeOf(row: { pageId: string | null; spaceId: string | null; folder: string }): FileHome {
+  if (row.pageId !== null) return { pageId: row.pageId };
+  if (row.spaceId !== null) return { spaceId: row.spaceId, folder: row.folder };
+  throw new Error('a file has neither a page nor a space');
+}
+
 /**
  * Adds a version with the bytes of an older one: going back without rewriting
  * what anybody has already downloaded. Restoring the version that is already
@@ -364,16 +419,16 @@ export async function restoreFileVersion(input: {
 
   return getDatabase().transaction(async (tx) => {
     const [named] = await tx
-      .select({ pageId: pageFiles.pageId, name: pageFiles.name })
+      .select({ pageId: pageFiles.pageId, spaceId: pageFiles.spaceId, folder: pageFiles.folder, name: pageFiles.name })
       .from(pageFiles)
-      .where(and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId)))
+      .where(liveFile(input))
       .limit(1);
     if (!named) throw new PageServiceError('not_found', 'File not found');
-    await lockFileName(tx, named.pageId, named.name);
+    await lockFileName(tx, homeOf(named), named.name);
     const [file] = await tx
       .select(fileColumns)
       .from(pageFiles)
-      .where(and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId)))
+      .where(liveFile(input))
       .limit(1);
     if (!file) throw new PageServiceError('not_found', 'File not found');
 
@@ -444,36 +499,43 @@ export async function restoreFileVersion(input: {
   });
 }
 
+/** The space a file is in, whichever way it is there. */
+export const fileSpace = sql<string>`coalesce(${pageFiles.spaceId}, ${pages.spaceId})`;
+
 /**
  * One file and the space that decides who sees it, or `null` for a file that
- * is not in this workspace or whose page has been deleted.
+ * is not in this workspace, is in the trash, or whose page has been deleted.
  */
 export async function getFileAccess(workspaceId: string, fileId: string): Promise<FileAccess | null> {
   const [row] = await getDatabase()
-    .select({ ...fileColumns, spaceId: pages.spaceId, latest: versionColumns })
+    .select({ ...fileColumns, spaceId: fileSpace, latest: versionColumns })
     .from(pageFiles)
-    .innerJoin(pages, and(eq(pages.id, pageFiles.pageId), sql`${pages.deletedAt} is null`))
+    .leftJoin(pages, eq(pages.id, pageFiles.pageId))
     .innerJoin(
       pageFileVersions,
       and(eq(pageFileVersions.fileId, pageFiles.id), eq(pageFileVersions.version, pageFiles.latestVersion)),
     )
-    .where(and(eq(pageFiles.id, fileId), eq(pageFiles.workspaceId, workspaceId)))
+    .where(
+      and(
+        eq(pageFiles.id, fileId),
+        eq(pageFiles.workspaceId, workspaceId),
+        isNull(pageFiles.deletedAt),
+        // A file whose page is in the trash is there with it.
+        isNull(pages.deletedAt),
+      ),
+    )
     .limit(1);
   return row ?? null;
 }
 
-/** The file called `name` on a page, in any case, or `null`. */
-export async function getFileByName(workspaceId: string, pageId: string, name: string): Promise<FileAccess | null> {
+/** The file called `name` in a home, in any case, or `null`. */
+export async function getFileByName(workspaceId: string, home: FileHome, name: string): Promise<FileAccess | null> {
   const normalized = normalizeFileName(name);
   const [row] = await getDatabase()
     .select({ id: pageFiles.id })
     .from(pageFiles)
     .where(
-      and(
-        eq(pageFiles.workspaceId, workspaceId),
-        eq(pageFiles.pageId, pageId),
-        sql`lower(${pageFiles.name}) = lower(${normalized})`,
-      ),
+      and(eq(pageFiles.workspaceId, workspaceId), namedIn(home, normalized)),
     )
     .limit(1);
   return row ? getFileAccess(workspaceId, row.id) : null;
@@ -488,7 +550,7 @@ export async function listPageFiles(workspaceId: string, pageId: string): Promis
       pageFileVersions,
       and(eq(pageFileVersions.fileId, pageFiles.id), eq(pageFileVersions.version, pageFiles.latestVersion)),
     )
-    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.pageId, pageId)))
+    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.pageId, pageId), isNull(pageFiles.deletedAt)))
     .orderBy(asc(sql`lower(${pageFiles.name})`));
 }
 
@@ -529,25 +591,18 @@ export async function openFileVersion(
   return requireStore().read(blobKey(workspaceId, version.sha256), range);
 }
 
-/**
- * Removes a file with every version of it. Like an image, this is not soft:
- * the usual reason to remove a file is what is in it. The bytes go with the
- * next sweep, unless another version somewhere still has them.
- */
+/** Puts a file in the trash, with every version of it. Nothing is lost until it is purged. */
 export async function deleteFile(input: { workspaceId: string; fileId: string; actor: FileActor }): Promise<boolean> {
   return getDatabase().transaction(async (tx) => {
-    // The hour before the sweep takes the bytes counts from now, not from when
-    // they were uploaded: a backup that dumped the database a moment ago still
-    // has to find them.
-    await tx.execute(sql`
-      update file_blobs set touched_at = now()
-      where workspace_id = ${input.workspaceId} and sha256 in (
-        select v.sha256 from page_file_versions v
-        where v.workspace_id = ${input.workspaceId} and v.file_id = ${input.fileId}
-      )`);
     const [removed] = await tx
-      .delete(pageFiles)
-      .where(and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId)))
+      .update(pageFiles)
+      .set({
+        deletedAt: new Date(),
+        deletedByType: input.actor.type,
+        deletedById: input.actor.id,
+        deletedByLabel: input.actor.label,
+      })
+      .where(liveFile(input))
       .returning({ id: pageFiles.id, pageId: pageFiles.pageId, name: pageFiles.name, versions: pageFiles.latestVersion });
     if (!removed) return false;
 
@@ -566,13 +621,303 @@ export async function deleteFile(input: { workspaceId: string; fileId: string; a
   });
 }
 
+/** A file in the trash, or `null`. Its page may be in the trash as well. */
+export async function getDeletedFile(
+  workspaceId: string,
+  fileId: string,
+): Promise<{ id: string; name: string; spaceId: string; deletedByType: string | null; deletedById: string | null } | null> {
+  const [row] = await getDatabase()
+    .select({
+      id: pageFiles.id,
+      name: pageFiles.name,
+      spaceId: fileSpace,
+      deletedByType: pageFiles.deletedByType,
+      deletedById: pageFiles.deletedById,
+    })
+    .from(pageFiles)
+    .leftJoin(pages, eq(pages.id, pageFiles.pageId))
+    .where(and(eq(pageFiles.id, fileId), eq(pageFiles.workspaceId, workspaceId), isNotNull(pageFiles.deletedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Takes a file out of the trash. Refused while a file of the same name has its place. */
+export async function undeleteFile(input: { workspaceId: string; fileId: string; actor: FileActor }): Promise<void> {
+  await getDatabase().transaction(async (tx) => {
+    const [row] = await tx
+      .select({ pageId: pageFiles.pageId, spaceId: pageFiles.spaceId, folder: pageFiles.folder, name: pageFiles.name })
+      .from(pageFiles)
+      .where(
+        and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId), isNotNull(pageFiles.deletedAt)),
+      )
+      .limit(1);
+    if (!row) throw new PageServiceError('not_found', 'File not found');
+    const home = homeOf(row);
+    await lockFileName(tx, home, row.name);
+    await refuseTakenName(tx, home, row.name);
+    await tx
+      .update(pageFiles)
+      .set({ deletedAt: null, deletedByType: null, deletedById: null, deletedByLabel: null, updatedAt: new Date() })
+      .where(eq(pageFiles.id, input.fileId));
+    await recordAudit(
+      {
+        workspaceId: input.workspaceId,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        action: 'file.undeleted',
+        target: input.fileId,
+        metadata: { name: row.name },
+      },
+      tx,
+    );
+  });
+}
+
+async function refuseTakenName(tx: Tx, home: FileHome, name: string, except?: string): Promise<void> {
+  const [taken] = await tx.select({ id: pageFiles.id }).from(pageFiles).where(namedIn(home, name)).limit(1);
+  if (taken && taken.id !== except) {
+    throw new PageServiceError('conflict', 'There is already a file with this name here', {
+      reason: 'name_taken',
+      file_id: taken.id,
+      name,
+    });
+  }
+}
+
+/**
+ * Removes a file from the trash with every version of it, for good. The bytes
+ * go with the next sweep, unless another version somewhere still has them.
+ */
+export async function purgeFile(input: { workspaceId: string; fileId: string; actor: FileActor }): Promise<boolean> {
+  return getDatabase().transaction(async (tx) => {
+    // The hour before the sweep takes the bytes counts from now, not from when
+    // they were uploaded: a backup that dumped the database a moment ago still
+    // has to find them.
+    await tx.execute(sql`
+      update file_blobs set touched_at = now()
+      where workspace_id = ${input.workspaceId} and sha256 in (
+        select v.sha256 from page_file_versions v
+        where v.workspace_id = ${input.workspaceId} and v.file_id = ${input.fileId}
+      )`);
+    const [removed] = await tx
+      .delete(pageFiles)
+      .where(
+        and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId), isNotNull(pageFiles.deletedAt)),
+      )
+      .returning({ id: pageFiles.id, pageId: pageFiles.pageId, name: pageFiles.name, versions: pageFiles.latestVersion });
+    if (!removed) return false;
+    await recordAudit(
+      {
+        workspaceId: input.workspaceId,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        action: 'file.purged',
+        target: removed.id,
+        metadata: { pageId: removed.pageId, name: removed.name, versions: removed.versions },
+      },
+      tx,
+    );
+    return true;
+  });
+}
+
+/**
+ * Renames a file, moves it to another folder, onto a page or off it. Its
+ * versions and its id stay; the address by name of a page's file changes.
+ */
+export async function moveFile(input: {
+  workspaceId: string;
+  fileId: string;
+  name?: string;
+  home?: FileHome;
+  actor: FileActor;
+}): Promise<void> {
+  const name = input.name === undefined ? undefined : checkFileName(input.name);
+  await getDatabase().transaction(async (tx) => {
+    const [row] = await tx
+      .select({ pageId: pageFiles.pageId, spaceId: pageFiles.spaceId, folder: pageFiles.folder, name: pageFiles.name })
+      .from(pageFiles)
+      .where(liveFile(input))
+      .limit(1)
+      .for('update');
+    if (!row) throw new PageServiceError('not_found', 'File not found');
+    const home = input.home ?? homeOf(row);
+    const next = name ?? row.name;
+    await lockFileName(tx, home, next);
+    await refuseTakenName(tx, home, next, input.fileId);
+    await tx
+      .update(pageFiles)
+      .set({
+        name: next,
+        pageId: 'pageId' in home ? home.pageId : null,
+        spaceId: 'pageId' in home ? null : home.spaceId,
+        folder: 'pageId' in home ? '' : home.folder,
+        updatedAt: new Date(),
+      })
+      .where(eq(pageFiles.id, input.fileId));
+    await recordAudit(
+      {
+        workspaceId: input.workspaceId,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        action: 'file.moved',
+        target: input.fileId,
+        metadata: { from: row, name: next, ...homeColumns(home) },
+      },
+      tx,
+    );
+  });
+}
+
+export interface SpaceFile extends FileAccess {
+  /** The page it is attached to, or null for a file of the space. */
+  page: { id: string; title: string } | null;
+}
+
+export type FileTypeFilter = 'image' | 'document' | 'archive' | 'other';
+export const FILE_TYPE_FILTERS: readonly FileTypeFilter[] = ['image', 'document', 'archive', 'other'];
+
+const EXTENSIONS = {
+  image: 'png|jpe?g|gif|webp|svg|heic|avif|bmp|tiff?',
+  document: 'pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|md|csv|pages|numbers|key',
+  archive: 'zip|tar|t?gz|bz2|xz|7z|rar|apk|aab|ipa|dmg|exe|msi|deb|rpm|jar',
+} as const;
+
+function typeCondition(type: FileTypeFilter): SQL {
+  if (type !== 'other') return sql`${pageFiles.name} ~* ${`\\.(${EXTENSIONS[type]})$`}`;
+  return sql`${pageFiles.name} !~* ${`\\.(${Object.values(EXTENSIONS).join('|')})$`}`;
+}
+
+export interface ListSpaceFilesOptions {
+  /** Part of a file's name. */
+  query?: string;
+  type?: FileTypeFilter;
+  /** Only the space's own files in this folder, not below it. */
+  folder?: string;
+  /** Only files attached to pages. */
+  attached?: boolean;
+  sort?: 'name' | 'updated' | 'size';
+  limit?: number;
+  offset?: number;
+}
+
+/** The files of a space, its own and those on its pages, without what is in the trash. */
+export async function listSpaceFiles(
+  workspaceId: string,
+  spaceId: string,
+  options: ListSpaceFilesOptions = {},
+): Promise<{ files: SpaceFile[]; more: boolean }> {
+  const limit = Math.min(Math.max(options.limit ?? 100, 1), 200);
+  const query = options.query?.trim().normalize('NFC') ?? '';
+  const rows = await getDatabase()
+    .select({
+      ...fileColumns,
+      spaceId: fileSpace,
+      latest: versionColumns,
+      pageTitle: pages.title,
+    })
+    .from(pageFiles)
+    .leftJoin(pages, eq(pages.id, pageFiles.pageId))
+    .innerJoin(
+      pageFileVersions,
+      and(eq(pageFileVersions.fileId, pageFiles.id), eq(pageFileVersions.version, pageFiles.latestVersion)),
+    )
+    .where(
+      and(
+        eq(pageFiles.workspaceId, workspaceId),
+        sql`${fileSpace} = ${spaceId}`,
+        isNull(pageFiles.deletedAt),
+        isNull(pages.deletedAt),
+        query === '' ? undefined : sql`strpos(lower(${pageFiles.name}), lower(${query})) > 0`,
+        options.type ? typeCondition(options.type) : undefined,
+        options.attached ? isNotNull(pageFiles.pageId) : undefined,
+        options.folder === undefined
+          ? undefined
+          : sql`${pageFiles.pageId} is null and lower(${pageFiles.folder}) = lower(${options.folder})`,
+      ),
+    )
+    .orderBy(
+      options.sort === 'updated'
+        ? desc(pageFiles.updatedAt)
+        : options.sort === 'size'
+          ? desc(pageFileVersions.byteSize)
+          : asc(sql`lower(${pageFiles.name})`),
+      asc(pageFiles.id),
+    )
+    .limit(limit + 1)
+    .offset(options.offset ?? 0);
+  return {
+    more: rows.length > limit,
+    files: rows.slice(0, limit).map(({ pageTitle, ...file }) => ({
+      ...file,
+      page: file.pageId === null ? null : { id: file.pageId, title: pageTitle ?? '' },
+    })),
+  };
+}
+
+/** The space's own files with their folders, all of them: what an export takes. */
+export async function listOwnFiles(workspaceId: string, spaceId: string): Promise<FileRecord[]> {
+  return getDatabase()
+    .select({ ...fileColumns, latest: versionColumns })
+    .from(pageFiles)
+    .innerJoin(
+      pageFileVersions,
+      and(eq(pageFileVersions.fileId, pageFiles.id), eq(pageFileVersions.version, pageFiles.latestVersion)),
+    )
+    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.spaceId, spaceId), isNull(pageFiles.deletedAt)))
+    .orderBy(asc(pageFiles.folder), asc(sql`lower(${pageFiles.name})`));
+}
+
+/** Every folder that has a file in it or below it, with how many are right in it. */
+export async function listSpaceFolders(
+  workspaceId: string,
+  spaceId: string,
+): Promise<Array<{ folder: string; count: number }>> {
+  const rows = await getDatabase()
+    .select({ folder: sql<string>`min(${pageFiles.folder})`, count: sql<number>`count(*)`.mapWith(Number) })
+    .from(pageFiles)
+    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.spaceId, spaceId), isNull(pageFiles.deletedAt)))
+    .groupBy(sql`lower(${pageFiles.folder})`);
+  const folders = new Map<string, { folder: string; count: number }>();
+  for (const row of rows) {
+    const parts = row.folder === '' ? [] : row.folder.split('/');
+    for (let depth = 0; depth <= parts.length; depth += 1) {
+      const folder = parts.slice(0, depth).join('/');
+      const known = folders.get(folder.toLowerCase()) ?? { folder, count: 0 };
+      if (depth === parts.length) known.count += row.count;
+      folders.set(folder.toLowerCase(), known);
+    }
+  }
+  return [...folders.values()].sort((a, b) => a.folder.localeCompare(b.folder));
+}
+
+/** The live pages whose text links to a file, by its name on its page or by its id. */
+export async function listFileUses(
+  workspaceId: string,
+  file: { id: string; pageId: string | null; name: string },
+): Promise<Array<{ id: string; title: string; spaceId: string }>> {
+  const addresses = [`/api/v1/files/${file.id}/`, ...(file.pageId === null ? [] : [fileHref(file.pageId, file.name)])];
+  return getDatabase()
+    .select({ id: pages.id, title: pages.title, spaceId: pages.spaceId })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.workspaceId, workspaceId),
+        isNull(pages.deletedAt),
+        or(...addresses.map((address) => sql`strpos(${pages.body}, ${address}) > 0`)),
+      ),
+    )
+    .orderBy(asc(pages.title))
+    .limit(50);
+}
+
 /** Every version of every file on a page, newest first: what the page's files panel shows. */
 export async function listFileVersionsForPage(workspaceId: string, pageId: string): Promise<FileVersionRecord[]> {
   return getDatabase()
     .select(versionColumns)
     .from(pageFileVersions)
     .innerJoin(pageFiles, eq(pageFiles.id, pageFileVersions.fileId))
-    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.pageId, pageId)))
+    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.pageId, pageId), isNull(pageFiles.deletedAt)))
     .orderBy(desc(pageFileVersions.version));
 }
 
@@ -609,11 +954,11 @@ export async function attachImportedFile(input: {
   const name = checkFileName(input.name);
 
   return getDatabase().transaction(async (tx) => {
-    await lockFileName(tx, input.pageId, name);
+    await lockFileName(tx, { pageId: input.pageId }, name);
     const [existing] = await tx
       .select(fileColumns)
       .from(pageFiles)
-      .where(and(eq(pageFiles.pageId, input.pageId), sql`lower(${pageFiles.name}) = lower(${name})`))
+      .where(namedIn({ pageId: input.pageId }, name))
       .limit(1);
 
     let file: Omit<FileRecord, 'latest'> | null = existing ?? null;

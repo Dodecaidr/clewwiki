@@ -123,3 +123,39 @@ export function spaceDevelopmentHref(key: string): string {
 export function spaceStreamHref(key: string, streamId: string): string {
   return `${spaceDevelopmentHref(key)}/${streamId}`;
 }
+
+export interface FilesView {
+  /** A folder of the space, empty for the files outside any. */
+  folder?: string;
+  /** Only the files attached to pages. */
+  pages?: boolean;
+  q?: string;
+  type?: string;
+  sort?: string;
+  offset?: number;
+}
+
+/** The files of a space, narrowed the way `view` says. */
+export function spaceFilesHref(spaceKey: string, view: FilesView = {}): string {
+  const query = new URLSearchParams();
+  if (view.folder !== undefined) query.set('folder', view.folder);
+  if (view.pages) query.set('in', 'pages');
+  if (view.q) query.set('q', view.q);
+  if (view.type) query.set('type', view.type);
+  if (view.sort && view.sort !== 'name') query.set('sort', view.sort);
+  if (view.offset) query.set('offset', String(view.offset));
+  const text = query.toString();
+  return `${spaceHref(spaceKey)}/files${text === '' ? '' : `?${text}`}`;
+}
+
+export function spaceFileHref(spaceKey: string, fileId: string): string {
+  return `${spaceHref(spaceKey)}/files/${fileId}`;
+}
+
+export function spaceTrashHref(spaceKey: string): string {
+  return `${spaceHref(spaceKey)}/trash`;
+}
+
+export function spaceArchiveHref(spaceKey: string): string {
+  return `${spaceHref(spaceKey)}/archive`;
+}

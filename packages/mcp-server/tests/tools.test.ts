@@ -60,6 +60,8 @@ describe('tool surface', () => {
       'wiki.mark_inbox_read',
       'wiki.check_anchors',
       'wiki.link_docs',
+      'wiki.place_page',
+      'wiki.archive_page',
       'wiki.list_files',
       'wiki.get_file',
       'wiki.upload_file',
@@ -71,7 +73,7 @@ describe('tool surface', () => {
       'wiki.get_stream',
       'wiki.update_stream',
     ]);
-    expect(TOOLS).toHaveLength(41);
+    expect(TOOLS).toHaveLength(43);
   });
 
   it('names every tool whose result carries text written by others', () => {
@@ -1002,6 +1004,50 @@ describe('files', () => {
     expect(seen[0]!.init.method).toBe('PUT');
     expect((seen[0]!.init.headers as Record<string, string>)['content-type']).toBe('text/plain; charset=utf-8');
     expect(new TextDecoder().decode(seen[0]!.init.body as Uint8Array)).toBe('Привет');
+  });
+
+  it('reaches the files of a space as well as those of a page, never both at once', async () => {
+    const seen: string[] = [];
+    const fetchMock = vi.fn(async (input: unknown, init: RequestInit) => {
+      seen.push(`${init.method} ${String(input).replace('https://wiki.example.com/api/v1', '')}`);
+      return jsonResponse(200, {});
+    }) as unknown as FetchLike;
+    const client = clientWith(fetchMock);
+
+    await tool('wiki.list_files').run(client, { space: 'MOBILE', folder: '', type: 'archive', offset: 100 });
+    await tool('wiki.upload_file').run(client, { space: 'MOBILE', folder: 'designs/2026', name: 'a.txt', content: 'x' });
+    expect(seen[0]).toMatch(/^GET \/spaces\/MOBILE\/files\?/);
+    expect(Object.fromEntries(new URLSearchParams(seen[0]!.split('?')[1]))).toEqual({ folder: '', type: 'archive', offset: '100' });
+    expect(seen[1]).toBe('PUT /spaces/MOBILE/files/a.txt?folder=designs%2F2026');
+
+    for (const [name, args] of [
+      ['wiki.list_files', {}],
+      ['wiki.list_files', { page_id: PAGE_ID, space: 'MOBILE' }],
+      ['wiki.list_files', { page_id: PAGE_ID, folder: 'designs' }],
+      ['wiki.upload_file', { name: 'a.txt', content: 'x' }],
+      ['wiki.upload_file', { page_id: PAGE_ID, folder: 'designs', name: 'a.txt', content: 'x' }],
+    ] as const) {
+      await expect(tool(name).run(client, args)).rejects.toMatchObject({ code: 'VALIDATION' });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('places and archives a page, and tells "first" from "leave the order"', async () => {
+    const seen: Array<[string, unknown]> = [];
+    const fetchMock = vi.fn(async (input: unknown, init: RequestInit) => {
+      seen.push([String(input).split(`/pages/${PAGE_ID}/`)[1]!, init.body ? JSON.parse(String(init.body)) : null]);
+      return jsonResponse(200, {});
+    }) as unknown as FetchLike;
+    const client = clientWith(fetchMock);
+
+    await tool('wiki.place_page').run(client, { page_id: PAGE_ID, after: null });
+    await tool('wiki.place_page').run(client, { page_id: PAGE_ID, parent_id: FILE_ID });
+    await tool('wiki.archive_page').run(client, { page_id: PAGE_ID });
+    await tool('wiki.archive_page').run(client, { page_id: PAGE_ID, undo: true });
+    expect(seen.map(([path]) => path)).toEqual(['place', 'place', 'archive', 'unarchive']);
+    expect(seen[0]![1]).toEqual({ after: null });
+    expect(seen[1]![1]).toEqual({ parent_id: FILE_ID });
+    await expect(tool('wiki.place_page').run(client, { page_id: PAGE_ID })).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('decodes base64, and refuses anything but exactly one kind of content', async () => {

@@ -343,7 +343,7 @@ export async function deletePageAction(
   }
 
   revalidateWiki();
-  redirect(space ? spaceHref(space.key) : '/');
+  redirect(space ? `${spaceHref(space.key)}?deleted=1` : '/');
 }
 
 export interface MovePageFormState {

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
 
 import { TREE_KIND_COOKIE } from '@/lib/pages/tree-filter';
 import type { KindFilter } from '@/lib/pages/tree-filter';
@@ -105,10 +105,41 @@ interface TreeContext {
   addHref: string | null;
   isOpen: (node: PageTreeItem) => boolean;
   toggle: (node: PageTreeItem) => void;
+  /** Null when pages cannot be dragged: no right to, or the tree shows only part of them. */
+  arrange: {
+    dragged: string | null;
+    drag: (id: string | null) => void;
+    /** Whether the dragged page can go to this one: not to itself or below itself. */
+    accepts: (node: PageTreeItem) => boolean;
+    place: (parentId: string | null, after: string | null | undefined) => void;
+  } | null;
 }
 
-function TreeRow({ node, depth, tree }: { node: PageTreeItem; depth: number; tree: TreeContext }) {
+type DropZone = 'before' | 'inside' | 'after';
+
+/** The upper and lower quarters of a row are the gaps beside it, the middle is the page itself. */
+function zoneOf(event: DragEvent<HTMLElement>): DropZone {
+  const box = event.currentTarget.getBoundingClientRect();
+  const at = (event.clientY - box.top) / box.height;
+  return at < 0.25 ? 'before' : at > 0.75 ? 'after' : 'inside';
+}
+
+function TreeRow({
+  node,
+  depth,
+  tree,
+  parentId,
+  previousId,
+}: {
+  node: PageTreeItem;
+  depth: number;
+  tree: TreeContext;
+  parentId: string | null;
+  previousId: string | null;
+}) {
   const t = useTranslations('pages');
+  const [zone, setZone] = useState<DropZone | null>(null);
+  const { arrange } = tree;
   const branch = node.children.length > 0;
   const open = branch && tree.isOpen(node);
   const active = node.id === tree.activeId;
@@ -135,9 +166,46 @@ function TreeRow({ node, depth, tree }: { node: PageTreeItem; depth: number; tre
   return (
     <li className="grid min-w-0 gap-0.5" onKeyDown={onKeyDown}>
       <div
+        draggable={arrange !== null}
+        onDragStart={
+          arrange
+            ? (event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                // The type alone tells a page from a file dragged in from outside.
+                event.dataTransfer.setData('application/x-clewwiki-page', node.id);
+                arrange.drag(node.id);
+              }
+            : undefined
+        }
+        onDragEnd={() => {
+          arrange?.drag(null);
+          setZone(null);
+        }}
+        onDragOver={(event) => {
+          if (!arrange?.accepts(node)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          setZone(zoneOf(event));
+        }}
+        onDragLeave={() => setZone(null)}
+        onDrop={(event) => {
+          setZone(null);
+          if (!arrange?.accepts(node)) return;
+          event.preventDefault();
+          const where = zoneOf(event);
+          if (where === 'inside') arrange.place(node.id, undefined);
+          else if (where === 'before') arrange.place(parentId, previousId);
+          // Below an open branch is the first place inside it: that is where the gap is.
+          else if (open) arrange.place(node.id, null);
+          else arrange.place(parentId, node.id);
+        }}
         className={cn(
           'group flex min-w-0 items-center rounded-(--radius-base) text-sm hover:bg-secondary max-lg:min-h-11',
           active && 'bg-secondary',
+          arrange?.dragged === node.id && 'opacity-50',
+          zone === 'inside' && 'bg-secondary outline-2 -outline-offset-2 outline-primary',
+          zone === 'before' && 'shadow-[0_-2px_0_0_var(--primary)]',
+          zone === 'after' && 'shadow-[0_2px_0_0_var(--primary)]',
         )}
       >
         {branch ? (
@@ -157,6 +225,8 @@ function TreeRow({ node, depth, tree }: { node: PageTreeItem; depth: number; tre
         )}
         <Link
           href={`${tree.hrefBase}/${node.id}`}
+          // The row is what is dragged, not the address in it.
+          draggable={false}
           aria-current={active ? 'page' : undefined}
           title={`${node.title}\n${node.path}`}
           className={cn(
@@ -207,17 +277,38 @@ function TreeRow({ node, depth, tree }: { node: PageTreeItem; depth: number; tre
           </Link>
         ) : null}
       </div>
-      {open ? <TreeLevel nodes={node.children} depth={depth + 1} tree={tree} /> : null}
+      {open ? <TreeLevel nodes={node.children} depth={depth + 1} tree={tree} parentId={node.id} /> : null}
     </li>
   );
 }
 
-function TreeLevel({ nodes, depth, tree }: { nodes: PageTreeItem[]; depth: number; tree: TreeContext }) {
+function TreeLevel({
+  nodes,
+  depth,
+  tree,
+  parentId = null,
+}: {
+  nodes: PageTreeItem[];
+  depth: number;
+  tree: TreeContext;
+  parentId?: string | null;
+}) {
   return (
     <ul className={cn('grid min-w-0 gap-0.5', depth > 0 && depth <= 5 && 'ml-3 border-l border-border')}>
-      {nodes.map((node) => (
-        <TreeRow key={node.id} node={node} depth={depth} tree={tree} />
-      ))}
+      {nodes.map((node, index) => {
+        // Beside itself a page has not moved, so its own neighbour is skipped.
+        const before = nodes.slice(0, index).filter((entry) => entry.id !== tree.arrange?.dragged);
+        return (
+          <TreeRow
+            key={node.id}
+            node={node}
+            depth={depth}
+            tree={tree}
+            parentId={parentId}
+            previousId={before.at(-1)?.id ?? null}
+          />
+        );
+      })}
     </ul>
   );
 }
@@ -235,6 +326,7 @@ export function PageTree({
   emptyLabel,
   hrefBase,
   addHref = null,
+  canArrange = false,
   searchHref,
   storageKey,
   initialKind = 'all',
@@ -245,6 +337,8 @@ export function PageTree({
   hrefBase: string;
   /** Where a new page is written, for somebody who may write one. */
   addHref?: string | null;
+  /** Whether this reader may drag pages to other places. */
+  canArrange?: boolean;
   /** Full-text search in this space, to which the filter's words are added. */
   searchHref: string;
   /** Where this browser remembers what was opened. */
@@ -264,6 +358,8 @@ export function PageTree({
   // of it holds until the reader goes to another page.
   const [closedWay, setClosedWay] = useState<{ page: string | null; ids: string[] }>({ page: null, ids: [] });
   const container = useRef<HTMLDivElement>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<'idle' | 'busy' | 'failed'>('idle');
 
   const remembered = useMemo(() => parseOpenState(stored), [stored]);
   const total = useMemo(() => countNodes(nodes), [nodes]);
@@ -303,6 +399,35 @@ export function PageTree({
     }
     store(JSON.stringify({ ...remembered, [node.id]: open }));
   };
+  async function place(parentId: string | null, after: string | null | undefined) {
+    const id = dragged;
+    setDragged(null);
+    if (id === null) return;
+    const from = pathTo(nodes, id).at(-1) ?? null;
+    if (parentId === from && after === undefined) return;
+    setPlacing('busy');
+    const response = await fetch(`/api/v1/pages/${id}/place`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(parentId === from ? {} : { parent_id: parentId }),
+        ...(after === undefined ? {} : { after }),
+      }),
+    }).catch(() => null);
+    setPlacing(response?.ok ? 'idle' : 'failed');
+    if (response?.ok) router.refresh();
+  }
+  // Part of the tree hides neighbours, so a place in it would not be the place meant.
+  const arrange =
+    canArrange && !filtering && kind === 'all' && placing !== 'busy'
+      ? {
+          dragged,
+          drag: setDragged,
+          accepts: (node: PageTreeItem) =>
+            dragged !== null && node.id !== dragged && !pathTo(nodes, node.id).includes(dragged),
+          place: (parentId: string | null, after: string | null | undefined) => void place(parentId, after),
+        }
+      : null;
   const branches = branchIds(nodes);
   const anyOpen = branches.some(
     (id) => !way.includes(id) && (remembered[id] ?? total <= OPEN_ALL_UP_TO),
@@ -368,8 +493,13 @@ export function PageTree({
       <p role="status" className={cn('px-2 text-xs text-muted-foreground', !(filtering && found.length > 0) && 'sr-only')}>
         {filtering ? t('treeFound', { count: found.length, total }) : ''}
       </p>
+      {placing === 'failed' ? (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {t('treePlaceFailed')}
+        </p>
+      ) : null}
       {shown.length > 0 ? (
-        <TreeLevel nodes={shown} depth={0} tree={{ activeId, hrefBase, addHref, isOpen, toggle }} />
+        <TreeLevel nodes={shown} depth={0} tree={{ activeId, hrefBase, addHref, isOpen, toggle, arrange }} />
       ) : filtering ? (
         <p className="px-2 py-1 text-sm text-muted-foreground">
           {t('treeNothing')}{' '}

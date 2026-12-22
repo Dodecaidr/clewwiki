@@ -96,6 +96,8 @@ describe('stdio transport', () => {
         'wiki.resolve_comment',
         'wiki.check_inbox',
         'wiki.mark_inbox_read',
+        'wiki.place_page',
+        'wiki.archive_page',
         'wiki.list_files',
         'wiki.get_file',
         'wiki.upload_file',

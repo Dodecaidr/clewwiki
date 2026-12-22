@@ -883,21 +883,54 @@ input:  { page_id: string, linked_page_id: string | null }
 output: { page_id, linked_page_id }
 ```
 
+### wiki.place_page
+
+Move a page within its space: under another page, to another place among its
+siblings, or both. Maps to `POST /api/v1/pages/{id}/place`, `pages:write`.
+
+```
+input:  { page_id: string, parent_id?: string | null, after?: string | null }
+output: { page }
+```
+
+`parent_id: null` is the top of the space, `after: null` the first place; a
+field left out stays as it is. A new parent changes the paths of the page and
+of everything below it, never the ids. The claim is taken and released by the
+call.
+
+### wiki.archive_page
+
+Archive a page with everything below it, or with `undo: true` take it out. Maps
+to `POST /api/v1/pages/{id}/archive` and `…/unarchive`, `pages:write`.
+
+```
+input:  { page_id: string, undo?: boolean }
+output: { page_id, archived, pages_archived | pages_unarchived }
+```
+
+An archived page is read by its id as before, with `archived_at` set. It is not
+in `wiki.list_pages` or `wiki.search`, and a claim or a write is refused.
+
 ### wiki.list_files
 
-The files attached to a page, each with its latest version. Maps to
-`GET /api/v1/pages/{id}/files`, `pages:read`.
+The files of a page or of a space, each with its latest version. Maps to
+`GET /api/v1/pages/{id}/files` or `GET /api/v1/spaces/{key}/files`,
+`pages:read`.
 
 ```
 input:  { page_id: string }
-output: { page_id, uploads_enabled,
-          files: [ { file_id, page_id, name, latest_version, bytes, content_type,
+     or { space: string, query?: string, folder?: string,
+          type?: "image" | "document" | "archive" | "other", offset?: number }
+output: { page_id | space, uploads_enabled, folders?, next_offset?,
+          files: [ { file_id, page_id, folder, name, latest_version, bytes, content_type,
                      sha256, created_at, updated_at, url,
                      latest: { version, bytes, sha256, content_type, note,
                                restored_from, created_at, created_by, url } } ] }
 ```
 
-A file is a name on a page, kept in versions. `url` is its permanent address:
+A file is a name on a page or in a folder of the space, kept in versions. With
+`space` the answer has both kinds; `page_id` is null for the space's own.
+`folder: ""` lists the space's files outside any folder. `url` is its permanent address:
 always the latest version, for as long as the file exists.
 
 ### wiki.get_file
@@ -919,11 +952,14 @@ downloads it over REST at the version's `url` with the same token.
 
 ### wiki.upload_file
 
-Attach a file to a page, or add the next version of the file the page already
-has by that name. Maps to `PUT /api/v1/pages/{id}/files/{name}`, `pages:write`.
+Attach a file to a page or put it in a space, or add the next version of the
+file that place already has by that name. Maps to
+`PUT /api/v1/pages/{id}/files/{name}` or `PUT /api/v1/spaces/{key}/files/{name}`,
+`pages:write`.
 
 ```
-input:  { page_id: string, name: string,
+input:  { page_id: string } or { space: string, folder?: string }, with
+        { name: string,
           content?: string, content_base64?: string,
           content_type?: string, note?: string (≤ 1000) }
 output: { …the file as in wiki.list_files, version: { … } }
@@ -1129,13 +1165,14 @@ the two legitimate reasons to remove one early are housekeeping and the opener
 withdrawing their own question. Its audit row carries the thread's title and
 its decision page, since the row it describes no longer exists to be looked up.
 
-Files have three endpoints beneath the tools and none of their own:
+Files have endpoints beneath the tools without a tool of their own:
 `GET /api/v1/files/{fileId}/content` downloads any version's bytes (a single
 `Range` is honoured, so a large download can resume), `POST
 /api/v1/files/{fileId}/restore` makes an old version the latest again by adding
-it as a new one (`pages:write`), and `DELETE /api/v1/files/{fileId}` removes a
-file with all its versions (`pages:delete` on top of `pages:write`). Each is
-audited, as `file.version_added`, `file.version_restored` and `file.deleted`.
+it as a new one (`pages:write`), `PATCH /api/v1/files/{fileId}` renames or moves
+a file (`pages:write`), and `DELETE /api/v1/files/{fileId}` puts it in the
+space's trash (`pages:delete` on top of `pages:write`). Each is audited.
+Deleting for good is for people who run the space; no token can do it.
 
 Responses carry the fields listed above and may carry more: a claim
 resource also names the holder's id and the base content hash, and a note

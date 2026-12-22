@@ -60,22 +60,23 @@ describe('space export with files', () => {
   const version = (sha: string): FileVersionRecord =>
     ({ version: 1, byteSize: 5, sha256: sha }) as unknown as FileVersionRecord;
   const file = (name: string, sha: string): FileRecord =>
-    ({ id: name, pageId: 'p1', name, latestVersion: 1, updatedAt: new Date(0), latest: version(sha) }) as unknown as FileRecord;
+    ({ id: name, pageId: 'p1', folder: '', name, latestVersion: 1, updatedAt: new Date(0), latest: version(sha) }) as unknown as FileRecord;
 
   it('leaves out a file the store fails to open, and says so, instead of breaking the archive', async () => {
     const exported = exportSpaceWithFiles(
       { key: 'REL' },
       [page],
       async () => [file('ok.bin', 'a'), file('broken.bin', 'b')],
+      async () => [{ ...file('logo.svg', 'c'), pageId: null, folder: 'brand' }],
       async (latest) => {
         if (latest.sha256 === 'b') throw new Error('the bucket answered 503');
         return new Response('bytes').body;
       },
     );
     const entries = readZip(await read(exported.body), { limits });
-    expect(entries.map((entry) => entry.name)).toEqual(['REL/release.md', 'REL/release.files/ok.bin', 'REL/_files.json']);
-    const manifest = JSON.parse(new TextDecoder().decode(entries[2]!.data)) as { files: unknown[]; left_out: Array<Record<string, unknown>> };
-    expect(manifest.files).toHaveLength(1);
+    expect(entries.map((entry) => entry.name)).toEqual(['REL/release.md', 'REL/release.files/ok.bin', 'REL/_files/brand/logo.svg', 'REL/_files.json']);
+    const manifest = JSON.parse(new TextDecoder().decode(entries[3]!.data)) as { files: unknown[]; left_out: Array<Record<string, unknown>> };
+    expect(manifest.files).toHaveLength(2);
     expect(manifest.left_out).toEqual([
       expect.objectContaining({ name: 'broken.bin', reason: 'the bytes of this version could not be read from the file store' }),
     ]);

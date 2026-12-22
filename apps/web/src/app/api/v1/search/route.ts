@@ -13,11 +13,14 @@ const querySchema = z.object({
   space: z.string().min(1).max(20).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   kind: z.enum(['technical', 'human', 'any']).default('any'),
+  archived: z.enum(['true', 'false']).default('false'),
 });
 
 /**
  * Full-text search in one space (`?space=KEY`) or across every unarchived space
  * the caller can see.
+ *
+ * Archived pages are left out unless `archived=true`.
  *
  * Snippets come back as plain text with no markup: the source of a snippet is
  * stored page content, and wrapping it in tags on the way out would invite a
@@ -46,6 +49,7 @@ export async function GET(request: Request) {
       spaceIds,
       limit: parsed.data.limit,
       kind: parsed.data.kind === 'any' ? undefined : parsed.data.kind,
+      includeArchived: parsed.data.archived === 'true',
     });
 
     return apiJson({ query: parsed.data.q, results: hits.map(toSearchHitResource) }, auth.headers);

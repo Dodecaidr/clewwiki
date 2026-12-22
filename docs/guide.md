@@ -420,11 +420,17 @@ e-mail and no push.
 
 ## Files
 
-A page can carry files of any kind — release builds, installers,
-specifications, exports — under **Files**, below the text. A file is a name on
-a page, and it keeps every version it has had:
+A space has two sections, **Wiki** and **Files**, at the top of its sidebar.
+**Files** holds files that belong to no page, in folders, and also lists those
+attached to pages. Drop files on the list or press **Upload files**. A folder
+appears with its first file and is gone with its last. Select several files to
+move or delete them together; open one for its versions, for the pages that link
+to it, and to rename or move it. A renamed or moved file keeps its history.
 
-- **Uploading a name the page already has adds its next version.** Names are
+A page can also carry files of its own, under **Files** below the text. A file
+is a name on a page or in a folder, and it keeps every version it has had:
+
+- **Uploading a name that is already there adds its next version.** Names are
   compared without regard to case, so `App.apk` and `app.apk` are one file. The
   file's link does not change and always gives the latest version, which is what
   makes a page the place a release is published: put the link in the release
@@ -434,11 +440,12 @@ a page, and it keeps every version it has had:
 - **Versions** lists them all, each downloadable. **Restore** makes an old one
   the latest again by adding it as a new version, so nobody who downloaded
   version 3 finds that version 3 has changed.
-- **Delete file** removes it with every version, for good.
+- **Delete file** puts it in the trash with every version.
 
 Uploading the bytes the file already has changes nothing, so a script that
 publishes on every build can run twice. A file is visible to whoever can see
-its page, and goes with the page.
+its page, or the space for a file outside pages, and goes to the trash with its
+page.
 
 **Watch** on a page, and its changes and new versions of its files show up in
 your inbox — the changes as one line per page, however many an agent made.
@@ -458,14 +465,30 @@ curl -fsS -X PUT --data-binary @dist/app-2.4.1.apk \
 
 **Download pages with files (.zip)**, in the `⋯` menu beside the space's name, adds the latest version of every file
 beside its page — `KEY/backend/auth.files/spec.pdf` next to
-`KEY/backend/auth.md` — streamed as it is sent, with `KEY/_files.json` listing
+`KEY/backend/auth.md`, and the space's own files under `KEY/_files/` — streamed as it is sent, with `KEY/_files.json` listing
 each file's version, checksum and address, and anything left out: the archive
 stops short of the 4 GiB a ZIP file holds, and says what did not fit.
+
+Files in the trash still take up space until they are deleted for good.
 
 An instance keeps files on a volume of their own; the administrator sets how
 large one file and a workspace's files may be, or switches files off
 (`FILES_DRIVER`, `FILES_MAX_UPLOAD_MB`, `FILES_STORE_MAX_MB` in
 [deploy.md](deploy.md#configuration-reference)).
+
+## Trash and archive
+
+Both lists open from the `⋯` menu beside the space's name.
+
+- **Delete** puts a page with everything below it in the **trash**. Whoever
+  deleted it, or somebody who runs the space, can restore it with its history,
+  comments and files. When its address has been taken or the page above it is
+  gone, the wiki says so, and the page can be restored at the top of the space.
+  Nothing leaves the trash by itself: people who run the space delete things
+  for good.
+- **Archive**, in a page's `⋯` menu, is for a page that is out of date but worth
+  keeping. It can still be read at its address and is left out of the page list
+  and of search. Nobody can edit it until it is taken out of the archive.
 
 ## From the UI
 
@@ -476,8 +499,9 @@ that page already chosen as the parent:
 - **Parent page** is picked from the space's tree, so a subsection is made by
   choosing its section rather than by typing a path. Leave it empty for a
   top-level section. Moving a page to another parent later moves everything
-  below it. **Move** on a page takes it, with everything below it, to another
-  space: history, comments and pending reviews go along, anchors are checked
+  below it: drag it in the tree onto another page, or between two pages to
+  change the order. **Move** in a page's `⋯` menu does the same with two lists,
+  and also takes the page, with everything below it, to another space: history, comments and pending reviews go along, anchors are checked
   against the new space's repository from then on, and who can read the pages
   becomes whoever can see that space.
 - **Kind** is `technical` or `human`. The two are the linked document pair:

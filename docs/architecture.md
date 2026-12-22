@@ -323,6 +323,8 @@ lives in the implementation, not here):
 - `space_members`
 - `pages`
 - `page_revisions`
+- `page_files`
+- `page_file_versions`
 - `page_reviews`
 - `page_comments`
 - `page_collab_states`
@@ -333,6 +335,13 @@ lives in the implementation, not here):
 - `discussions`
 - `discussion_messages`
 - `agent_write_audit`
+
+A `page_files` row has one home: a page, or a space with a `folder`. A folder is
+only that text; it exists while a file has it. A deleted page or file keeps its
+row with `deleted_at` and who deleted it, which is what the trash lists, until
+somebody deletes it for good. `pages.archived_at` puts a page out of the tree and
+of search without deleting it. `pages.position` orders siblings and is null
+until somebody orders them; those come after the ordered ones, by path.
 
 `page_revisions` is an append-only version history. Besides the content it
 records the page's path, the path it was moved from, the author's note, how the

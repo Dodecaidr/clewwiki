@@ -23,9 +23,13 @@ tagged.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
-- **Two more migrations.** `0025_search_languages` rebuilds the search index and
+- **Three more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
-  to the version history.
+  to the version history; `0027_places` adds the trash, the archive, the order of
+  pages and files that belong to a space.
+- **Deleting a file no longer frees its space at once.**
+  `DELETE /api/v1/files/{fileId}` puts it in the trash; somebody who runs the
+  space deletes it for good there.
 
 ### Added
 
@@ -40,6 +44,19 @@ tagged.
   `POST /api/v1/pages/{id}/versions/{version}/restore`, for people only.
 - `note` on a page write, in REST and in `wiki.write_page`: one line on what
   changed, shown in the history.
+- **Files of a space**, in folders, beside its pages. The new **Files** section
+  also lists what is attached to pages, with search, filters, upload by dropping,
+  progress, and moving or deleting several at once. Each file has a page with its
+  versions and the pages that link to it, where it is renamed and moved.
+- **A trash.** Deleted pages and files wait there with who deleted them and when.
+  Whoever deleted something can restore it; until now only an administrator
+  could, and only over REST.
+- **An archive for pages**: still readable, out of the page list and of search,
+  and closed to edits.
+- **Pages are dragged in the tree**, under another page or into another order.
+  **Move** does the same from two lists, without a mouse.
+- MCP: `wiki.place_page` and `wiki.archive_page`, and `space` with `folder` on
+  `wiki.list_files` and `wiki.upload_file` — 43 tools.
 - **A page tree that folds.** It remembers what was open, filters by title, and
   works from the keyboard. On a phone it opens as a panel.
 - `Ctrl K` or `⌘K` opens search from any screen.
@@ -52,8 +69,7 @@ tagged.
   somebody who is not an administrator lasts at most 90 days.
 - **Agents can create spaces** with the new scope `spaces:create`, when their
   owner may. Such a space is closed to everybody but the owner, who can open it;
-  one person's agents have at most five in use. MCP: `wiki.create_space`, 41
-  tools.
+  one person's agents have at most five in use. MCP: `wiki.create_space`.
 - `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
   where it can work before it tries.
 

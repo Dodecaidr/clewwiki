@@ -44,6 +44,7 @@ function page(overrides: Partial<PageRecord> = {}): PageRecord {
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
+    archivedAt: null,
     ...overrides,
   };
 }

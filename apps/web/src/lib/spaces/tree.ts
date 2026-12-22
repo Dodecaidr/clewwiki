@@ -33,3 +33,13 @@ export function subtreeIds(nodes: readonly PageTreeNode[], rootId: string): Set<
   visit(nodes, false);
   return ids;
 }
+
+/** The page each page sits under; the top level is left out. */
+export function parentsIn(nodes: readonly PageTreeNode[], parentId: string | null = null): Map<string, string> {
+  const parents = new Map<string, string>();
+  for (const node of nodes) {
+    if (parentId !== null) parents.set(node.id, parentId);
+    for (const [id, parent] of parentsIn(node.children, node.id)) parents.set(id, parent);
+  }
+  return parents;
+}

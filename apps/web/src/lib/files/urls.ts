@@ -14,3 +14,8 @@ export function fileHref(pageId: string, name: string): string {
 export function fileVersionHref(fileId: string, version: number): string {
   return `/api/v1/files/${fileId}/content?version=${version}`;
 }
+
+/** Where a file is downloaded, by its name on its page or, for a file of a space, by its id. */
+export function fileAddress(file: { id: string; pageId: string | null; name: string }): string {
+  return file.pageId === null ? `/api/v1/files/${file.id}/content` : fileHref(file.pageId, file.name);
+}

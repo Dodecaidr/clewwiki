@@ -17,6 +17,7 @@ import {
 } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
+import { fileSpace } from '../files/service';
 
 /**
  * The inbox: what happened, since you last looked, to things you had a hand in.
@@ -566,7 +567,7 @@ async function fileVersionItems(scope: Scope): Promise<Draft[]> {
     where w.workspace_id = ${pageFileVersions.workspaceId}
       and w.actor_type = ${actor.type}
       and w.actor_id = ${actor.id}
-      and (w.page_id = ${pages.id} or w.space_id = ${pages.spaceId})
+      and (w.page_id = ${pages.id} or w.space_id = ${fileSpace})
       and w.created_at < ${pageFileVersions.createdAt}
   )`;
 
@@ -587,11 +588,12 @@ async function fileVersionItems(scope: Scope): Promise<Draft[]> {
     })
     .from(pageFileVersions)
     .innerJoin(pageFiles, eq(pageFiles.id, pageFileVersions.fileId))
-    .innerJoin(pages, eq(pages.id, pageFiles.pageId))
-    .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+    .leftJoin(pages, eq(pages.id, pageFiles.pageId))
+    .innerJoin(spaces, sql`${spaces.id} = ${fileSpace}`)
     .where(
       and(
         eq(pageFileVersions.workspaceId, scope.workspaceId),
+        isNull(pageFiles.deletedAt),
         gt(pageFileVersions.createdAt, scope.since),
         isNull(pages.deletedAt),
         inSpaces(spaces.id, scope),
@@ -608,7 +610,7 @@ async function fileVersionItems(scope: Scope): Promise<Draft[]> {
     at: row.at,
     space: { id: row.spaceId, key: row.spaceKey },
     by: { type: row.authorType, label: row.authorLabel },
-    title: row.title,
+    title: row.title ?? row.fileName,
     excerpt: excerptOf(row.note),
     discussionId: null,
     pageId: row.pageId,

@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { renderMarkdown } from '@/lib/pages/markdown';
@@ -16,6 +16,7 @@ import {
   newSpacePageHref,
   spaceImportHref,
   spacePageHref,
+  spaceTrashHref,
 } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -25,7 +26,7 @@ import { issueLinker, readTrackers } from '@/lib/trackers/settings';
 
 export const dynamic = 'force-dynamic';
 
-type Props = { params: Promise<{ key: string }> };
+type Props = { params: Promise<{ key: string }>; searchParams: Promise<{ deleted?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const session = await getSessionContext();
@@ -38,7 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * The space overview: the home page when one is chosen, otherwise the space's
  * description and what changed in it recently.
  */
-export default async function SpaceOverview({ params }: Props) {
+export default async function SpaceOverview({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
     redirect(await loginHref());
@@ -85,6 +86,17 @@ export default async function SpaceOverview({ params }: Props) {
     </div>
   );
 
+  const taway = await getTranslations('putAway');
+  const notice =
+    (await searchParams).deleted === '1' && canWriteSpace(session, space.id) ? (
+      <Alert tone="success">
+        {taway('movedToTrash')}{' '}
+        <Link href={spaceTrashHref(space.key)} className="underline underline-offset-2">
+          {taway('openTrash')}
+        </Link>
+      </Alert>
+    ) : null;
+
   // A home page that has since been deleted is treated as no home page.
   const home = space.homePageId ? await findPage(session, space.homePageId) : null;
   const homePage = home && home.spaceId === space.id ? home : null;
@@ -93,6 +105,7 @@ export default async function SpaceOverview({ params }: Props) {
     const html = await renderMarkdown(homePage.body, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)));
     return (
       <article className="grid gap-5">
+        {notice}
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
           <h1 className="text-2xl font-semibold tracking-tight">{homePage.title}</h1>
           <div className="flex flex-wrap gap-2">
@@ -121,6 +134,7 @@ export default async function SpaceOverview({ params }: Props) {
 
   return (
     <div className="grid gap-6">
+      {notice}
       <div className="grid gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{space.name}</h1>
         {descriptionHtml ? (

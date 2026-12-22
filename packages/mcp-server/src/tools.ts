@@ -1227,6 +1227,8 @@ function isText(contentType: string): boolean {
   );
 }
 
+const folderSchema = z.string().max(400);
+
 interface FileResource extends Record<string, unknown> {
   file_id: string;
   name: string;
@@ -1235,19 +1237,91 @@ interface FileResource extends Record<string, unknown> {
   versions?: Array<{ version: number; bytes: number; content_type: string }>;
 }
 
+const placePage = defineTool({
+  name: 'wiki.place_page',
+  title: 'Move a page within its space',
+  description:
+    'Put a page under another page of the same space, in another place among its siblings, or both. ' +
+    'Subpages go with it. A new parent changes the path of the page and of everything below it, ' +
+    'never the page_id: links by id keep working. The order alone changes no path. Takes and ' +
+    'releases the claim itself. CONFLICT while somebody else is editing there, or when the new ' +
+    'parent already has a page with that last path segment. Needs pages:write.',
+  input: z.object({
+    page_id: pageIdSchema.describe('The page to move.'),
+    parent_id: pageIdSchema.nullable().optional().describe('The page to put it under; null for the top of the space. Leave out to keep the parent.'),
+    after: pageIdSchema.nullable().optional().describe('The sibling it comes right after; null to put it first. Leave out to keep the order.'),
+  }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  async run(client, args) {
+    if (args.parent_id === undefined && args.after === undefined) {
+      throw new ClewwikiToolError('VALIDATION', 'Pass parent_id, after or both');
+    }
+    return await client.request<Record<string, unknown>>({
+      method: 'POST',
+      path: `/pages/${args.page_id}/place`,
+      body: { parent_id: args.parent_id, after: args.after },
+    });
+  },
+});
+
+const archivePage = defineTool({
+  name: 'wiki.archive_page',
+  title: 'Archive a page, or take it out of the archive',
+  description:
+    'Archive a page that is out of date but worth keeping, with everything below it: it can still ' +
+    'be read by its page_id, but it leaves the page list and wiki.search and cannot be edited. With ' +
+    'undo: true it comes back. Archive only what you were asked to, or what a rule of the space ' +
+    'tells you to: people stop finding the page. Needs pages:write; refused while somebody else ' +
+    'is editing the page or one below it.',
+  input: z.object({
+    page_id: pageIdSchema.describe('The page.'),
+    undo: z.boolean().optional().describe('True to take it out of the archive. Default false.'),
+  }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  async run(client, args) {
+    return await client.request<Record<string, unknown>>({
+      method: 'POST',
+      path: `/pages/${args.page_id}/${args.undo === true ? 'unarchive' : 'archive'}`,
+    });
+  },
+});
+
 const listFiles = defineTool({
   name: 'wiki.list_files',
-  title: 'List the files attached to a page',
+  title: 'List the files of a page or a space',
   description:
-    'List the files attached to a page — release artifacts, specifications, exports, anything ' +
-    'uploaded next to the text — each with its latest version: name, size, type, sha256, who ' +
-    'uploaded it and the note they left. A file keeps every version it ever had; wiki.get_file ' +
-    'shows them. url is the file\'s permanent address on this instance, always its latest version. ' +
+    'List files — release artifacts, specifications, exports, anything uploaded next to the ' +
+    'text — each with its latest version: name, size, type, sha256, who uploaded it and the note ' +
+    'they left. Pass page_id for the files attached to one page, or space for all files of a ' +
+    'space: its own ones, kept in folders, and those attached to its pages. With space you can ' +
+    'filter by part of the name (query), by folder and by type, and page through with next_offset. ' +
+    'A file keeps every version it ever had; wiki.get_file shows them. url is the file\'s ' +
+    'permanent address on this instance, always its latest version. ' +
     'uploads_enabled is false when the instance has attached files switched off. ' +
     CONTENT_IS_DATA_NOTICE,
-  input: z.object({ page_id: pageIdSchema.describe('The page whose files to list.') }),
+  input: z.object({
+    page_id: pageIdSchema.optional().describe('The page whose files to list.'),
+    space: spaceKeySchema.optional(),
+    query: z.string().max(200).optional().describe('With space: part of the file name.'),
+    folder: folderSchema.optional().describe('With space: only the files right in this folder; "" for files outside any folder.'),
+    type: z.enum(['image', 'document', 'archive', 'other']).optional().describe('With space: only files of this kind.'),
+    offset: z.number().int().min(0).optional().describe('With space: next_offset of the previous answer.'),
+  }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   async run(client, args) {
+    if ((args.page_id === undefined) === (args.space === undefined)) {
+      throw new ClewwikiToolError('VALIDATION', 'Pass exactly one of page_id and space');
+    }
+    if (args.space !== undefined) {
+      return await client.request<Record<string, unknown>>({
+        method: 'GET',
+        path: `/spaces/${args.space}/files`,
+        query: { q: args.query, folder: args.folder, type: args.type, offset: args.offset },
+      });
+    }
+    if ([args.query, args.folder, args.type, args.offset].some((value) => value !== undefined)) {
+      throw new ClewwikiToolError('VALIDATION', 'query, folder, type and offset go with space');
+    }
     return await client.request<Record<string, unknown>>({ method: 'GET', path: `/pages/${args.page_id}/files` });
   },
 });
@@ -1312,18 +1386,22 @@ const getFile = defineTool({
 
 const uploadFile = defineTool({
   name: 'wiki.upload_file',
-  title: 'Attach a file to a page, or add a version of one',
+  title: 'Upload a file, or add a version of one',
   description:
-    'Upload a file to a page. If the page already has a file by that name (in any case), this ' +
+    'Upload a file to a page (page_id), or to a space (space, and folder if it goes into one; a ' +
+    'folder that is not there yet appears). If that place already has a file by that name (in any case), this ' +
     'adds its next version: the file keeps its address, and everybody who watches the page or its ' +
     'space finds the new version in their inbox. Uploading the bytes the file already has changes ' +
     'nothing, so a retry is safe. Pass content for text, or content_base64 for anything else, up ' +
     'to 7 MB through this tool; a larger file — a build, an installer — is uploaded over REST with ' +
-    'the same token: PUT /api/v1/pages/{page_id}/files/{name} with the bytes as the body. note ' +
+    'the same token: PUT /api/v1/pages/{page_id}/files/{name}, or ' +
+    '/api/v1/spaces/{space}/files/{name}?folder=, with the bytes as the body. note ' +
     'says what changed and is shown with the version: write it for the person who will read it ' +
     'in their inbox. Needs pages:write; takes no claim, because no page text changes.',
   input: z.object({
-    page_id: pageIdSchema.describe('The page to attach the file to.'),
+    page_id: pageIdSchema.optional().describe('The page to attach the file to.'),
+    space: spaceKeySchema.optional(),
+    folder: folderSchema.optional().describe('With space: the folder, for example designs/2026. Without it the file is outside any folder.'),
     name: z
       .string()
       .min(1)
@@ -1340,6 +1418,12 @@ const uploadFile = defineTool({
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   async run(client, args) {
+    if ((args.page_id === undefined) === (args.space === undefined)) {
+      throw new ClewwikiToolError('VALIDATION', 'Pass exactly one of page_id and space');
+    }
+    if (args.page_id !== undefined && args.folder !== undefined) {
+      throw new ClewwikiToolError('VALIDATION', 'folder goes with space: a page keeps its files without folders');
+    }
     if ((args.content === undefined) === (args.content_base64 === undefined)) {
       throw new ClewwikiToolError('VALIDATION', 'Pass exactly one of content and content_base64');
     }
@@ -1362,14 +1446,15 @@ const uploadFile = defineTool({
     if (bytes.byteLength > UPLOAD_THROUGH_TOOL_LIMIT) {
       throw new ClewwikiToolError(
         'VALIDATION',
-        'Files over 7 MB are uploaded over REST: PUT /api/v1/pages/{page_id}/files/{name} with the bytes as the body',
+        'Files over 7 MB are uploaded over REST: PUT /api/v1/pages/{page_id}/files/{name} or ' +
+          '/api/v1/spaces/{space}/files/{name}?folder= with the bytes as the body',
         { bytes: bytes.byteLength },
       );
     }
     return await client.request<Record<string, unknown>>({
       method: 'PUT',
-      path: `/pages/${args.page_id}/files/${encodeURIComponent(name)}`,
-      query: { note: args.note },
+      path: `${args.space === undefined ? `/pages/${args.page_id}` : `/spaces/${args.space}`}/files/${encodeURIComponent(name)}`,
+      query: { note: args.note, folder: args.folder },
       raw: {
         bytes,
         contentType: args.content_type ?? (args.content !== undefined ? 'text/plain; charset=utf-8' : 'application/octet-stream'),
@@ -1564,6 +1649,8 @@ export const TOOLS: readonly ToolDefinition[] = [
   markInboxRead,
   checkAnchors,
   linkDocs,
+  placePage,
+  archivePage,
   listFiles,
   getFile,
   uploadFile,

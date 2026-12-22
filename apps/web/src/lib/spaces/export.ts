@@ -2,7 +2,7 @@ import { PageServiceError } from '../pages/errors';
 import { exportPageMarkdown } from '../pages/export';
 import { pathSegments } from '../pages/paths';
 import type { PageRecord } from '../pages/service';
-import { fileHref } from '../files/urls';
+import { fileAddress } from '../files/urls';
 import type { FileRecord, FileVersionRecord } from '../files/service';
 import { createZip } from './zip';
 import type { ZipEntry } from './zip';
@@ -91,6 +91,8 @@ export function exportSpaceWithFiles(
   space: { key: string },
   pages: readonly PageRecord[],
   listFiles: (pageId: string) => Promise<FileRecord[]>,
+  /** The files of the space itself, in its folders. */
+  listOwn: () => Promise<FileRecord[]>,
   open: (version: FileVersionRecord) => Promise<ReadableStream<Uint8Array> | null>,
 ): ExportedSpaceStream {
   const encoder = new TextEncoder();
@@ -119,25 +121,33 @@ export function exportSpaceWithFiles(
 
   async function* entries(): AsyncGenerator<StreamedZipEntry> {
     yield* pageEntries;
-    for (const page of sorted) {
-      const folder = spaceExportEntryName(space.key, page.path).replace(/\.md$/, '.files');
+    const homes = [
+      ...sorted.map((page) => ({
+        page_path: page.path as string | null,
+        folder: spaceExportEntryName(space.key, page.path).replace(/\.md$/, '.files'),
+        list: () => listFiles(page.id),
+      })),
+      // No page can be called `_files`: a path has no underscore in front.
+      { page_path: null, folder: `${space.key}/_files`, list: listOwn },
+    ];
+    for (const home of homes) {
       let files: FileRecord[];
       try {
-        files = await listFiles(page.id);
+        files = await home.list();
       } catch {
-        left.push({ page_path: page.path, reason: 'the files of this page could not be listed' });
+        left.push({ page_path: home.page_path, reason: 'the files here could not be listed' });
         continue;
       }
       for (const file of files) {
-        const name = `${folder}/${file.name}`;
+        const name = [home.folder, file.folder, file.name].filter((part) => part !== '').join('/');
         const record = {
           path: name,
-          page_path: page.path,
+          page_path: home.page_path,
           name: file.name,
           version: file.latestVersion,
           bytes: file.latest.byteSize,
           sha256: file.latest.sha256,
-          url: fileHref(page.id, file.name),
+          url: fileAddress(file),
         };
         // Room is kept for the list itself, which is written last and grows
         // by a few hundred bytes with every file in it.
