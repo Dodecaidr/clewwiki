@@ -493,8 +493,11 @@ partly in place, the gap is named rather than implied away.
   `CLEWWIKI_GIT_TOKEN_<NAME>` — checked on save and again when the value is
   read — so it cannot point at another secret of the process; the credential
   is sent only to the `https://` origin of the repository, never over plain
-  HTTP and not along a redirect to another host. **Test connection** is
-  audited.
+  HTTP and not along a redirect to another host. Which host and organization a
+  token may be used for is the operator's to say (`CLEWWIKI_TOKEN_HOSTS`), for
+  repositories and issue trackers alike. A host on a private network is refused
+  unless listed in `GIT_PRIVATE_HOSTS`, and over HTTP git connects to the
+  addresses that were checked. **Test connection** is audited.
 - **Streamable HTTP exposure.** Every streamable HTTP MCP request requires a
   valid agent token; there is no anonymous MCP HTTP endpoint, and a session
   cookie is not accepted. The endpoint is off unless `MCP_HTTP_ENABLED=true`.

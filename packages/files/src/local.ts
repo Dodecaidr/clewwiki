@@ -84,13 +84,14 @@ export function createLocalBlobStore(root: string): BlobStore {
       }
     },
 
-    async listOldKeys(olderThanMs: number, limit: number, now: Date = new Date()): Promise<string[]> {
+    async listOldKeys(olderThanMs: number, limit: number, now: Date = new Date(), after = ''): Promise<string[]> {
       const keys: string[] = [];
-      const list = async (dir: string) => readdir(dir).catch(() => [] as string[]);
+      const list = async (dir: string) => (await readdir(dir).catch(() => [] as string[])).sort();
       for (const workspace of await list(blobsDir)) {
         for (const prefix of await list(path.join(blobsDir, workspace))) {
           for (const sha of await list(path.join(blobsDir, workspace, prefix))) {
             const key = `${workspace}/${prefix}/${sha}`;
+            if (key <= after) continue;
             try {
               assertBlobKey(key);
               const info = await stat(path.join(blobsDir, workspace, prefix, sha));

@@ -143,7 +143,11 @@ export const auth = betterAuth({
   // An organization that takes requests to join (`lib/orgs/access`) creates
   // the account server-side too, with no membership until an administrator
   // approves it, and leaves the address unverified.
-  disabledPaths: ['/sign-up/email'],
+  //
+  // Password sign-in is closed for the same reason: the form calls it
+  // server-side through `lib/login`, which limits attempts per account and
+  // records them. The library's own route would go around both.
+  disabledPaths: ['/sign-up/email', '/sign-in/email'],
   // `nextCookies` must stay last, so the provider plugin goes before it.
   plugins: [...(oidc === null ? [] : [oidcPlugins(oidc)]), nextCookies()],
 });

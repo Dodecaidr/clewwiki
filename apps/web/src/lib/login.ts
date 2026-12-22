@@ -19,8 +19,11 @@ import { getDefaultWorkspace, getMembershipForUser } from './workspace';
  * authentication library's HTTP router and therefore never through its rate
  * limiter. So the limits live here, in front of the password check:
  *
- * - **per account**: ten attempts per fifteen minutes for one e-mail address,
- *   whoever sends them — the bound on guessing one password from many
+ * - **per account and client**: ten attempts per fifteen minutes for one e-mail
+ *   address from one client — so somebody guessing at an account uses up their
+ *   own attempts, not its owner's;
+ * - **per account**: a hundred attempts per fifteen minutes for one e-mail
+ *   address, whoever sends them — the bound on guessing one password from many
  *   addresses;
  * - **per client**: thirty attempts per fifteen minutes from one address,
  *   across every account — the bound on spraying one password across many
@@ -37,16 +40,19 @@ import { getDefaultWorkspace, getMembershipForUser } from './workspace';
  * replicas multiply the ceiling.
  */
 
-export const LOGIN_ATTEMPTS_PER_ACCOUNT = 10;
+export const LOGIN_ATTEMPTS_PER_PAIR = 10;
+export const LOGIN_ATTEMPTS_PER_ACCOUNT = 100;
 export const LOGIN_ATTEMPTS_PER_CLIENT = 30;
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
 
 declare global {
+  var __clewwikiLoginByPair: TokenBucketRateLimiter | undefined;
   var __clewwikiLoginByAccount: TokenBucketRateLimiter | undefined;
   var __clewwikiLoginByClient: TokenBucketRateLimiter | undefined;
 }
 
-function limiters(): { byAccount: TokenBucketRateLimiter; byClient: TokenBucketRateLimiter } {
+function limiters(): { byPair: TokenBucketRateLimiter; byAccount: TokenBucketRateLimiter; byClient: TokenBucketRateLimiter } {
+  globalThis.__clewwikiLoginByPair ??= new TokenBucketRateLimiter(LOGIN_ATTEMPTS_PER_PAIR, LOGIN_WINDOW_SECONDS);
   globalThis.__clewwikiLoginByAccount ??= new TokenBucketRateLimiter(
     LOGIN_ATTEMPTS_PER_ACCOUNT,
     LOGIN_WINDOW_SECONDS,
@@ -56,13 +62,15 @@ function limiters(): { byAccount: TokenBucketRateLimiter; byClient: TokenBucketR
     LOGIN_WINDOW_SECONDS,
   );
   return {
+    byPair: globalThis.__clewwikiLoginByPair,
     byAccount: globalThis.__clewwikiLoginByAccount,
     byClient: globalThis.__clewwikiLoginByClient,
   };
 }
 
-/** Clears both buckets. Tests only. */
+/** Clears every bucket. Tests only. */
 export function resetLoginLimits(): void {
+  globalThis.__clewwikiLoginByPair?.reset();
   globalThis.__clewwikiLoginByAccount?.reset();
   globalThis.__clewwikiLoginByClient?.reset();
 }
@@ -72,18 +80,20 @@ let attempts = 0;
 export type LoginGate = { allowed: true } | { allowed: false; limitedBy: 'account' | 'client' };
 
 /**
- * Takes one attempt from both buckets. The client bucket is asked first, so a
- * client that is already refused cannot also drain the buckets of the accounts
- * it names.
+ * Takes one attempt from every bucket. The client's own buckets are asked
+ * first, so a client that is already refused cannot also drain the buckets of
+ * the accounts it names.
  */
 export function consumeLoginAttempt(account: string, client: string, now = Date.now()): LoginGate {
-  const { byAccount, byClient } = limiters();
+  const { byPair, byAccount, byClient } = limiters();
   attempts += 1;
   if (attempts % 500 === 0) {
+    byPair.prune(now);
     byAccount.prune(now);
     byClient.prune(now);
   }
   if (!byClient.consume(client, now).allowed) return { allowed: false, limitedBy: 'client' };
+  if (!byPair.consume(`${account}\n${client}`, now).allowed) return { allowed: false, limitedBy: 'account' };
   if (!byAccount.consume(account, now).allowed) return { allowed: false, limitedBy: 'account' };
   return { allowed: true };
 }

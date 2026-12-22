@@ -9,6 +9,41 @@ tagged.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A git server or tracker of your own needs two settings.** Repository and
+  tracker tokens now go only to hosts the operator allows. GitHub, GitLab.com,
+  Bitbucket, Codeberg, Atlassian Cloud and YouTrack Cloud keep working on an
+  instance with one organization. For any other host, and for every token when
+  there are several organizations, set `CLEWWIKI_TOKEN_HOSTS`; for a git server
+  on a private network, also `GIT_PRIVATE_HOSTS`. Until then branch sync and
+  anchor checks report which setting is missing. Pages are not affected.
+
+### Changed
+
+- A release is marked shipped by a person; an agent token gets `403`. It is
+  shipped once: a second attempt answers `409` and the date stays.
+- Deleting a skill over REST needs an administrator, as in the interface, or a
+  token with `pages:delete`.
+
+### Fixed
+
+- Menus close on a click outside, on Escape and when focus leaves them.
+- Signing in returns to the page that asked for it, and somebody already signed
+  in is no longer offered *Sign in*.
+- A branch nobody has committed to is no longer taken for a merged one. Squash
+  and rebase merges are recognised, and new commits on a merged branch put it
+  back in progress.
+- Repositories with more than 200 branches no longer have the rest marked as
+  deleted.
+- The file sweep looks at the whole store rather than its first 500 blobs, and
+  keeps the bytes of a deleted file for an hour.
+
+### Security
+
+- Tighter rules for password reset links, invitations, sign-in attempts,
+  repository addresses and the use of the instance's tokens.
+
 ## [0.9.0] - 2026-10-05
 
 Development: where each branch stands, which release it belongs to, and what

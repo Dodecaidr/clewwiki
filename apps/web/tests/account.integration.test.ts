@@ -174,6 +174,29 @@ describe.skipIf(!probe.reachable)('own account and password resets', () => {
     ).toBe('notFound');
   });
 
+  it('lets only the instance administrator reset an account that reaches beyond the organization', async () => {
+    const reset = () => account.createPasswordReset({ workspaceId, admin: { id: admin.userId }, userId: editor.userId });
+    const { token } = await reset();
+    const join = { workspaceId: otherWorkspaceId, userId: editor.userId, role: 'viewer' as const };
+    const { and, eq } = drizzle;
+    await db.insert(schema.memberships).values(join);
+    try {
+      // The link made before they joined stops working as well.
+      expect(await account.findOpenPasswordReset(token)).toBeNull();
+      expect(await code(account.completePasswordReset({ token, password: 'taken-over-password' }))).toBe('invalidReset');
+      expect(await code(reset())).toBe('sharedAccount');
+      await db.insert(schema.instanceAdmins).values({ userId: admin.userId });
+      expect(await code(reset())).toBe('ok');
+    } finally {
+      await db.delete(schema.instanceAdmins).where(eq(schema.instanceAdmins.userId, admin.userId));
+      await db.delete(schema.memberships).where(and(eq(schema.memberships.workspaceId, otherWorkspaceId), eq(schema.memberships.userId, editor.userId)));
+    }
+    await db.insert(schema.instanceAdmins).values({ userId: editor.userId });
+    expect(await code(reset())).toBe('sharedAccount');
+    await db.delete(schema.instanceAdmins).where(eq(schema.instanceAdmins.userId, editor.userId));
+    expect(await code(account.createPasswordReset({ workspaceId, admin: { id: editor.userId }, userId: admin.userId }))).toBe('sharedAccount');
+  });
+
   it('sets one password when a link is submitted twice at once', async () => {
     const { token } = await account.createPasswordReset({ workspaceId, admin: { id: admin.userId }, userId: editor.userId });
     const results = await Promise.all([

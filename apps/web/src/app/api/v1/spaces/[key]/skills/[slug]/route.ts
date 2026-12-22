@@ -119,6 +119,11 @@ export async function PATCH(request: Request, context: RouteContext) {
 export async function DELETE(request: Request, context: RouteContext) {
   const auth = await authorizePagesRequest(request, DELETE_SCOPES);
   if (!auth.ok) return auth.response;
+  // The same rule as the button: a person needs to be an administrator. A
+  // token was given `pages:delete` by one.
+  if (auth.identity.type === 'user' && auth.identity.role !== 'admin') {
+    return apiError(403, 'forbidden', 'Only an administrator can delete a skill');
+  }
 
   const params = await context.params;
   const key = spaceKeyParamSchema.safeParse(params.key);

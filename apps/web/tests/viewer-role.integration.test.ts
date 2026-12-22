@@ -204,6 +204,11 @@ describe.skipIf(!probe.reachable)('the viewer role over REST', () => {
       // Administrator-only routes refuse an editor too, which is a different rule.
       if (/^(spaces\/\[key\]\/(archive|unarchive|members)|spaces\/\[key\]$|spaces$|pages\/\[id\]\/restore)/.test(route.pattern)) continue;
       for (const method of route.methods) {
+        // Deleting a skill is an administrator's, as the button is; writing one is not.
+        if (method === 'DELETE' && route.pattern === 'spaces/[key]/skills/[slug]') {
+          expect(await call(editor, route, method)).toEqual({ status: 403, code: 'forbidden' });
+          continue;
+        }
         const answer = await call(editor, route, method);
         if (answer.status === 403 && answer.code === 'forbidden') refused.push(`${method} ${route.pattern}`);
       }

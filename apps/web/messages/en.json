@@ -663,6 +663,7 @@
     "error_currentPassword": "The current password is not right.",
     "error_rateLimited": "Too many attempts. Wait a quarter of an hour.",
     "error_invalidReset": "That reset link no longer works.",
+    "error_sharedAccount": "This person also belongs to another organization or runs this instance, so only the instance administrator can make the link.",
     "role_viewer": "Viewer",
     "rolesHint": "A viewer reads everything they can see and changes nothing. An editor also writes pages, takes part in discussions and reviews what agents change. An administrator also manages members, agent tokens and spaces.",
     "accessHeading": "Requests to join",

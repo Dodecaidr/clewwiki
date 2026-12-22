@@ -10,6 +10,7 @@ import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
 import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
+import { getMembership } from '../workspace';
 import { markEmailVerified } from './verified';
 
 /**
@@ -55,6 +56,7 @@ export type MemberErrorCode =
   | 'currentPassword'
   | 'rateLimited'
   | 'invalidReset'
+  | 'sharedAccount'
   | 'generic';
 
 export class MemberError extends Error {
@@ -288,6 +290,7 @@ export async function findOpenInvitation(token: string, now: Date = new Date()):
       email: invitations.email,
       role: invitations.role,
       expiresAt: invitations.expiresAt,
+      createdBy: invitations.createdBy,
       tokenHash: invitations.tokenHash,
       acceptedAt: invitations.acceptedAt,
       revokedAt: invitations.revokedAt,
@@ -301,6 +304,9 @@ export async function findOpenInvitation(token: string, now: Date = new Date()):
   const matches = secureCompareHash(hashTokenSecret(secret), row?.tokenHash ?? hashTokenSecret(''));
   if (!row || !matches) return null;
   if (row.acceptedAt !== null || row.revokedAt !== null || row.expiresAt <= now) return null;
+  // An invitation is only as good as its maker's right to invite: it stops
+  // working when they leave or are no longer an administrator.
+  if (row.createdBy === null || (await getMembership(row.createdBy, row.workspaceId))?.role !== 'admin') return null;
   return { id: row.id, workspaceId: row.workspaceId, email: row.email, role: row.role, expiresAt: row.expiresAt };
 }
 

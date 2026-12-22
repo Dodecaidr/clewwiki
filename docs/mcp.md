@@ -1032,7 +1032,7 @@ output: { stream }
 Releases are created with `POST /api/v1/spaces/{key}/releases` and shipped with
 `POST /api/v1/releases/{id}/ship`, which answers `409` with `details.missing`
 while any of its streams has not reached the default branch, unless
-`{"force": true}`. Neither has a tool: planning and shipping a release is a
+`{"force": true}`. Shipping answers an agent token with `403`. Neither has a tool: planning and shipping a release is a
 person's call.
 
 ## Write sequence

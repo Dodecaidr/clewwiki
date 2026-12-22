@@ -14,12 +14,16 @@ export const dynamic = 'force-dynamic';
 const bodySchema = z.object({ force: z.boolean().optional() }).strict();
 
 /**
- * Marks a release shipped. A `409` with `missing` names the streams not yet in
+ * Marks a release shipped. People only: an agent prepares a release, a person
+ * says it went out. A `409` with `missing` names the streams not yet in
  * the default branch; `{"force": true}` ships anyway and records them.
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const auth = await authorizePagesRequest(request, WRITE_SCOPES);
   if (!auth.ok) return auth.response;
+  if (auth.identity.type !== 'user') {
+    return apiError(403, 'forbidden', 'A release is marked shipped by a person, not by an agent token');
+  }
   let raw: unknown = {};
   try {
     raw = await readJsonBody(request);

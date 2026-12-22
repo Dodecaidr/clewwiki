@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { Workspace } from '@clewwiki/db';
 
+import { mayUseCredential } from '../credential-hosts';
 import { getTrackerToken } from '../env';
 import { TrackerError, assignedQuery, fetchIssue, searchIssues } from './client';
 import type { FetchLike, TrackerIssue } from './client';
@@ -48,20 +49,27 @@ function recall(workspaceId: string, key: string): TrackerIssue | null {
   return hit && Date.now() - hit.at < TTL_MS ? hit.issue : null;
 }
 
-export function readableTrackers(workspace: Pick<Workspace, 'settings'>): TrackerSettings[] {
-  return readTrackers(workspace).filter(
-    (tracker) => tracker.kind !== 'other' && getTrackerToken(tracker.token_env) !== null,
-  );
+/** Whether the server has a token for the tracker and may send it to the tracker's address. */
+export async function isReadable(tracker: TrackerSettings, workspace: Pick<Workspace, 'slug'>): Promise<boolean> {
+  if (tracker.kind === 'other' || !tracker.token_env || getTrackerToken(tracker.token_env) === null) return false;
+  return mayUseCredential(tracker.token_env, tracker.base_url, workspace.slug);
+}
+
+export async function readableTrackers(workspace: Pick<Workspace, 'slug' | 'settings'>): Promise<TrackerSettings[]> {
+  const trackers = readTrackers(workspace);
+  const readable = await Promise.all(trackers.map((tracker) => isReadable(tracker, workspace)));
+  return trackers.filter((_, index) => readable[index]);
 }
 
 export async function getIssue(
-  workspace: Pick<Workspace, 'id' | 'settings'>,
+  workspace: Pick<Workspace, 'id' | 'slug' | 'settings'>,
   rawKey: string,
   fetchImpl?: FetchLike,
 ): Promise<TrackerIssue> {
   const key = rawKey.trim().toUpperCase();
   const tracker = trackerForKey(readTrackers(workspace), key);
   if (!tracker) throw new TrackerError('notFound');
+  if (tracker.kind !== 'other' && !(await isReadable(tracker, workspace))) throw new TrackerError('noToken');
   // A full read always goes to the tracker: the cache holds summaries for
   // panels, and somebody asking for one issue wants it as it is now.
   const issue = await fetchIssue(tracker, key, fetchImpl);
@@ -74,13 +82,13 @@ export async function getIssue(
  * search per tracker. Keys of a tracker the server cannot read are left out.
  */
 export async function getIssueSummaries(
-  workspace: Pick<Workspace, 'id' | 'settings'>,
+  workspace: Pick<Workspace, 'id' | 'slug' | 'settings'>,
   keys: string[],
   fetchImpl?: FetchLike,
 ): Promise<Map<string, TrackerIssue>> {
   const found = new Map<string, TrackerIssue>();
   const missing = new Map<TrackerSettings, string[]>();
-  const trackers = readableTrackers(workspace);
+  const trackers = await readableTrackers(workspace);
   for (const key of keys.slice(0, 50)) {
     const cached = recall(workspace.id, key);
     if (cached) {
@@ -110,13 +118,13 @@ export async function getIssueSummaries(
 }
 
 export async function search(
-  workspace: Pick<Workspace, 'settings'>,
+  workspace: Pick<Workspace, 'slug' | 'settings'>,
   query: string,
   trackerId: string | null,
   limit = 50,
   fetchImpl?: FetchLike,
 ): Promise<TrackerIssue[]> {
-  const trackers = readableTrackers(workspace);
+  const trackers = await readableTrackers(workspace);
   const tracker = trackerId ? trackers.find((entry) => entry.id === trackerId) : trackers[0];
   if (!tracker) throw new TrackerError(trackers.length === 0 ? 'noToken' : 'notFound');
   return searchIssues(tracker, query, limit, fetchImpl);
@@ -124,11 +132,11 @@ export async function search(
 
 /** Unresolved issues assigned to the person with this address, in every readable tracker. */
 export async function assignedTo(
-  workspace: Pick<Workspace, 'settings'>,
+  workspace: Pick<Workspace, 'slug' | 'settings'>,
   email: string,
   fetchImpl?: FetchLike,
 ): Promise<TrackerIssue[]> {
-  const trackers = readableTrackers(workspace);
+  const trackers = await readableTrackers(workspace);
   if (trackers.length === 0) throw new TrackerError('noToken');
   const lists = await Promise.all(
     trackers.map(async (tracker) => {

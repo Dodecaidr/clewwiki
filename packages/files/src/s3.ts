@@ -205,13 +205,14 @@ export function createS3BlobStore(options: S3StoreOptions): BlobStore {
       return sweepStagingDir(options.stagingDir, olderThanMs, now);
     },
 
-    async listOldKeys(olderThanMs: number, limit: number, now: Date = new Date()): Promise<string[]> {
+    async listOldKeys(olderThanMs: number, limit: number, now: Date = new Date(), after = ''): Promise<string[]> {
       const keys: string[] = [];
       let token: string | null = null;
       for (let requests = 0; requests < 100 && keys.length < limit; requests += 1) {
         const query = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
         if (prefix !== '') query.set('prefix', `${prefix}/`);
         if (token !== null) query.set('continuation-token', token);
+        else if (after !== '') query.set('start-after', prefix === '' ? after : `${prefix}/${after}`);
         const url = bucketUrl();
         const response = await check(await send(`${url.toString()}?${query.toString()}`, { method: 'GET' }), 'ListObjectsV2');
         const xml = await response.text();
