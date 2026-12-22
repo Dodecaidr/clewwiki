@@ -3,8 +3,6 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
-import { WatchButton } from '@/components/watch-button';
-import type { WatchButtonLabels } from '@/components/watch-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
@@ -50,7 +48,6 @@ export interface FilesPanelLabels {
   errorOff: string;
   errorName: string;
   errorGeneric: string;
-  watch: WatchButtonLabels;
 }
 
 type UploadError = 'tooLarge' | 'full' | 'off' | 'name' | 'generic';
@@ -77,7 +74,6 @@ export function FilesPanel({
   labels,
   canUpload,
   canWrite,
-  watching,
 }: {
   pageId: string;
   files: FilesPanelItem[];
@@ -86,7 +82,6 @@ export function FilesPanel({
   canUpload: boolean;
   /** True for somebody who may restore and remove. */
   canWrite: boolean;
-  watching: boolean;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -141,7 +136,6 @@ export function FilesPanel({
     <Card id="files">
       <CardHeader>
         <CardTitle>{files.length > 0 ? `${labels.heading} (${files.length})` : labels.heading}</CardTitle>
-        <WatchButton target={{ page_id: pageId }} watching={watching} labels={labels.watch} />
       </CardHeader>
       <CardBody className="grid gap-4">
         <p className="text-sm text-muted-foreground">{files.length > 0 ? labels.intro : labels.empty}</p>

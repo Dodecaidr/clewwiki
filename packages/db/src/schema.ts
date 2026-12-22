@@ -544,9 +544,13 @@ export const pages = pgTable(
      * Maintained by PostgreSQL, not by the application, so a row written by
      * any path — handler, migration, psql — is searchable. The weights rank a
      * title hit above a summary hit above a body hit.
+     *
+     * PostgreSQL's `russian` configuration stems words in Latin letters as
+     * English and the rest as Russian, so it serves a wiki in either language
+     * or both. «ё» is stored as «е», which is how most people type it.
      */
     searchVector: tsvector('search_vector').generatedAlwaysAs(
-      sql`setweight(to_tsvector('english', coalesce("title", '')), 'A') || setweight(to_tsvector('english', coalesce("summary", '')), 'B') || setweight(to_tsvector('english', coalesce("body", '')), 'C')`,
+      sql`setweight(to_tsvector('russian', translate(coalesce("title", ''), 'Ёё', 'Ее')), 'A') || setweight(to_tsvector('russian', translate(coalesce("summary", ''), 'Ёё', 'Ее')), 'B') || setweight(to_tsvector('russian', translate(coalesce("body", ''), 'Ёё', 'Ее')), 'C')`,
     ),
     createdByType: actorType('created_by_type').notNull(),
     createdById: text('created_by_id').notNull(),

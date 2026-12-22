@@ -1951,7 +1951,8 @@ export async function searchPages(
   workspaceId: string,
   options: SearchOptions,
 ): Promise<SearchHit[]> {
-  const query = options.query.trim();
+  // Stored the same way, see `pages.search_vector`.
+  const query = options.query.trim().replaceAll('ё', 'е').replaceAll('Ё', 'Е');
   if (query.length === 0 || options.spaceIds.length === 0) return [];
   const spaceFilter = sql.join(
     options.spaceIds.map((id) => sql`${id}::uuid`),
@@ -1974,7 +1975,7 @@ export async function searchPages(
              p.content_hash,
              p.updated_at,
              ts_headline(
-               'english',
+               'russian',
                coalesce(p.summary, '') || ' ' || p.body,
                q.query,
                ${HEADLINE_OPTIONS}
@@ -2006,12 +2007,12 @@ export async function searchPages(
     }));
   };
 
-  const direct = await run(sql`plainto_tsquery('english', ${query})`);
+  const direct = await run(sql`plainto_tsquery('russian', ${query})`);
   if (direct.length > 0) return direct;
 
   // Nothing matched whole words. Retry treating the last characters of each
   // word as a prefix, which is what makes a half-typed query find a page.
   const prefix = toPrefixQuery(query);
   if (prefix === null) return [];
-  return run(sql`to_tsquery('english', ${prefix})`);
+  return run(sql`to_tsquery('russian', ${prefix})`);
 }

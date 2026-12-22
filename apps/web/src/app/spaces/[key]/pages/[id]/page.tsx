@@ -13,8 +13,10 @@ import { DeletePageButton } from './delete-button';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { CopyItem } from '@/components/copy-item';
 import { DetailsMenu } from '@/components/ui/details-menu';
+import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
+import { WatchButton } from '@/components/watch-button';
 import { loginHref } from '@/lib/login-href';
 import { getFallbackShare, listAnchorsForPage } from '@/lib/anchors/service';
 import { imageHref, referencedImageIds } from '@/lib/images/detect';
@@ -28,7 +30,7 @@ import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/serv
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
-import { getAncestors, listRevisions } from '@/lib/pages/service';
+import { getAncestors } from '@/lib/pages/service';
 import { getPageReviewState } from '@/lib/reviews/service';
 import { listPageComments } from '@/lib/comments/service';
 import { splitParagraphs } from '@clewwiki/content/paragraphs';
@@ -155,7 +157,6 @@ export default async function PageView({ params }: Props) {
   const [
     comments,
     linked,
-    revisions,
     activeClaims,
     notes,
     pageAnchors,
@@ -172,7 +173,6 @@ export default async function PageView({ params }: Props) {
       page.linkedPageId
         ? findPage(session, page.linkedPageId)
         : Promise.resolve(null),
-      listRevisions(session.workspace.id, page.id, 5),
       getActiveClaimsForPage(session.workspace.id, page.id),
       getActiveNotesForPage(session.workspace.id, page.id),
       // The state the last check left behind, not a fresh one. Rendering a page
@@ -297,7 +297,6 @@ export default async function PageView({ params }: Props) {
   // stronger statement about who may write to this page right now.
   const claim = activeClaims.find((entry) => entry.sectionId === null) ?? activeClaims[0] ?? null;
 
-  // Offered as a download only when there is something to download.
   const tableCount = markdownTables(page.body).length;
 
   // Everybody else who has this page open right now, and the agents whose last
@@ -315,10 +314,12 @@ export default async function PageView({ params }: Props) {
     ...live.agents.filter((agent) => agent.page?.id === page.id).map((agent) => tlive('agentHere', { name: agent.name })),
   ];
 
+  const canChange = !space.archivedAt && canWriteSpace(session, space.id);
+
   return (
-    <article className="grid gap-6">
+    <article className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PresenceHeartbeat pageId={page.id} mode="viewing" />
-      <header className="grid gap-3 border-b border-border pb-5">
+      <header className="grid grid-cols-[minmax(0,1fr)] gap-3 border-b border-border pb-5">
         <Breadcrumbs
           label={ts('breadcrumbLabel')}
           items={[
@@ -332,8 +333,8 @@ export default async function PageView({ params }: Props) {
         />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="grid min-w-0 gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1>
-            <p className="font-mono text-xs text-muted-foreground">{page.path}</p>
+            <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{page.title}</h1>
+            <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{page.path}</p>
             {here.length > 0 ? (
               <p className="text-xs text-muted-foreground">
                 <span className="mr-1 inline-block size-1.5 rounded-full bg-success align-middle" aria-hidden />
@@ -343,128 +344,113 @@ export default async function PageView({ params }: Props) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canWriteSpace(session, space.id) ? (
-              <Link
-                href={spacePageEditHref(space.key, page.id)}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
+              <Link href={spacePageEditHref(space.key, page.id)} className={cn(buttonVariants({ size: 'sm' }), 'max-lg:h-10')}>
                 {t('edit')}
               </Link>
             ) : null}
-            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
+            {canChange ? (
               <Link
                 href={newSpacePageHref(space.key, page.id)}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-lg:h-10')}
               >
+                <span aria-hidden>+</span>
                 {t('addChild')}
               </Link>
-            )}
-            {/* Prefilled with this page, so a question about it is attached to
-                it rather than to the space in general. */}
-            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
-              <Link
-                href={newSpaceDiscussionHref(space.key, page.id)}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
-                {tdis('openAbout')}
-              </Link>
-            )}
-
-            {/* A details/summary menu: two links, and nothing that needs to
-                load before the reader can use them. */}
+            ) : null}
+            <WatchButton
+              target={{ page_id: page.id }}
+              watching={watchingPage}
+              labels={{ watch: tw('watchPage'), unwatch: tw('unwatch'), hint: tw('hintPage'), error: tw('error') }}
+            />
             <DetailsMenu className="relative">
               <summary
+                aria-label={t('moreActions')}
+                title={t('moreActions')}
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
-                  'cursor-pointer list-none',
+                  'cursor-pointer list-none max-lg:h-10',
                 )}
               >
-                {t('export')}
+                <span aria-hidden>⋯</span>
               </summary>
-              <div className="absolute right-0 z-10 mt-1 grid w-48 gap-1 rounded-(--radius-base) border border-border bg-card p-1 text-sm shadow-sm">
-                <a
-                  className="rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                  href={`/api/v1/export/${page.id}?format=md`}
-                >
+              <div className={cn(menuPanel, 'right-0 w-64 max-sm:left-0 max-sm:right-auto')}>
+                <Link href={spacePageHistoryHref(space.key, page.id)} className={menuItem}>
+                  {t('history')}
+                </Link>
+                {/* Prefilled with this page, so a question about it is attached
+                    to it rather than to the space in general. */}
+                {canChange ? (
+                  <Link href={newSpaceDiscussionHref(space.key, page.id)} className={menuItem}>
+                    {tdis('openAbout')}
+                  </Link>
+                ) : null}
+                <CopyItem label={t('copyLink')} value={spacePageHref(space.key, page.id)} />
+                <CopyItem label={t('copyPath')} value={page.path} />
+                <div className={menuDivider} />
+                <p className={menuHeading}>{t('exportHeading')}</p>
+                <a className={menuItem} href={`/api/v1/export/${page.id}?format=md`}>
                   {t('exportMarkdown')}
                 </a>
-                <a
-                  className="rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                  href={`/api/v1/export/${page.id}?format=html`}
-                >
+                <a className={menuItem} href={`/api/v1/export/${page.id}?format=html`}>
                   {t('exportHtml')}
                 </a>
+                {/* Offered only when there is a table to download. */}
                 {tableCount > 0 ? (
+                  <a className={menuItem} href={`/api/v1/export/${page.id}?format=xlsx`}>
+                    {t('exportXlsx', { count: tableCount })}
+                  </a>
+                ) : null}
+                {tableCount === 1 ? (
+                  <a className={menuItem} href={`/api/v1/export/${page.id}?format=csv`}>
+                    {t('exportCsv')}
+                  </a>
+                ) : null}
+                {/* A move is a screen, not an action: it asks where to, and
+                    says what changes, before anything happens. */}
+                {canWriteSpace(session, space.id) ? (
                   <>
-                    <a
-                      className="rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                      href={`/api/v1/export/${page.id}?format=xlsx`}
-                    >
-                      {t('exportXlsx', { count: tableCount })}
-                    </a>
-                    {tableCount === 1 ? (
-                      <a
-                        className="rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                        href={`/api/v1/export/${page.id}?format=csv`}
-                      >
-                        {t('exportCsv')}
-                      </a>
-                    ) : null}
+                    <div className={menuDivider} />
+                    <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
+                      {t('move')}
+                    </Link>
+                    <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
                   </>
                 ) : null}
               </div>
             </DetailsMenu>
-
-            {/* A link to a screen, not an action: a move asks where to, and
-                says what changes, before anything happens. */}
-            {canWriteSpace(session, space.id) ? (
-              <>
-                <Link
-                  href={spacePageMoveHref(space.key, page.id)}
-                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                >
-                  {t('move')}
-                </Link>
-                <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
-              </>
-            ) : null}
           </div>
         </div>
 
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-          <div className="flex gap-1">
-            <dt>{t('kindLabel')}:</dt>
-            <dd className="font-medium text-foreground">{t(`kind_${page.kind}`)}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('versionLabel')}:</dt>
-            <dd className="font-medium text-foreground">{page.version}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('updatedLabel')}:</dt>
-            <dd className="font-medium text-foreground">{formatDateTime(format, page.updatedAt)}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('updatedByLabel')}:</dt>
-            <dd className="font-medium text-foreground">
-              {page.updatedByType === 'agent' ? t('actorAgent') : t('actorUser')}
-            </dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('linkedLabel')}:</dt>
-            <dd>
-              {linked ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            {t('updatedLabel')} {formatDateTime(format, page.updatedAt)}
+          </span>
+          <span aria-hidden>·</span>
+          <span>{page.updatedByType === 'agent' ? t('actorAgent') : t('actorUser')}</span>
+          <span aria-hidden>·</span>
+          <Link
+            href={spacePageHistoryHref(space.key, page.id)}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {t('versionLabel')} {page.version}
+          </Link>
+          <span aria-hidden>·</span>
+          <span>{t(`kind_${page.kind}`)}</span>
+          {linked ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>
+                {t('linkedLabel')}:{' '}
                 <Link
                   href={spacePageHref(space.key, linked.id)}
                   className="font-medium text-foreground underline underline-offset-2"
                 >
                   {linked.title}
                 </Link>
-              ) : (
-                <span>{t('linkedNone')}</span>
-              )}
-            </dd>
-          </div>
-        </dl>
+              </span>
+            </>
+          ) : null}
+        </p>
 
         {/* Said above the text, not in the margin: a reader should know that
             what follows was changed by an agent and that nobody has read the
@@ -598,7 +584,6 @@ export default async function PageView({ params }: Props) {
         files={fileItems}
         canUpload={filesEnabled() && !space.archivedAt && canWriteSpace(session, space.id)}
         canWrite={!space.archivedAt && canWriteSpace(session, space.id)}
-        watching={watchingPage}
         labels={{
           heading: tf('heading'),
           intro: tf('intro'),
@@ -622,12 +607,6 @@ export default async function PageView({ params }: Props) {
           errorOff: tf('errorOff'),
           errorName: tf('errorName'),
           errorGeneric: tf('errorGeneric'),
-          watch: {
-            watch: tw('watchPage'),
-            unwatch: tw('unwatch'),
-            hint: tw('hintPage'),
-            error: tw('error'),
-          },
         }}
       />
 
@@ -675,32 +654,6 @@ export default async function PageView({ params }: Props) {
           errorGeneric: ti('errorGeneric'),
         }}
       />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('historyHeading')}</CardTitle>
-          <Link
-            href={spacePageHistoryHref(space.key, page.id)}
-            className="text-xs underline underline-offset-2"
-          >
-            {trev('allVersions')}
-          </Link>
-        </CardHeader>
-        <CardBody>
-          <ul className="grid gap-2 text-sm">
-            {revisions.map((revision) => (
-              <li key={revision.version} className="flex flex-wrap gap-x-3 text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  {t('versionShort', { version: revision.version })}
-                </span>
-                <span>{formatDateTime(format, revision.createdAt)}</span>
-                <span>{revision.authorType === 'agent' ? t('actorAgent') : t('actorUser')}</span>
-                <span className="font-mono text-xs">{revision.contentHash.slice(0, 12)}</span>
-              </li>
-            ))}
-          </ul>
-        </CardBody>
-      </Card>
     </article>
   );
 }

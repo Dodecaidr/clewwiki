@@ -53,6 +53,7 @@ export function WatchButton({
       <Button
         variant={watching ? 'secondary' : 'outline'}
         size="sm"
+        className="max-lg:h-10"
         disabled={pending}
         aria-pressed={watching}
         title={labels.hint}

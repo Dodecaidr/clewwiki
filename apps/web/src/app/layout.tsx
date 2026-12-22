@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
           <SiteHeader view={view} />
-          <main className={`mx-auto w-full ${shell} flex-1 px-6 py-10`}>{children}</main>
+          <main className={`mx-auto w-full ${shell} flex-1 px-4 py-6 sm:px-6 lg:py-10`}>{children}</main>
           <SiteFooter shellClass={shell} />
         </NextIntlClientProvider>
       </body>

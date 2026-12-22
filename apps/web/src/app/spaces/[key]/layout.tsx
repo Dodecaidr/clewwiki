@@ -4,9 +4,12 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
+import { SpaceSidebar } from '@/components/space-sidebar';
 import { PageTree } from '@/components/page-tree';
 import type { PageTreeItem } from '@/components/page-tree';
 import { buttonVariants } from '@/components/ui/button';
+import { DetailsMenu } from '@/components/ui/details-menu';
+import { menuDivider, menuItem, menuPanel } from '@/components/ui/menu';
 import { loginHref } from '@/lib/login-href';
 import { getStaleAnchorCounts } from '@/lib/anchors/service';
 import { getActiveClaimsByPage } from '@/lib/claims/service';
@@ -16,6 +19,7 @@ import { buildOverview, listStreams } from '@/lib/development/service';
 import type { ClaimRecord } from '@/lib/claims/service';
 import { getPageTree } from '@/lib/pages/service';
 import { TREE_KIND_COOKIE, readTreeKind } from '@/lib/pages/tree-filter';
+import { treeStorageKey } from '@/lib/pages/tree-view';
 import type { PageTreeNode } from '@/lib/pages/service';
 import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
@@ -25,12 +29,13 @@ import {
   spaceDevelopmentHref,
   spaceDiscussionsHref,
   spaceHref,
+  spaceImportHref,
   spacePagesBase,
   spaceRulesHref,
   spaceSettingsHref,
   spaceSkillsHref,
 } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { cn, formatDateTime } from '@/lib/utils';
 import { assertSameWorkspace } from '@/lib/workspace';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -98,6 +103,7 @@ export default async function SpaceLayout({
   const tsk = await getTranslations('skills');
   const tdis = await getTranslations('discussions');
   const trev = await getTranslations('reviews');
+  const tnav = await getTranslations('nav');
   const format = await getFormatter();
   const [tree, claims, staleAnchors, openDiscussions, pendingReviews, streams] = await Promise.all([
     getPageTree(session.workspace.id, space.id),
@@ -124,71 +130,79 @@ export default async function SpaceLayout({
     staleAnchors: (count: number) => ta('treeBadge', { count }),
   };
 
-  return (
-    <div className="grid gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="flex min-w-0 items-center gap-3">
-          {space.icon ? (
-            <span aria-hidden className="text-2xl leading-none">
-              {space.icon}
-            </span>
-          ) : null}
-          <div className="grid min-w-0 gap-0.5">
-            <Link
-              href={spaceHref(space.key)}
-              className="truncate text-lg font-semibold tracking-tight hover:underline"
-            >
-              {space.name}
+  const canWrite = !space.archivedAt && canWriteSpace(session, space.id);
+  const canManage = canManageSpace(session, space.id);
+
+  const head = (
+    <div className="flex items-start gap-2">
+      {space.icon ? (
+        <span aria-hidden className="text-xl leading-7">
+          {space.icon}
+        </span>
+      ) : null}
+      <div className="grid min-w-0 flex-1">
+        <Link href={spaceHref(space.key)} title={space.name} className="truncate font-semibold leading-7 hover:underline">
+          {space.name}
+        </Link>
+        <p className="font-mono text-xs text-muted-foreground">
+          {space.key}
+          {space.archivedAt ? ` · ${ts('archivedBadge')}` : ''}
+          {/* Said where the space is named, so nobody wonders why a colleague cannot find it. */}
+          {space.restricted ? ` · ${ts('restrictedBadge')}` : ''}
+        </p>
+      </div>
+      <DetailsMenu className="relative shrink-0">
+        <summary
+          aria-label={ts('menu')}
+          title={ts('menu')}
+          className="flex size-7 cursor-pointer list-none items-center justify-center rounded-(--radius-base) hover:bg-secondary max-lg:size-11"
+        >
+          <span aria-hidden>⋯</span>
+        </summary>
+        <div className={cn(menuPanel, 'right-0')}>
+          {canManage ? (
+            <Link href={spaceSettingsHref(space.key)} className={menuItem}>
+              {ts('settings')}
             </Link>
-            <p className="font-mono text-xs text-muted-foreground">
-              {space.key}
-              {space.archivedAt ? ` · ${ts('archivedBadge')}` : ''}
-              {/* Said where the space is named, so nobody wonders why a colleague cannot find it. */}
-              {space.restricted ? ` · ${ts('restrictedBadge')}` : ''}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* A plain download link: the export endpoint answers with a file. */}
-          <a
-            href={`/api/v1/spaces/${space.key}/export?format=md`}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
+          ) : null}
+          {canWrite ? (
+            <Link href={spaceImportHref(space.key)} className={menuItem}>
+              {tnav('createImport')}
+            </Link>
+          ) : null}
+          {canManage || canWrite ? <div className={menuDivider} /> : null}
+          {/* Plain download links: the export endpoint answers with a file. */}
+          <a href={`/api/v1/spaces/${space.key}/export?format=md`} className={menuItem}>
             {ts('exportZip')}
           </a>
           <a
             href={`/api/v1/spaces/${space.key}/export?format=md&files=latest`}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            className={menuItem}
             title={ts('exportZipWithFilesHint')}
           >
             {ts('exportZipWithFiles')}
           </a>
-          {canManageSpace(session, space.id) ? (
-            <Link
-              href={spaceSettingsHref(space.key)}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {ts('settings')}
-            </Link>
-          ) : null}
         </div>
-      </header>
+      </DetailsMenu>
+    </div>
+  );
 
-      <div className="grid gap-8 lg:grid-cols-[16rem_minmax(0,1fr)] 2xl:grid-cols-[19rem_minmax(0,1fr)]">
-        <aside className="grid min-w-0 content-start gap-3">
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 2xl:grid-cols-[19rem_minmax(0,1fr)]">
+      <SpaceSidebar title={space.name} openLabel={ts('openSidebar')} closeLabel={ts('closeSidebar')} head={head}>
           {/* Rules and skills sit above the tree rather than inside it: they
               are not pages of the project, they are how the project tells an
               agent how to work in it. */}
           <nav aria-label={ts('sidebarResources')} className="grid gap-1 text-sm">
             <Link
               href={spaceRulesHref(space.key)}
-              className="rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary"
+              className="flex items-center rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11"
             >
               {trules('title')}
             </Link>
             <Link
               href={spaceSkillsHref(space.key)}
-              className="rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary"
+              className="flex items-center rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11"
             >
               {tsk('title')}
             </Link>
@@ -197,7 +211,7 @@ export default async function SpaceLayout({
                 open before they start, not after they have changed something. */}
             <Link
               href={spaceDiscussionsHref(space.key)}
-              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary"
+              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11"
             >
               <span>{tdis('title')}</span>
               {openCount > 0 ? (
@@ -214,7 +228,7 @@ export default async function SpaceLayout({
                 now or later wants to know. */}
             <Link
               href={spaceDevelopmentHref(space.key)}
-              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary"
+              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11"
             >
               <span>{tdev('title')}</span>
               {mergedUnreleased > 0 ? (
@@ -229,7 +243,7 @@ export default async function SpaceLayout({
             </Link>
             <Link
               href={spaceChangesHref(space.key)}
-              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary"
+              className="flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11"
             >
               <span>{trev('title')}</span>
               {pendingReviews > 0 ? (
@@ -244,39 +258,31 @@ export default async function SpaceLayout({
           </nav>
 
           <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-            <Link
-              href={spaceHref(space.key)}
-              className="text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground"
-            >
-              {t('treeHeading')}
-            </Link>
-            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
+            <h2 className="text-xs font-medium text-muted-foreground">{t('treeHeading')}</h2>
+            {canWrite ? (
               <Link
                 href={newSpacePageHref(space.key)}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 px-2 max-lg:h-11 max-lg:px-3')}
               >
                 {t('new')}
               </Link>
-            )}
+            ) : null}
           </div>
           <nav aria-label={t('treeHeading')}>
             <PageTree
+              // One tree per space: what was typed in one is not left in the next.
+              key={space.id}
               nodes={tree.map((node) => toTreeItem(node, claims, staleAnchors, labels))}
               emptyLabel={t('empty')}
               hrefBase={spacePagesBase(space.key)}
+              addHref={canWrite ? newSpacePageHref(space.key) : null}
+              searchHref={`/search?space=${encodeURIComponent(space.key)}`}
+              storageKey={treeStorageKey(session.userId, space.key)}
               initialKind={readTreeKind((await cookies()).get(TREE_KIND_COOKIE)?.value)}
-              filterLabels={{
-                group: t('treeFilterLabel'),
-                all: t('treeFilterAll'),
-                technical: t('kind_technical'),
-                human: t('kind_human'),
-                none: t('treeFilterNone'),
-              }}
             />
           </nav>
-        </aside>
-        <div className="min-w-0">{children}</div>
-      </div>
+      </SpaceSidebar>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

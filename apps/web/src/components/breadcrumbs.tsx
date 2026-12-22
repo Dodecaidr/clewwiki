@@ -14,7 +14,7 @@ export function Breadcrumbs({ items, label }: { items: Crumb[]; label: string })
     <nav aria-label={label} className="text-xs text-muted-foreground">
       <ol className="flex flex-wrap items-center gap-1">
         {items.map((item, index) => (
-          <li key={`${index}-${item.label}`} className="flex min-w-0 items-center gap-1">
+          <li key={`${index}-${item.label}`} className="flex min-w-0 max-w-full items-center gap-1">
             {index > 0 ? <span aria-hidden>›</span> : null}
             {item.href && index < items.length - 1 ? (
               <Link href={item.href} className="truncate hover:text-foreground hover:underline">
