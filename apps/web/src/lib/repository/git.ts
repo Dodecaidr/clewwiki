@@ -5,10 +5,17 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { eq } from 'drizzle-orm';
+import { spaces, workspaces } from '@clewwiki/db';
 import type { RepositorySettings } from '@clewwiki/db';
+import { toPrivateHosts } from '@clewwiki/import/address';
+import { createGuardedFetch } from '@clewwiki/import/transport';
 
-import { areFileRepositoriesAllowed, getReposDir, getRepositoryToken } from '../env';
+import { mayUseCredential } from '../credential-hosts';
+import { getDatabase } from '../db';
+import { areFileRepositoriesAllowed, getGitPrivateHosts, getReposDir, getRepositoryToken } from '../env';
 import { PageServiceError } from '../pages/errors';
+import { remoteHost, resolveRemote } from './address';
 import { isSafeRef, isSafeRepoPath } from './settings';
 
 const run = promisify(execFile);
@@ -75,14 +82,30 @@ export function credentialConfigKey(url: string): string | null {
   return `http.${parsed.origin}/.extraHeader`;
 }
 
-export function gitEnvironment(settings: RepositorySettings): GitEnvironment {
-  const entries: Array<[string, string]> = [['core.hooksPath', '/dev/null']];
+/** What one conversation with a remote needs. Commands that only read the mirror get none of it. */
+export interface RemoteAccess {
+  url: string;
+  token: string | null;
+  /** `host:port:address[,address]`: the addresses that were checked, for git to dial. */
+  pin: string | null;
+}
 
-  const token = getRepositoryToken(settings.auth_token_env);
-  const credentialKey = credentialConfigKey(settings.url);
-  if (token !== null && credentialKey !== null) {
-    const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
-    entries.push([credentialKey, `Authorization: Basic ${basic}`]);
+function basicCredential(token: string): string {
+  return `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+}
+
+export function gitEnvironment(remote: RemoteAccess | null = null): GitEnvironment {
+  const entries: Array<[string, string]> = [
+    ['core.hooksPath', '/dev/null'],
+    // A redirect would leave the address that was checked. The one kind worth
+    // following, within the same origin, is resolved in `sameOriginRedirect`.
+    ['http.followRedirects', 'false'],
+  ];
+
+  if (remote?.pin) entries.push(['http.curloptResolve', remote.pin]);
+  const credentialKey = remote ? credentialConfigKey(remote.url) : null;
+  if (remote?.token && credentialKey !== null) {
+    entries.push([credentialKey, `Authorization: ${basicCredential(remote.token)}`]);
   }
 
   const env: GitEnvironment = {
@@ -147,13 +170,14 @@ async function git(
   settings: RepositorySettings,
   cwd?: string,
   maxBuffer: number = GIT_MAX_BUFFER,
+  remote: RemoteAccess | null = null,
 ): Promise<string> {
   const { stdout } = await run('git', [...args], {
     cwd,
     // A deliberately minimal environment rather than the process's own: git
     // inherits only what it needs, so nothing else this process holds — a
     // database URL, an auth secret — is visible to a subprocess.
-    env: gitEnvironment(settings) as NodeJS.ProcessEnv,
+    env: gitEnvironment(remote) as NodeJS.ProcessEnv,
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
     encoding: 'utf8',
@@ -218,6 +242,85 @@ async function currentRemote(
   }
 }
 
+/** Checks where the repository is and whether its token may go there, before git is started. */
+async function openRemote(spaceId: string, settings: RepositorySettings): Promise<RemoteAccess> {
+  let pin: string | null = null;
+  const host = remoteHost(settings.url);
+  if (host) {
+    let addresses: string[] | null;
+    try {
+      addresses = await resolveRemote(host);
+    } catch (error) {
+      throw repositoryError('The repository host could not be found', error);
+    }
+    if (addresses === null) {
+      throw new PageServiceError(
+        'repository_unavailable',
+        'The repository host is on a private network. The operator of this instance can allow it by name in GIT_PRIVATE_HOSTS',
+      );
+    }
+    const bracketed = addresses.map((address) => (address.includes(':') ? `[${address}]` : address));
+    if (/^https?:/i.test(settings.url) && !host.hostname.includes(':')) {
+      pin = `${host.hostname}:${host.port}:${bracketed.join(',')}`;
+    }
+  }
+
+  const token = getRepositoryToken(settings.auth_token_env);
+  if (token === null || !settings.auth_token_env || credentialConfigKey(settings.url) === null) {
+    return { url: settings.url, token: null, pin };
+  }
+  const [space] = await getDatabase()
+    .select({ organization: workspaces.slug })
+    .from(spaces)
+    .innerJoin(workspaces, eq(workspaces.id, spaces.workspaceId))
+    .where(eq(spaces.id, spaceId))
+    .limit(1);
+  if (!space || !(await mayUseCredential(settings.auth_token_env, settings.url, space.organization))) {
+    throw new PageServiceError(
+      'repository_unavailable',
+      'The access token may not be sent to this host. The operator of this instance can allow it in CLEWWIKI_TOKEN_HOSTS',
+    );
+  }
+  return { url: settings.url, token, pin };
+}
+
+/**
+ * Where the server moved a repository to, when that is on the same origin: a
+ * renamed project, or an address typed without `.git`.
+ */
+async function sameOriginRedirect(remote: RemoteAccess): Promise<string | null> {
+  if (!remote.url.startsWith('https://')) return null;
+  const suffix = '/info/refs';
+  const base = remote.url.replace(/\/+$/, '');
+  try {
+    const response = await createGuardedFetch({
+      privateHosts: toPrivateHosts(getGitPrivateHosts()),
+      maxResponseBytes: GIT_MAX_BUFFER,
+      timeoutMs: 20_000,
+    })(`${base}${suffix}?service=git-upload-pack`, {
+      headers: remote.token ? { authorization: basicCredential(remote.token) } : {},
+    });
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status > 399 || !location) return null;
+    const target = new URL(location, base);
+    if (target.origin !== new URL(base).origin || !target.pathname.endsWith(suffix)) return null;
+    return `${target.origin}${target.pathname.slice(0, -suffix.length)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs one exchange with the remote, once more at its new address if it moved within its origin. */
+async function withRemote(remote: RemoteAccess, exchange: (remote: RemoteAccess) => Promise<unknown>): Promise<void> {
+  try {
+    await exchange(remote);
+  } catch (error) {
+    const moved = await sameOriginRedirect(remote);
+    if (moved === null || moved === remote.url) throw error;
+    await exchange({ ...remote, url: moved });
+  }
+}
+
 /**
  * Makes sure the space's mirror exists and is up to date.
  *
@@ -230,6 +333,7 @@ export async function syncRepository(
   settings: RepositorySettings,
 ): Promise<string> {
   const dir = repositoryDirectory(spaceId);
+  const access = await openRemote(spaceId, settings);
 
   try {
     await mkdir(getReposDir(), { recursive: true });
@@ -249,7 +353,12 @@ export async function syncRepository(
       // fetch refspec at all, so the branches in it would never move again. A
       // mirror is also exactly what this is — a read-only copy of every ref,
       // with no working tree and nothing to check out.
-      await git(['clone', '--mirror', '--quiet', '--', settings.url, dir], settings);
+      await withRemote(access, async (at) => {
+        await git(['clone', '--mirror', '--quiet', '--', at.url, dir], settings, undefined, GIT_MAX_BUFFER, at);
+        // The configured address, whatever it redirected to: it is what the
+        // next sync compares with.
+        if (at.url !== settings.url) await git(['config', 'remote.origin.url', settings.url], settings, dir);
+      });
     } catch (error) {
       throw repositoryError('The repository could not be cloned', error);
     }
@@ -257,7 +366,9 @@ export async function syncRepository(
   }
 
   try {
-    await git(['fetch', '--prune', '--quiet', 'origin'], settings, dir);
+    await withRemote(access, (at) =>
+      git(['fetch', '--prune', '--quiet', '--', at.url, '+refs/*:refs/*'], settings, dir, GIT_MAX_BUFFER, at),
+    );
   } catch (error) {
     throw repositoryError('The repository could not be fetched', error);
   }
@@ -394,8 +505,12 @@ export interface BranchInfo {
   committedAt: string;
   /** The last commit's subject line: written by whoever committed it, shown as data. */
   subject: string;
-  /** Already contained in the default branch. */
-  merged: boolean;
+  /** Every commit of it is in the default branch. True of a finished branch, and of one just created. */
+  contained: boolean;
+  /** Contained, and not by simply pointing at a commit of the default branch: a merge commit brought it in. */
+  mergedByCommit: boolean;
+  /** Its commits are not in the default branch, but its changes are: a squash or a rebase. */
+  mergedByContent: boolean;
   /** Commits on the branch the default branch lacks, and the other way round. */
   ahead: number;
   behind: number;
@@ -405,12 +520,15 @@ const MAX_BRANCHES = 200;
 
 /**
  * The branches of the space's mirror, newest commit first, each measured
- * against the default branch. The mirror must have been synced first.
+ * against the default branch. Past the first two hundred only the `tracked` ones
+ * are measured, but `names` has them all, so an unmeasured branch is not taken
+ * for a deleted one. The mirror must have been synced first.
  */
 export async function listBranches(
   dir: string,
   settings: RepositorySettings,
-): Promise<{ defaultBranch: string; branches: BranchInfo[] }> {
+  tracked: ReadonlySet<string> = new Set(),
+): Promise<{ defaultBranch: string; branches: BranchInfo[]; names: Set<string> }> {
   let defaultBranch = settings.default_ref?.trim() || '';
   try {
     if (defaultBranch === '') {
@@ -429,7 +547,6 @@ export async function listBranches(
       [
         'for-each-ref',
         '--sort=-committerdate',
-        `--count=${MAX_BRANCHES}`,
         '--format=%(refname:short)%00%(objectname)%00%(committerdate:iso-strict)%00%(subject)',
         'refs/heads',
       ],
@@ -440,13 +557,18 @@ export async function listBranches(
   } catch (error) {
     throw repositoryError('The branches could not be listed', error);
   }
-  const mergedSet = new Set(merged.split('\n').map((line) => line.trim()).filter(Boolean));
+  const containedSet = new Set(merged.split('\n').map((line) => line.trim()).filter(Boolean));
+  const mainLine = new Set((await git(['rev-list', '--first-parent', base], settings, dir)).split('\n'));
+  const baseTree = (await git(['rev-parse', `${base}^{tree}`], settings, dir)).trim();
+  const names = new Set<string>();
 
   const branches: BranchInfo[] = [];
   for (const line of listing.split('\n')) {
     if (line.trim() === '') continue;
     const [name = '', commit = '', committedAt = '', subject = ''] = line.split('\0');
     if (!isSafeRef(name)) continue;
+    names.add(name);
+    if (names.size > MAX_BRANCHES && !tracked.has(name)) continue;
     let ahead = 0;
     let behind = 0;
     try {
@@ -457,7 +579,28 @@ export async function listBranches(
     } catch {
       // A branch that cannot be measured is still listed.
     }
-    branches.push({ name, commit, committedAt, subject: subject.slice(0, 300), merged: mergedSet.has(name), ahead, behind });
+    const contained = containedSet.has(name);
+    let mergedByContent = false;
+    if (!contained && ahead > 0 && behind > 0) {
+      try {
+        // Merging it now would change nothing: what it had to bring is there.
+        const tree = await git(['merge-tree', '--write-tree', base, commit], settings, dir);
+        mergedByContent = tree.trim() === baseTree;
+      } catch {
+        // A conflict: there is something in it the default branch does not have.
+      }
+    }
+    branches.push({
+      name,
+      commit,
+      committedAt,
+      subject: subject.slice(0, 300),
+      contained,
+      mergedByCommit: contained && !mainLine.has(commit),
+      mergedByContent,
+      ahead,
+      behind,
+    });
   }
-  return { defaultBranch, branches };
+  return { defaultBranch, branches, names };
 }

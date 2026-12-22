@@ -76,6 +76,17 @@ describe.skipIf(!probe.reachable)('members and invitations', () => {
 
   let adaId = '';
 
+  it('stops an invitation working once its maker may no longer invite', async () => {
+    const maker = await createTestAccount({ db, schema, workspaceId, role: 'admin', tag: `${suiteTag}-m` });
+    created.push(maker.userId);
+    const { token } = await members.createInvitation({ workspaceId, admin: { id: maker.userId }, email: address('late'), role: 'admin' });
+    expect(await members.findOpenInvitation(token)).not.toBeNull();
+    await db.update(schema.memberships).set({ role: 'editor' }).where(drizzle.eq(schema.memberships.userId, maker.userId));
+    expect(await members.findOpenInvitation(token)).toBeNull();
+    await db.delete(schema.memberships).where(drizzle.eq(schema.memberships.userId, maker.userId));
+    await db.delete(schema.invitations).where(drizzle.eq(schema.invitations.email, address('late')));
+  });
+
   it('stores the hash of an invitation, never the link', async () => {
     const { token, invitation } = await invite(`  ${address('Ada').toUpperCase()} `);
     expect(invitation.email).toBe(address('ada'));

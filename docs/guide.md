@@ -27,8 +27,9 @@ The same path can exist in two spaces: `/backend` in `API` and `/backend` in
 and manage each one under its **Settings**: name, description, icon, the page
 shown as the space's home, the linked repository, and archiving. An archived
 space stays readable but drops out of the space list and of searches across
-all spaces, and takes no new pages. Roles are workspace-wide in this version:
-an editor can edit in every space.
+all spaces, and takes no new pages. Under
+**Settings → Access** a space says what everybody can do there (write, only
+read, or not see it) and names people who get more or less than that.
 
 ## Members
 
@@ -311,13 +312,13 @@ pending from its first version.
 **Changes**, in the sidebar of every space, lists the pages with pending
 revisions — one row per page, with lines added and removed — and shows how many
 there are. A pending page also says so above its text. Opening a row shows the
-baseline against the page as it stands, line by line, with the changed words
-marked inside a rewritten line; however many times the agent wrote, it is one
-thing to read. Then:
+baseline against the page as it stands, with the changed words marked in the
+text; however many times the agent wrote, it is one thing to read. Then:
 
 - **Accept** leaves the page as it is and takes it off the list.
-- **Revert** writes the baseline back as a new version under your name. Nothing
-  is removed from the history. The write goes through the claim protocol, so a
+- **Revert** writes the baseline back as a new version under your name, and
+  puts the page back where it was in the tree if an agent moved it. Nothing is
+  removed from the history. The write goes through the claim protocol, so a
   page an agent is holding right now is refused with their name instead of being
   pulled out from under them.
 
@@ -326,11 +327,37 @@ Either way you can leave a note, and agents can read it — `GET
 an agent finds out why its change was reverted. **All changes** is the same
 space as a feed of every revision, by people and agents alike, each marked
 `pending`, `accepted`, `reverted`, `edited` (a person wrote over it) or nothing
-at all for a person's own revision. Any two versions of a page can be compared
-from its **Version history**.
+at all for a person's own revision.
 
 Only people review. An agent token can read all of the above and is refused
 with `403 forbidden` when it tries to decide, whatever its scopes.
+
+## Version history
+
+**Version history**, in a page's `⋯` menu, lists its versions by day: who wrote
+each one, when, how many lines were added and removed, where the page was moved,
+and the note its author left. Three or more saves by one author within half an
+hour of each other fold into one line. The note is the **What changed** field
+under the editor; an agent sends it as `note`.
+
+Mark two versions and press **Compare selected**. There are three ways to see
+the difference, and the wiki remembers the one you used last:
+
+- **As on the page** shows the text as readers see it. Added words are
+  underlined and removed ones struck through, also inside tables and lists;
+  code is compared by lines, and a diagram is shown before and after.
+- **Markdown** shows the source by lines, with line numbers.
+- **Two columns** puts the old source on the left and the new one on the right.
+  It needs a wide window.
+
+The arrows go from one change to the next.
+
+**Open** shows any version as it was. **Restore this version** writes its title,
+summary and text as a new version under your name; the versions in between stay
+in the history, and the page keeps its place in the tree. If somebody else is
+editing the page, the wiki says who and changes nothing. Agents cannot restore;
+they read the old version and write its text under a claim, so that the write
+waits for a review like their others.
 
 **Comments on paragraphs** are how a reviewer says *where* the problem is. Point
 at a paragraph of a page and press the **+** beside it; the comment, and any
@@ -429,7 +456,7 @@ curl -fsS -X PUT --data-binary @dist/app-2.4.1.apk \
   "https://wiki.example.com/api/v1/pages/$PAGE_ID/files/app-2.4.1.apk?note=Signed%20build"
 ```
 
-**Export space (.zip) · With files** adds the latest version of every file
+**Download pages with files (.zip)**, in the `⋯` menu beside the space's name, adds the latest version of every file
 beside its page — `KEY/backend/auth.files/spec.pdf` next to
 `KEY/backend/auth.md` — streamed as it is sent, with `KEY/_files.json` listing
 each file's version, checksum and address, and anything left out: the archive
@@ -442,9 +469,8 @@ large one file and a workspace's files may be, or switches files off
 
 ## From the UI
 
-Sign in and pick a space on the home page (or from **Go to space** in the
-header). **New page**, above the space's page tree, asks where the page goes,
-its title, kind and body; **Add child page** on any page does the same with
+Sign in and pick a space on the home page (or from **Spaces** in the header). **New page**, above the space's page tree, asks where the page goes,
+its title, kind and body; **Subpage** on any page does the same with
 that page already chosen as the parent:
 
 - **Parent page** is picked from the space's tree, so a subsection is made by

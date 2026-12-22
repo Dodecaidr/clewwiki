@@ -4,6 +4,8 @@ import { AuditSampler } from '@/lib/audit-sampler';
 import { clientKey, resolveClientAddress, SHARED_CLIENT_KEY } from '@/lib/client-address';
 import { checkSessionMutation } from '@/lib/csrf';
 import { getRepositoryToken, getTrustedClientIpHeader } from '@/lib/env';
+import { isCredentialUseAllowed, parseCredentialHosts } from '@/lib/credential-hosts';
+import { remoteHost, resolveRemote } from '@/lib/repository/address';
 import { credentialConfigKey, gitEnvironment } from '@/lib/repository/git';
 import { readRepositorySettings, repositorySettingsSchema, repositoryUrlProblem } from '@/lib/repository/settings';
 import { ensureSetupToken, setupTokenMatches, clearSetupToken } from '@/lib/setup-token';
@@ -107,12 +109,66 @@ describe('repository credentials', () => {
     expect(credentialConfigKey('http://git.example.com/org/repo.git')).toBeNull();
     expect(credentialConfigKey('file:///srv/repo')).toBeNull();
 
-    const plain = gitEnvironment({ url: 'http://git.example.com/r.git', default_ref: 'main', auth_token_env: 'CLEWWIKI_GIT_TOKEN' });
+    const plain = gitEnvironment({ url: 'http://git.example.com/r.git', token: 'git-token', pin: null });
     expect(JSON.stringify(plain)).not.toContain('Authorization');
 
-    const tls = gitEnvironment({ url: 'https://git.example.com/r.git', default_ref: 'main', auth_token_env: 'CLEWWIKI_GIT_TOKEN' });
+    const tls = gitEnvironment({ url: 'https://git.example.com/r.git', token: 'git-token', pin: 'git.example.com:443:203.0.113.5' });
     expect(Object.values(tls)).toContain('http.https://git.example.com/.extraHeader');
     expect(tls.GIT_ALLOW_PROTOCOL).not.toContain('file');
+    expect(Object.values(tls)).toContain('git.example.com:443:203.0.113.5');
+    expect(JSON.stringify(gitEnvironment())).not.toContain('Authorization');
+  });
+});
+
+describe('where a token may be sent', () => {
+  const use = (variable: string, url: string, organization = 'docs', soleOrganization = true) =>
+    isCredentialUseAllowed({ variable, url, organization, soleOrganization }, entries);
+  let entries = parseCredentialHosts('');
+
+  it('sends an unlisted token to the public services only, and only in a single-organization instance', () => {
+    entries = parseCredentialHosts('');
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://github.com/o/r')).toBe(true);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://attacker.example/o/r')).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://github.com.attacker.example/o/r')).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'http://github.com/o/r')).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://github.com/o/r', 'docs', false)).toBe(false);
+    expect(use('CLEWWIKI_TRACKER_TOKEN', 'https://acme.atlassian.net')).toBe(true);
+    expect(use('CLEWWIKI_TRACKER_TOKEN', 'https://github.com')).toBe(false);
+  });
+
+  it('holds a listed token to its host and organization, and drops an entry it cannot read', () => {
+    entries = parseCredentialHosts('CLEWWIKI_GIT_TOKEN=git.corp.example:8443@docs, CLEWWIKI_GIT_TOKEN_B=git.b.example nonsense');
+    expect(entries).toHaveLength(2);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://git.corp.example:8443/r', 'docs', false)).toBe(true);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://git.corp.example/r', 'docs', false)).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://git.corp.example:8443/r', 'other', false)).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN', 'https://github.com/o/r')).toBe(false);
+    expect(use('CLEWWIKI_GIT_TOKEN_B', 'https://git.b.example/r')).toBe(true);
+    expect(use('CLEWWIKI_GIT_TOKEN_B', 'https://git.b.example/r', 'docs', false)).toBe(false);
+  });
+});
+
+describe('where a repository may be', () => {
+  const at = (address: string) => async () => [{ address }];
+
+  it('finds the host of every accepted form', () => {
+    expect(remoteHost('https://git.example.com/o/r.git')).toEqual({ hostname: 'git.example.com', port: 443 });
+    expect(remoteHost('http://git.example.com:3000/o/r')).toEqual({ hostname: 'git.example.com', port: 3000 });
+    expect(remoteHost('git@git.example.com:o/r.git')).toEqual({ hostname: 'git.example.com', port: 22 });
+    expect(remoteHost('file:///srv/r')).toBeNull();
+  });
+
+  it('refuses the loopback and metadata always, and a private network unless the host is listed', async () => {
+    process.env.GIT_PRIVATE_HOSTS = 'git.corp.example';
+    const host = (hostname: string) => ({ hostname, port: 443 });
+    expect(await resolveRemote(host('git.example.com'), at('203.0.114.5'))).toEqual(['203.0.114.5']);
+    expect(await resolveRemote(host('evil.example'), at('10.0.0.5'))).toBeNull();
+    expect(await resolveRemote(host('git.corp.example'), at('10.0.0.5'))).toEqual(['10.0.0.5']);
+    expect(await resolveRemote(host('git.corp.example'), at('127.0.0.1'))).toBeNull();
+    expect(await resolveRemote(host('git.corp.example'), at('169.254.169.254'))).toBeNull();
+    expect(await resolveRemote(host('10.0.0.5'))).toBeNull();
+    expect(await resolveRemote(host('::1'))).toBeNull();
+    delete process.env.GIT_PRIVATE_HOSTS;
   });
 });
 

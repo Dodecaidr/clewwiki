@@ -7,7 +7,9 @@ import { ImportReview } from './review';
 import type { ReviewItem } from './review';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
+import { loginHref } from '@/lib/login-href';
 import { listImportItems, previewImport } from '@/lib/imports/service';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceImportHref, spaceImportRunHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -32,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ImportRunPage({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const { key, id } = await params;
   const space = await findSpaceByKey(session, key);
@@ -42,7 +44,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   const t = await getTranslations('imports');
 
-  if (session.role !== 'admin' && session.role !== 'editor') {
+  if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t('reviewTitle')}</h1>

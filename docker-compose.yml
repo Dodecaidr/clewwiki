@@ -117,6 +117,9 @@ services:
       CLEWWIKI_TRACKER_TOKEN_YOUTRACK: ${CLEWWIKI_TRACKER_TOKEN_YOUTRACK:-}
       CLEWWIKI_TRACKER_TOKEN_JIRA: ${CLEWWIKI_TRACKER_TOKEN_JIRA:-}
       TRACKER_PRIVATE_HOSTS: ${TRACKER_PRIVATE_HOSTS:-}
+      # Git servers on a private network, and which host each token may go to.
+      GIT_PRIVATE_HOSTS: ${GIT_PRIVATE_HOSTS:-}
+      CLEWWIKI_TOKEN_HOSTS: ${CLEWWIKI_TOKEN_HOSTS:-}
     volumes:
       # Read-only mirrors of the repositories anchors are checked against. On a
       # named volume so a restart does not re-clone every workspace's history.

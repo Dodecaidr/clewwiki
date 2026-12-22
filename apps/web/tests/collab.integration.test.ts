@@ -493,6 +493,36 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       expect((await revisions(id))[2]?.authorId).toBe(admin.userId);
     });
 
+    it('gives an autosave to whoever typed last, and names the others', async () => {
+      const id = (await create(editor, 'CLA', 'Typed by two', 'v1\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'v1', 'seed');
+      const lee = browser(editor, id);
+      await lee.join();
+      await dana.type(2, ' dana');
+      await settle(() => lee.text === 'v1 dana');
+      await lee.type(7, ' lee');
+      await settle(() => dana.text === 'v1 dana lee');
+
+      // Dana's timer fires; the last words are Lee's.
+      expect((await dana.save('v1 dana lee\n', { autosave: true })).body).toMatchObject({ written: true, version: 2 });
+      const rows = await db
+        .select()
+        .from(schema.pageRevisions)
+        .where(drizzle.and(drizzle.eq(schema.pageRevisions.pageId, id), drizzle.eq(schema.pageRevisions.version, 2)));
+      expect(rows[0]).toMatchObject({ authorId: editor.userId, origin: 'autosave', contributors: [admin.userId] });
+
+      // The next save starts from nobody.
+      await dana.type(0, '# ');
+      await dana.save('# v1 dana lee\n');
+      const [third] = await db
+        .select()
+        .from(schema.pageRevisions)
+        .where(drizzle.and(drizzle.eq(schema.pageRevisions.pageId, id), drizzle.eq(schema.pageRevisions.version, 3)));
+      expect(third).toMatchObject({ authorId: admin.userId, origin: 'editor', contributors: null });
+    });
+
     it('stays unsaved when somebody typed after the saver serialised', async () => {
       const created = await create(editor, 'CLA', 'Save race', 'a');
       const id = created.page_id as string;

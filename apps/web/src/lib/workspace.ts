@@ -35,7 +35,16 @@ export async function getDefaultWorkspace(): Promise<Workspace | null> {
 export interface MembershipRecord {
   workspaceId: string;
   role: MembershipRole;
+  canCreateSpaces: boolean;
+  canConnectAgents: boolean;
 }
+
+const membershipColumns = {
+  workspaceId: memberships.workspaceId,
+  role: memberships.role,
+  canCreateSpaces: memberships.canCreateSpaces,
+  canConnectAgents: memberships.canConnectAgents,
+};
 
 /**
  * The account's first membership — the organization it joined first. Used
@@ -45,7 +54,7 @@ export interface MembershipRecord {
 export async function getMembershipForUser(userId: string): Promise<MembershipRecord | null> {
   const db = getDatabase();
   const [row] = await db
-    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+    .select(membershipColumns)
     .from(memberships)
     .where(eq(memberships.userId, userId))
     .orderBy(asc(memberships.createdAt), asc(memberships.id))
@@ -132,7 +141,7 @@ export async function getMembership(
 ): Promise<MembershipRecord | null> {
   const db = getDatabase();
   const [row] = await db
-    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+    .select(membershipColumns)
     .from(memberships)
     .where(and(eq(memberships.userId, userId), eq(memberships.workspaceId, workspaceId)))
     .limit(1);

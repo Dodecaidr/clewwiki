@@ -2,6 +2,7 @@ import 'server-only';
 
 import { cookies } from 'next/headers';
 
+import { getAuthBaseUrl } from '../env';
 import { ORG_COOKIE } from '../workspace';
 
 /**
@@ -15,5 +16,6 @@ export async function rememberOrganization(workspaceId: string): Promise<void> {
     maxAge: 60 * 60 * 24 * 365,
     sameSite: 'lax',
     httpOnly: true,
+    secure: getAuthBaseUrl().startsWith('https://'),
   });
 }

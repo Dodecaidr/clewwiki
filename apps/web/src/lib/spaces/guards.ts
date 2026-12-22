@@ -43,6 +43,12 @@ export async function canViewComment(viewer: Viewer, commentId: string): Promise
   return comment !== null && canView(viewer, comment.spaceId);
 }
 
+/** The space a comment is in, for asking whether the viewer runs it. */
+export async function findCommentSpace(viewer: Viewer, commentId: string): Promise<string | null> {
+  const comment = await getComment(viewer.workspaceId, commentId);
+  return comment !== null && canView(viewer, comment.spaceId) ? comment.spaceId : null;
+}
+
 export async function canViewDiscussion(viewer: Viewer, discussionId: string): Promise<boolean> {
   const discussion = await getDiscussionById(viewer.workspaceId, discussionId);
   return discussion !== null && canView(viewer, discussion.spaceId);

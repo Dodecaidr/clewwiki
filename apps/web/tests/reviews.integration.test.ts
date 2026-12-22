@@ -15,6 +15,8 @@ import type * as DiffRoute from '@/app/api/v1/pages/[id]/diff/route';
 import type * as ReviewRoute from '@/app/api/v1/pages/[id]/review/route';
 import type * as PageRoute from '@/app/api/v1/pages/[id]/route';
 import type * as VersionRoute from '@/app/api/v1/pages/[id]/versions/[version]/route';
+import type * as VersionsRoute from '@/app/api/v1/pages/[id]/versions/route';
+import type * as RestoreRoute from '@/app/api/v1/pages/[id]/versions/[version]/restore/route';
 import type * as PagesRoute from '@/app/api/v1/pages/route';
 import type * as DrizzleOrm from 'drizzle-orm';
 
@@ -136,7 +138,7 @@ describe.skipIf(!probe.reachable)('review after agents', () => {
   async function write(
     caller: Caller,
     pageId: string,
-    patch: { body?: string; title?: string },
+    patch: { body?: string; title?: string; path?: string; note?: string },
   ): Promise<JsonRecord> {
     const lease = await claim(caller, pageId);
     const written = await json(
@@ -656,6 +658,125 @@ describe.skipIf(!probe.reachable)('review after agents', () => {
       // And the listing of one space never carries another's pages.
       const inA = await pending(admin, 'RVA');
       expect(inA.body.pending.map((p: JsonRecord) => p.page_id)).not.toContain(id);
+    });
+  });
+
+  /* ---------------- history ---------------- */
+
+  describe('the history of a page', () => {
+    let versionsRoute: typeof VersionsRoute;
+    let restoreRoute: typeof RestoreRoute;
+    beforeAll(async () => {
+      versionsRoute = await import('@/app/api/v1/pages/[id]/versions/route');
+      restoreRoute = await import('@/app/api/v1/pages/[id]/versions/[version]/restore/route');
+    });
+
+    const versions = async (id: string) =>
+      (await json(await versionsRoute.GET(as(readOnly, `/api/v1/pages/${id}/versions`), idParams(id)))).body
+        .versions as JsonRecord[];
+
+    const restore = async (caller: Caller, id: string, version: string, body: JsonRecord) =>
+      json(
+        await restoreRoute.POST(
+          as(caller, `/api/v1/pages/${id}/versions/${version}/restore`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }),
+          { params: Promise.resolve({ id, version }) },
+        ),
+      );
+
+    it('records why, how much and where to', async () => {
+      const id = (await create(editor, 'RVA', 'Recorded', 'one\ntwo\n')).page_id as string;
+      await write(writer, id, { body: 'one\nthree\nfour\n', note: '  Counted\n further ' });
+      await write(writer, id, { path: '/recorded-elsewhere' });
+
+      const [moved, changed, first] = await versions(id);
+      expect(first).toMatchObject({ version: 1, path: '/recorded', moved_from: null, lines_added: 2, lines_removed: 0, origin: 'api' });
+      expect(changed).toMatchObject({ note: 'Counted further', lines_added: 2, lines_removed: 1, moved_from: null });
+      expect(moved).toMatchObject({ path: '/recorded-elsewhere', moved_from: '/recorded', lines_added: 0, lines_removed: 0 });
+      expect((await diff(readOnly, id, '?from=1&to=3')).body.moved).toEqual({ from: '/recorded', to: '/recorded-elsewhere' });
+      expect((await diff(readOnly, id, '?from=1&to=2')).body.moved).toBeNull();
+    });
+
+    it('answers a move to a taken path with a conflict', async () => {
+      const id = (await create(editor, 'RVA', 'Mover', 'x\n')).page_id as string;
+      await create(editor, 'RVA', 'Occupied', 'y\n');
+      const lease = await claim(editor, id);
+      const refused = await json(
+        await pageRoute.PATCH(
+          as(editor, `/api/v1/pages/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ path: '/occupied', claim_id: lease.claim_id, base_content_hash: lease.base_content_hash }),
+          }),
+          idParams(id),
+        ),
+      );
+      expect(refused.status).toBe(409);
+      expect(JSON.stringify(refused.body)).toContain('path_taken');
+      await release(editor, lease.claim_id as string);
+    });
+
+    it('puts a page an agent moved back where it was when the change is reverted', async () => {
+      const id = (await create(editor, 'RVA', 'Put back', 'mine\n')).page_id as string;
+      await write(writer, id, { path: '/taken-away', body: 'theirs\n' });
+      expect((await decide(editor, id, { decision: 'revert', version: 2 })).status).toBe(201);
+      expect((await versions(id))[0]).toMatchObject({ version: 3, path: '/put-back', origin: 'reverted', restored_from: 1 });
+    });
+
+    it('still brings the text back when the old place has been taken', async () => {
+      const id = (await create(editor, 'RVA', 'Contested', 'mine\n')).page_id as string;
+      await write(writer, id, { path: '/contested-away', body: 'theirs\n' });
+      await create(editor, 'RVA', 'Contested', 'another page\n');
+      expect((await decide(editor, id, { decision: 'revert', version: 2 })).status).toBe(201);
+      expect((await versions(id))[0]).toMatchObject({ version: 3, path: '/contested-away', restored_from: 1 });
+      const page = await json(await pageRoute.GET(as(readOnly, `/api/v1/pages/${id}`), idParams(id)));
+      expect(page.body.body).toBe('mine\n');
+    });
+
+    it('restores any earlier version as a new one, for people only', async () => {
+      const id = (await create(editor, 'RVA', 'Restored', 'first\n')).page_id as string;
+      await write(editor, id, { body: 'second\n', title: 'Restored later' });
+      await write(editor, id, { path: '/restored-moved' });
+
+      expect((await restore(writer, id, '1', { current_version: 3 })).status).toBe(403);
+      expect((await restore(outsider, id, '1', { current_version: 3 })).status).toBe(404);
+      expect((await restore(editor, id, '9', { current_version: 3 })).status).toBe(404);
+      expect((await restore(editor, id, '3', { current_version: 3 })).status).toBe(400);
+      expect((await restore(editor, id, '1', {})).status).toBe(400);
+      expect((await restore(editor, id, '1', { current_version: 2 })).status).toBe(409);
+
+      // Somebody holding the page keeps it.
+      const lease = await claim(writer, id);
+      expect((await restore(editor, id, '1', { current_version: 3 })).status).toBe(409);
+      await release(writer, lease.claim_id as string);
+
+      const done = await restore(editor, id, '1', { current_version: 3 });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(done.body).toMatchObject({ version: 4, restored_from: 1 });
+      const page = await json(await pageRoute.GET(as(readOnly, `/api/v1/pages/${id}`), idParams(id)));
+      expect(page.body).toMatchObject({ body: 'first\n', title: 'Restored', path: '/restored-moved' });
+      expect(await versions(id)).toHaveLength(4);
+    });
+
+    it('is read in parts, and counts the lines of versions that did not store the number', async () => {
+      const { listPageHistory, listRangeAuthors } = await import('@/lib/reviews/service');
+      const id = (await create(editor, 'RVA', 'Long story', 'a\n')).page_id as string;
+      await write(writer, id, { body: 'a\nb\n' });
+      await write(editor, id, { body: 'b\n' });
+      await db
+        .update(schema.pageRevisions)
+        .set({ linesAdded: null, linesRemoved: null, path: null, origin: null })
+        .where(drizzle.eq(schema.pageRevisions.pageId, id));
+
+      const top = await listPageHistory(workspaceId, id, { limit: 2 });
+      expect(top.more).toBe(true);
+      expect(top.entries.map((entry) => [entry.version, entry.added, entry.removed])).toEqual([[3, 0, 1], [2, 1, 0]]);
+      const rest = await listPageHistory(workspaceId, id, { before: 2, limit: 2 });
+      expect(rest.more).toBe(false);
+      expect(rest.entries.map((entry) => entry.version)).toEqual([1]);
+      expect((await listRangeAuthors(workspaceId, id, 1, 3)).map((author) => author.type)).toEqual(['agent', 'user']);
+      await expect(listPageHistory(otherWorkspaceId, id)).rejects.toThrow();
     });
   });
 

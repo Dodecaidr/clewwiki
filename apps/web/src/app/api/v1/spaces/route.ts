@@ -1,3 +1,4 @@
+import type { NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import {
@@ -9,7 +10,9 @@ import {
   validationError,
 } from '@/lib/api-response';
 import { authenticateRequest } from '@/lib/api-auth';
-import { actorOf, authorizePagesRequest, isWorkspaceAdmin, READ_SCOPES } from '@/lib/pages-api';
+import type { ApiIdentity } from '@/lib/api-auth';
+import { actorOf, authorizePagesRequest, isWorkspaceAdmin, mayWriteSpace, READ_SCOPES } from '@/lib/pages-api';
+import { mayCreateSpaces } from '@/lib/roles';
 import {
   spaceDescriptionSchema,
   spaceIconSchema,
@@ -51,7 +54,12 @@ export async function GET(request: Request) {
     });
     const includeRepository = isWorkspaceAdmin(auth.identity);
     return apiJson(
-      { spaces: summaries.map((space) => toSpaceResource(space, { includeRepository })) },
+      { spaces: summaries.map((space) =>
+          toSpaceResource(space, {
+            includeRepository,
+            canWrite: space.archivedAt === null && mayWriteSpace(auth.identity, space.id),
+          }),
+        ) },
       auth.headers,
     );
   } catch (error) {
@@ -60,16 +68,32 @@ export async function GET(request: Request) {
 }
 
 /**
- * Creates a space. An administrator's act: an agent token carries scopes but no
- * role, so no token can create one, the same rule token issuance follows.
+ * Creates a space: an administrator, a person an administrator let do it, or an
+ * agent of either whose token was issued with `spaces:create`.
+ *
+ * What an agent makes is closed to everybody but the person it answers to. A
+ * key is taken for good, so the refusal says which of the conditions is missing
+ * instead of leaving an agent to try again.
  */
+function refuseSpaceCreation(identity: ApiIdentity): NextResponse | null {
+  if (identity.type === 'user') {
+    if (mayCreateSpaces(identity)) return null;
+    return apiError(403, 'forbidden', 'An administrator has not let you create spaces');
+  }
+  if (identity.ownerId !== null && identity.scopes.includes('spaces:create')) return null;
+  return apiError(
+    403,
+    'insufficient_scope',
+    'Creating a space takes a token with the spaces:create scope and no space list, whose owner may create spaces',
+  );
+}
+
 export async function POST(request: Request) {
   const auth = await authenticateRequest(request);
   if (!auth.ok) return auth.response;
 
-  if (!isWorkspaceAdmin(auth.identity)) {
-    return apiError(403, 'forbidden', 'Only a workspace administrator can create a space');
-  }
+  const refused = refuseSpaceCreation(auth.identity);
+  if (refused) return refused;
 
   let raw: unknown;
   try {
@@ -81,6 +105,7 @@ export async function POST(request: Request) {
   const parsed = createBodySchema.safeParse(raw);
   if (!parsed.success) return validationError(parsed.error);
 
+  const { identity } = auth;
   try {
     const space = await createSpace({
       workspaceId: auth.identity.workspaceId,
@@ -89,8 +114,15 @@ export async function POST(request: Request) {
       name: parsed.data.name,
       description: parsed.data.description,
       icon: parsed.data.icon ?? null,
+      ...(identity.type === 'agent' && identity.ownerId !== null
+        ? { agent: { tokenId: identity.tokenId, ownerId: identity.ownerId } }
+        : {}),
+      ...(identity.type === 'user' && identity.role !== 'admin' ? { managerId: identity.userId } : {}),
     });
-    return apiCreated(toSpaceResource(space, { includeRepository: true }), auth.headers ?? {});
+    return apiCreated(
+      toSpaceResource(space, { includeRepository: isWorkspaceAdmin(identity), canWrite: true }),
+      auth.headers ?? {},
+    );
   } catch (error) {
     return serviceErrorResponse(error);
   }

@@ -12,9 +12,10 @@ import {
 } from '@/lib/comments/service';
 import { consumeMessageBudget } from '@/lib/discussions/rate-limit';
 import { isPageServiceError } from '@/lib/pages/errors';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import type { SessionContext } from '@/lib/session';
-import { canViewComment, canViewPage } from '@/lib/spaces/guards';
+import { canViewComment, findCommentSpace, canViewPage } from '@/lib/spaces/guards';
 
 /**
  * What a person does with comments from the interface.
@@ -165,13 +166,14 @@ export async function deleteCommentAction(
   });
   if (!parsed.success) return { error: 'validation' };
   if (!(await canViewComment(session, parsed.data.commentId))) return { error: 'not_found' };
+  const comment = await findCommentSpace(session, parsed.data.commentId);
 
   try {
     await deleteComment({
       workspaceId: session.workspace.id,
       commentId: parsed.data.commentId,
       actor: actorOf(session),
-      isAdmin: session.role === 'admin',
+      isAdmin: comment !== null && canManageSpace(session, comment),
     });
   } catch (error) {
     return toFormState(error);

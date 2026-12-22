@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/field';
+import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { listInvitations, listMembers } from '@/lib/members/service';
 import { listPendingAccessRequests, readRegistrationMode } from '@/lib/orgs/access';
@@ -24,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MembersPage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('members');
@@ -178,11 +179,19 @@ export default async function MembersPage() {
                 <div className="ml-auto flex flex-wrap items-start gap-3">
                   {isAdmin ? (
                     <>
-                      <RoleForm userId={member.userId} name={member.name} role={member.role} />
+                      <RoleForm
+                        // Remounted when the saved role changes, so the form shows what is stored.
+                        key={`${member.role}-${member.canCreateSpaces}-${member.canConnectAgents}`}
+                        userId={member.userId}
+                        name={member.name}
+                        role={member.role}
+                        canCreateSpaces={member.canCreateSpaces}
+                        canConnectAgents={member.canConnectAgents}
+                      />
                       {member.userId === session.userId ? null : (
                         <>
                           <ResetLinkButton userId={member.userId} name={member.name} />
-                          <RemoveMemberButton userId={member.userId} name={member.name} />
+                          <RemoveMemberButton userId={member.userId} name={member.name} agents={member.agents} />
                         </>
                       )}
                     </>

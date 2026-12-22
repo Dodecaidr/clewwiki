@@ -1,7 +1,7 @@
 import 'server-only';
 
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { agentTokens, pages, spaces, users } from '@clewwiki/db';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { agentTokens, memberships, pages, spaceMembers, spaces, users } from '@clewwiki/db';
 import type { ActorKind, RepositorySettings, SpaceSettings } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
@@ -44,6 +44,7 @@ export interface SpaceRecord {
   archivedAt: Date | null;
   /** True when only members and workspace administrators can see the space. */
   restricted: boolean;
+  defaultRole: 'editor' | 'viewer';
 }
 
 /** The part of a space every page, hit and claim carries with it. */
@@ -75,6 +76,7 @@ const spaceColumns = {
   updatedAt: spaces.updatedAt,
   archivedAt: spaces.archivedAt,
   restricted: spaces.restricted,
+  defaultRole: spaces.defaultRole,
 } as const;
 
 const UNIQUE_VIOLATION = '23505';
@@ -254,7 +256,18 @@ export interface CreateSpaceInput {
   name: string;
   description?: string;
   icon?: string | null;
+  /** Who runs the space besides the administrators of the workspace. */
+  managerId?: string;
+  /**
+   * Set when an agent asks. The space is closed to everybody but the person the
+   * agent answers to, who opens it if it turns out to be worth sharing, and it
+   * counts towards how many their agents may have at once.
+   */
+  agent?: { tokenId: string; ownerId: string };
 }
+
+/** Spaces in use that one person's agents may have made. An agent in a loop stops here. */
+export const MAX_AGENT_SPACES = 5;
 
 export async function createSpace(input: CreateSpaceInput): Promise<SpaceRecord> {
   const key = normalizeSpaceKey(input.key);
@@ -267,6 +280,33 @@ export async function createSpace(input: CreateSpaceInput): Promise<SpaceRecord>
   const db = getDatabase();
   try {
     return await db.transaction(async (tx) => {
+      if (input.agent) {
+        // Locked, so that two agents of one person cannot both take the last place.
+        await tx
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.agent.ownerId)))
+          .for('update');
+        const made = await tx
+          .select({ id: spaces.id })
+          .from(spaces)
+          .where(
+            and(
+              eq(spaces.workspaceId, input.workspaceId),
+              eq(spaces.createdBy, input.agent.ownerId),
+              isNotNull(spaces.createdByToken),
+              isNull(spaces.archivedAt),
+            ),
+          );
+        if (made.length >= MAX_AGENT_SPACES) {
+          throw new PageServiceError(
+            'conflict',
+            `Agents of one person can have at most ${MAX_AGENT_SPACES} spaces in use. Work in an existing space, or ask a person to archive one.`,
+            { max_spaces: MAX_AGENT_SPACES },
+          );
+        }
+      }
+
       const [created] = await tx
         .insert(spaces)
         .values({
@@ -275,10 +315,23 @@ export async function createSpace(input: CreateSpaceInput): Promise<SpaceRecord>
           name,
           description: input.description?.trim() ?? '',
           icon: input.icon?.trim() ? input.icon.trim() : null,
-          createdBy: input.actor.type === 'user' ? input.actor.id : null,
+          createdBy: input.actor.type === 'user' ? input.actor.id : (input.agent?.ownerId ?? null),
+          createdByToken: input.agent?.tokenId ?? null,
+          restricted: input.agent !== undefined,
         })
         .returning(spaceColumns);
       if (!created) throw new PageServiceError('conflict', 'The space could not be created');
+
+      const managerId = input.agent?.ownerId ?? input.managerId;
+      if (managerId !== undefined) {
+        await tx.insert(spaceMembers).values({
+          spaceId: created.id,
+          userId: managerId,
+          workspaceId: input.workspaceId,
+          role: 'admin',
+          addedBy: input.actor.id,
+        });
+      }
 
       await recordAudit(
         {
@@ -287,7 +340,7 @@ export async function createSpace(input: CreateSpaceInput): Promise<SpaceRecord>
           actorId: input.actor.id,
           action: 'space.created',
           target: created.id,
-          metadata: { key: created.key, name: created.name },
+          metadata: { key: created.key, name: created.name, manager: managerId ?? null },
         },
         tx,
       );
@@ -316,6 +369,8 @@ export interface UpdateSpaceInput {
   repository?: RepositorySettings | null;
   /** Whether only members and workspace administrators can see the space. */
   restricted?: boolean;
+  /** What an open space gives an editor who is not listed in it. */
+  defaultRole?: 'editor' | 'viewer';
   /**
    * The space's discussion retention policy. Given whole, because the two
    * windows and the decisions page are edited on one form and a half-applied
@@ -421,6 +476,12 @@ export async function updateSpace(input: UpdateSpaceInput): Promise<SpaceRecord>
     if (input.restricted !== undefined && input.restricted !== current.restricted) {
       changes.restricted = input.restricted;
       changed.push('restricted');
+      restrictionChanged = true;
+    }
+
+    if (input.defaultRole !== undefined && input.defaultRole !== current.defaultRole) {
+      changes.defaultRole = input.defaultRole;
+      changed.push('default_role');
       restrictionChanged = true;
     }
 

@@ -85,7 +85,7 @@ describe.skipIf(!probe.reachable)('development streams and releases', () => {
     git(['checkout', '-q', '-b', 'hotfix/APP-7']);
     commit('hot.md', 'hotfix');
     git(['checkout', '-q', 'main']);
-    git(['merge', '-q', '--ff-only', 'hotfix/APP-7']);
+    git(['merge', '-q', '--no-ff', '-m', 'merge hotfix', 'hotfix/APP-7']);
     // In progress.
     git(['checkout', '-q', '-b', 'feature/APP-42-login']);
     commit('login.md', 'login one');
@@ -167,6 +167,70 @@ describe.skipIf(!probe.reachable)('development streams and releases', () => {
     const shipped = await dev.shipRelease(workspaceId, release.id, actor(), false);
     expect(shipped.release.state).toBe('shipped');
     expect(shipped.missing).toEqual([]);
+    // Shipped once: a second time would move the date it went out.
+    await expect(dev.shipRelease(workspaceId, release.id, actor(), true)).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('leaves shipping to people: an agent token is refused, even with force', async () => {
+    const release = await dev.createRelease(workspaceId, spaceId, actor(), { name: 'agent-ship' });
+    const { issueAgentToken } = await import('@/lib/agent-tokens');
+    const { token } = await issueAgentToken({ workspaceId, name: 'shipper', scopes: ['pages:read', 'pages:write'], createdBy: person.userId });
+    const { POST } = await import('@/app/api/v1/releases/[id]/ship/route');
+    const response = await POST(
+      new Request(`http://localhost:3000/api/v1/releases/${release.id}/ship`, {
+        method: 'POST',
+        body: '{"force":true}',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      }),
+      { params: Promise.resolve({ id: release.id }) },
+    );
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('forbidden');
+  });
+
+  it('tells a new branch from a merged one, sees a squash, and reopens a branch that got new commits', async () => {
+    const stateOf = async (ref: string) => (await dev.listStreams(workspaceId, spaceId)).find((stream) => stream.ref === ref)?.state;
+    git(['branch', '-q', 'feature/empty']);
+    git(['checkout', '-q', '-b', 'feature/squash']);
+    commit('squash1.md', 'one');
+    commit('squash2.md', 'two');
+    git(['checkout', '-q', 'main']);
+    git(['checkout', '-q', '-b', 'feature/fast']);
+    commit('fast.md', 'fast');
+    git(['checkout', '-q', 'main']);
+    await dev.syncStreams(workspaceId, spaceId, actor());
+    expect(await stateOf('feature/empty')).toBe('active');
+    expect(await stateOf('feature/squash')).toBe('active');
+
+    git(['merge', '-q', '--ff-only', 'feature/fast']);
+    git(['merge', '-q', '--squash', 'feature/squash']);
+    git(['commit', '-q', '-m', 'squashed']);
+    const synced = await dev.syncStreams(workspaceId, spaceId, actor());
+    expect(synced.merged.sort()).toEqual(['feature/fast', 'feature/squash']);
+    expect(await stateOf('feature/empty')).toBe('active');
+
+    // The default branch moves over the same lines: what was merged stays merged.
+    commit('squash1.md', 'rewritten');
+    await dev.syncStreams(workspaceId, spaceId, actor());
+    expect(await stateOf('feature/squash')).toBe('merged');
+
+    git(['checkout', '-q', 'feature/squash']);
+    commit('more.md', 'more');
+    git(['checkout', '-q', 'main']);
+    await dev.syncStreams(workspaceId, spaceId, actor());
+    expect(await stateOf('feature/squash')).toBe('active');
+  });
+
+  it('does not take a branch past the first two hundred for a deleted one', async () => {
+    const head = git(['rev-parse', 'main']).trim();
+    execFileSync('git', ['update-ref', '--stdin'], {
+      cwd: origin,
+      input: Array.from({ length: 210 }, (_, index) => `create refs/heads/bulk/${index} ${head}\n`).join(''),
+    });
+    const result = await dev.syncStreams(workspaceId, spaceId, actor());
+    expect(result.gone).toEqual([]);
+    const streams = await dev.listStreams(workspaceId, spaceId);
+    expect(streams.find((stream) => stream.ref === 'feature/empty')?.branch?.present).toBe(true);
   });
 
   it('writes the decision of a stream’s problem into the stream’s documentation', async () => {

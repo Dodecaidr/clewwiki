@@ -4,7 +4,8 @@ import { useActionState } from 'react';
 
 import { deletePageAction } from '@/app/pages/actions';
 import type { PageFormState } from '@/app/pages/actions';
-import { Button } from '@/components/ui/button';
+import { menuItem } from '@/components/ui/menu';
+import { cn } from '@/lib/utils';
 
 const initialState: PageFormState = {};
 
@@ -25,7 +26,7 @@ export function DeletePageButton({
 
   return (
     <form
-      className="grid justify-items-start gap-2"
+      className="grid gap-1"
       action={action}
       onSubmit={(event) => {
         if (!window.confirm(confirm)) {
@@ -34,11 +35,11 @@ export function DeletePageButton({
       }}
     >
       <input type="hidden" name="pageId" value={pageId} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <button type="submit" disabled={pending} className={cn(menuItem, 'text-destructive disabled:opacity-60')}>
         {label}
-      </Button>
+      </button>
       {state.error && state.message ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
           {state.message}
         </p>
       ) : null}

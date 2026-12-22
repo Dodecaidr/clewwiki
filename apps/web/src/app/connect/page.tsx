@@ -7,6 +7,7 @@ import { ConnectWizard } from './connect-wizard';
 import type { HostSetup, SkillsSetup } from './connect-wizard';
 import { locales } from '@/i18n/locale';
 import type { Locale } from '@/i18n/locale';
+import { loginHref } from '@/lib/login-href';
 import {
   AGENT_HOSTS,
   buildConnectSnippets,
@@ -19,6 +20,7 @@ import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, buildSkillsListCommand } from '@/lib/skills/install';
 import enMessages from '../../../messages/en.json';
 import ruMessages from '../../../messages/ru.json';
+import { mayConnectAgents } from '@/lib/roles';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +42,7 @@ const promptMessages: Record<Locale, typeof enMessages> = { en: enMessages, ru: 
 export default async function ConnectPage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const options: ConnectOptions = {
@@ -104,7 +106,7 @@ export default async function ConnectPage() {
       hosts={hosts}
       testCommand={buildTestCommand(options)}
       skills={skills}
-      isAdmin={session.role === 'admin'}
+      mayConnect={mayConnectAgents(session)}
     />
   );
 }

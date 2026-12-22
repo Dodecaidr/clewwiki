@@ -42,7 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     // The service looks the counterpart up inside this page's space, so a
     // token that can see this page cannot reach a page in a space it cannot.

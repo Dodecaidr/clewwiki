@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import type { BlockItemActions } from './block-items';
 import { CODE_LANGUAGES, insertTable, removeCallout, setCallout, setColumnAlign } from './commands';
 import type { ColumnAlign } from './commands';
+import { DetailsMenu } from '@/components/ui/details-menu';
 import { cn } from '@/lib/utils';
 
 /**
@@ -69,7 +70,7 @@ function Separator() {
 function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details
+    <DetailsMenu
       className="relative"
       open={open}
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
@@ -85,7 +86,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
           {children(() => setOpen(false))}
         </div>
       ) : null}
-    </details>
+    </DetailsMenu>
   );
 }
 

@@ -163,7 +163,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
       if (!state.unsaved || first?.client_id !== provider.clientId) return;
       if (Date.now() - lastEditAt.current < 60_000) return;
       const markdown = bodyEditor.current?.flush();
-      if (markdown !== undefined) void provider.save(markdown);
+      if (markdown !== undefined) void provider.save(markdown, { autosave: true });
     }, 15_000);
     return () => clearInterval(timer);
   }, [sessionLive, live.provider]);
@@ -389,6 +389,12 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
             />
           )}
         </div>
+
+        {mode === 'edit' ? (
+          <Field label={t('changeNote')} htmlFor="note" hint={t('changeNoteHint')}>
+            <Input id="note" name="note" maxLength={300} autoComplete="off" />
+          </Field>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <Button

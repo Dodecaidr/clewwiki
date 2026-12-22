@@ -14,10 +14,15 @@ export const AGENT_SCOPES = [
   // Separate from `pages:write` on purpose: one DELETE removes a whole subtree,
   // and an agent that edits pages rarely needs to be able to do that.
   'pages:delete',
+  // Never part of a default set: a space is there for good, and its key is taken.
+  'spaces:create',
   'audit:read',
 ] as const;
 
 export type AgentScope = (typeof AGENT_SCOPES)[number];
+
+/** The longest a token of somebody who is not an administrator can be issued for. */
+export const MAX_MEMBER_TOKEN_DAYS = 90;
 
 /** Scopes pre-selected in the token form; a narrower set is always allowed. */
 export const DEFAULT_AGENT_SCOPES: AgentScope[] = ['identity:read', 'pages:read'];

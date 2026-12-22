@@ -15,13 +15,15 @@ import { MAX_CLAIM_TTL_SECONDS, MIN_CLAIM_TTL_SECONDS } from '@/lib/claims/ttl';
 import {
   authorizePagesRequest,
   claimActorOf,
-  isWorkspaceAdmin,
+  isSpaceManager,
   WRITE_SCOPES,
 } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
 const paramsSchema = z.object({ claimId: z.uuid() });
+
+const FORCE_ADMINS_ONLY = 'Only an administrator of the workspace or of the space can force-release a claim';
 
 const renewBodySchema = z.object({
   ttl_seconds: z
@@ -102,8 +104,8 @@ export async function DELETE(request: Request, context: RouteContext) {
   if (!parsedParams.success) return apiError(404, 'not_found', 'Claim not found');
 
   const force = new URL(request.url).searchParams.get('force') === 'true';
-  if (force && !isWorkspaceAdmin(auth.identity)) {
-    return apiError(403, 'forbidden', 'Only a workspace administrator can force-release a claim');
+  if (force && auth.identity.type !== 'user') {
+    return apiError(403, 'forbidden', FORCE_ADMINS_ONLY);
   }
 
   try {
@@ -116,6 +118,9 @@ export async function DELETE(request: Request, context: RouteContext) {
     const spaceId = await getPageSpaceId(auth.workspaceId, existing.pageId);
     if (!spaceId || requireSpace(auth.identity, spaceId)) {
       return apiError(404, 'not_found', 'Claim not found');
+    }
+    if (force && !isSpaceManager(auth.identity, spaceId)) {
+      return apiError(403, 'forbidden', FORCE_ADMINS_ONLY);
     }
 
     const result = await releaseClaim({

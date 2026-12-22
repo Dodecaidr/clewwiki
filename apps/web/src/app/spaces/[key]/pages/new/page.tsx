@@ -4,7 +4,8 @@ import type { Metadata } from 'next';
 
 import { PageForm } from '@/app/pages/page-form';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-import { canWrite } from '@/lib/roles';
+import { loginHref } from '@/lib/login-href';
+import { canWriteSpace } from '@/lib/roles';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import { flattenTree } from '@/lib/spaces/tree';
@@ -32,7 +33,7 @@ export default async function NewSpacePage({
 }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const space = await findSpaceByKey(session, (await params).key);
@@ -42,7 +43,7 @@ export default async function NewSpacePage({
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
 

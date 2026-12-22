@@ -293,6 +293,13 @@ export const memberships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     role: membershipRole('role').notNull(),
+    /**
+     * Two things an administrator can let one person do without making them an
+     * administrator. Both are off until somebody turns them on, and neither
+     * means anything for a viewer creating spaces: a viewer writes nowhere.
+     */
+    canCreateSpaces: boolean('can_create_spaces').notNull().default(false),
+    canConnectAgents: boolean('can_connect_agents').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -380,6 +387,17 @@ export const agentTokens = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * `owner`: the token can do no more than `owner_id` can do right now, and
+     * nothing at all once that person is gone. `standalone`: issued before
+     * tokens had owners, and limited by its own scopes and spaces only.
+     *
+     * Kept apart from `owner_id` on purpose. Deleting an account empties the
+     * column, and a token that lost its owner must not be mistaken for one that
+     * never had any.
+     */
+    binding: text('binding').$type<'owner' | 'standalone'>().notNull().default('standalone'),
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('agent_tokens_workspace_idx').on(table.workspaceId)],
@@ -464,6 +482,12 @@ export const spaces = pgTable(
      * created before this column, so nothing changes until somebody asks.
      */
     restricted: boolean('restricted').notNull().default(false),
+    /** What an open space gives an editor of the workspace who is not listed in it. */
+    defaultRole: text('default_role').$type<'editor' | 'viewer'>().notNull().default('editor'),
+    /** The agent token that created the space, when it was an agent. */
+    createdByToken: uuid('created_by_token').references((): AnyPgColumn => agentTokens.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => [
     uniqueIndex('spaces_workspace_key_key').on(table.workspaceId, table.key),
@@ -520,9 +544,13 @@ export const pages = pgTable(
      * Maintained by PostgreSQL, not by the application, so a row written by
      * any path — handler, migration, psql — is searchable. The weights rank a
      * title hit above a summary hit above a body hit.
+     *
+     * PostgreSQL's `russian` configuration stems words in Latin letters as
+     * English and the rest as Russian, so it serves a wiki in either language
+     * or both. «ё» is stored as «е», which is how most people type it.
      */
     searchVector: tsvector('search_vector').generatedAlwaysAs(
-      sql`setweight(to_tsvector('english', coalesce("title", '')), 'A') || setweight(to_tsvector('english', coalesce("summary", '')), 'B') || setweight(to_tsvector('english', coalesce("body", '')), 'C')`,
+      sql`setweight(to_tsvector('russian', translate(coalesce("title", ''), 'Ёё', 'Ее')), 'A') || setweight(to_tsvector('russian', translate(coalesce("summary", ''), 'Ёё', 'Ее')), 'B') || setweight(to_tsvector('russian', translate(coalesce("body", ''), 'Ёё', 'Ее')), 'C')`,
     ),
     createdByType: actorType('created_by_type').notNull(),
     createdById: text('created_by_id').notNull(),
@@ -543,6 +571,9 @@ export const pages = pgTable(
   ],
 );
 
+/** How a revision came to be written. */
+export type RevisionOrigin = 'editor' | 'autosave' | 'api' | 'import' | 'restored' | 'reverted';
+
 /**
  * Append-only history. One row per write, including the first, so version 1 of
  * a page is recoverable from the same table as every later one.
@@ -561,6 +592,23 @@ export const pageRevisions = pgTable(
     contentHash: text('content_hash').notNull(),
     authorType: actorType('author_type').notNull(),
     authorId: text('author_id').notNull(),
+    /*
+     * What follows is null on revisions written before it was recorded. It is
+     * shown as unknown there, never guessed.
+     */
+    /** Where the page was in the tree as of this version. */
+    path: text('path'),
+    /** Its path before, when this version moved the page itself. */
+    movedFrom: text('moved_from'),
+    /** Why, in the author's words. */
+    note: text('note'),
+    origin: text('origin').$type<RevisionOrigin>(),
+    /** The version whose content was brought back. */
+    restoredFrom: integer('restored_from'),
+    /** People other than the author who typed in the live session it was saved from. */
+    contributors: jsonb('contributors').$type<string[]>(),
+    linesAdded: integer('lines_added'),
+    linesRemoved: integer('lines_removed'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -1595,6 +1643,8 @@ export const inboxMarks = pgTable(
  * again. Workspace administrators need no row: they see every space, because
  * they can issue a token that does.
  */
+export type SpaceRole = 'admin' | 'editor' | 'viewer';
+
 export const spaceMembers = pgTable(
   'space_members',
   {
@@ -1607,6 +1657,8 @@ export const spaceMembers = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** What this person may do here. Never more than reading for a viewer of the workspace. */
+    role: text('role').$type<SpaceRole>().notNull().default('editor'),
     addedBy: text('added_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

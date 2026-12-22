@@ -2,25 +2,58 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 
 import { signOutAction } from '@/app/actions';
+import { CreateMenu } from '@/components/create-menu';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { SearchBox } from '@/components/search-box';
+import { SpacesMenu } from '@/components/spaces-menu';
 import { ViewSwitcher } from '@/components/view-switcher';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
+import { DetailsMenu } from '@/components/ui/details-menu';
+import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import { countUnread } from '@/lib/inbox/service';
 import { countPendingAccessRequests } from '@/lib/orgs/access';
-import { getSessionContext } from '@/lib/session';
-import { spaceHref } from '@/lib/spaces/urls';
+import { canWriteSpace, mayCreateSpaces } from '@/lib/roles';
+import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { findSpaces } from '@/lib/spaces/visibility';
 import { isInstanceAdmin, listMembershipsForUser } from '@/lib/workspace';
 import { shellWidthClass } from '@/lib/view/prefs';
 import type { Theme, Width } from '@/lib/view/prefs';
+import { cn } from '@/lib/utils';
 
-const linkClass = 'whitespace-nowrap text-muted-foreground hover:text-foreground';
+const topItem =
+  'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-(--radius-base) px-2 hover:bg-secondary max-lg:h-10';
+/** Shown while the bar has room for the words; below that the ☰ menu has them. */
+const wideOnly = 'hidden @min-[66rem]:flex';
+
+function Count({ value, label, tone }: { value: number; label: string; tone: 'plain' | 'warning' }) {
+  if (value === 0) return null;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      className={cn(
+        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background',
+        tone === 'warning' ? 'bg-warning' : 'bg-foreground',
+      )}
+    >
+      {value > 99 ? '99+' : value}
+    </span>
+  );
+}
+
+/** Two letters for the account button: the first ones of the first two words. */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return words.slice(0, 2).map((word) => [...word][0]?.toUpperCase() ?? '').join('') || '?';
+}
 
 export async function SiteHeader({ view }: { view: { theme: Theme; width: Width } }) {
   const t = await getTranslations('nav');
   const tc = await getTranslations('common');
   const session = await getSessionContext();
+  // Signed in but in no organization yet: not a stranger, so no "Sign in",
+  // which would only bring them back to the waiting page.
+  const account = session ?? (await getSignedInUser());
   const spaces = session ? await findSpaces(session) : [];
   const unread = session
     ? await countUnread({
@@ -39,145 +72,221 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
   // Only worth a menu when there is somewhere else to go.
   const showOrgs = session !== null && (orgs.length > 1 || instanceAdmin);
 
-  return (
-    <header className="border-b border-border">
-      <nav className={`mx-auto flex w-full ${shellWidthClass(view.width)} flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4`}>
-        <Link href="/" className="font-semibold tracking-tight">
-          clewwiki
+  const menuSpaces = spaces.map((space) => ({ key: space.key, name: space.name, icon: space.icon }));
+  const writable = session
+    ? spaces.filter((space) => canWriteSpace(session, space.id)).map((space) => space.key)
+    : [];
+
+  const manageLinks = (
+    <>
+      <Link href="/settings/members" className={menuItem}>
+        {t('members')}
+        <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} tone="warning" />
+      </Link>
+      <Link href="/tokens" className={menuItem}>
+        {t('tokens')}
+      </Link>
+      <Link href="/settings/trackers" className={menuItem}>
+        {t('trackers')}
+      </Link>
+      {showOrgs ? (
+        <Link href="/orgs" className={menuItem}>
+          {t('organizations')}
         </Link>
-        {showOrgs && session ? (
-          <details className="relative text-sm">
-            <summary className={`${linkClass} cursor-pointer list-none font-medium text-foreground`}>
-              {session.workspace.name} ▾
-            </summary>
-            <ul className="absolute left-0 z-30 mt-1 grid max-h-80 w-60 gap-0.5 overflow-y-auto rounded-(--radius-base) border border-border bg-card p-1 shadow-sm">
-              {orgs.map((org) => (
-                <li key={org.workspaceId}>
-                  {org.workspaceId === session.workspaceId ? (
-                    <span className="flex items-center gap-2 rounded-(--radius-base) bg-secondary px-2 py-1.5 font-medium">
+      ) : null}
+    </>
+  );
+  const helpLinks = (
+    <>
+      <Link href="/connect" className={menuItem}>
+        {t('connect')}
+      </Link>
+      <Link href="/guide" className={menuItem}>
+        {t('guide')}
+      </Link>
+      <Link href="/about" className={menuItem}>
+        {t('about')}
+      </Link>
+    </>
+  );
+
+  return (
+    <header className="relative z-30 border-b border-border">
+      {/* The bar measures itself, not the window: the narrow page width leaves
+          it less room than the screen would suggest. */}
+      <div className={`mx-auto w-full ${shellWidthClass(view.width)} @container px-4 sm:px-6`}>
+        <nav aria-label={t('main')} className="flex h-14 items-center gap-1 text-sm sm:gap-2">
+          {session ? (
+            <DetailsMenu className="relative shrink-0 @min-[66rem]:hidden">
+              <summary
+                aria-label={t('menu')}
+                className="flex size-10 cursor-pointer list-none items-center justify-center rounded-(--radius-base) text-lg hover:bg-secondary"
+              >
+                <span aria-hidden>☰</span>
+              </summary>
+              <div className={cn(menuPanel, 'left-0 w-72')}>
+                <p className={menuHeading}>{t('spaces')}</p>
+                {menuSpaces.slice(0, 6).map((space) => (
+                  <Link key={space.key} href={`/spaces/${encodeURIComponent(space.key)}`} className={menuItem}>
+                    {space.icon ? <span aria-hidden>{space.icon}</span> : null}
+                    <span className="truncate">{space.name}</span>
+                  </Link>
+                ))}
+                <Link href="/" className={menuItem}>
+                  {t('allSpaces')}
+                </Link>
+                <div className={menuDivider} />
+                <Link href="/presence" className={menuItem}>
+                  {t('presence')}
+                </Link>
+                <p className={menuHeading}>{t('manage')}</p>
+                {manageLinks}
+                <p className={menuHeading}>{t('help')}</p>
+                {helpLinks}
+              </div>
+            </DetailsMenu>
+          ) : null}
+          <Link href="/" className="flex h-8 shrink-0 items-center px-1 font-semibold tracking-tight max-lg:h-10">
+            clewwiki
+          </Link>
+          {showOrgs && session ? (
+            <DetailsMenu className="relative min-w-0 shrink">
+              <summary className={cn(topItem, 'min-w-0 cursor-pointer list-none font-medium')}>
+                <span className="max-w-24 truncate sm:max-w-40">{session.workspace.name}</span>
+                <span aria-hidden>▾</span>
+              </summary>
+              <div className={cn(menuPanel, 'left-0')}>
+                {orgs.map((org) =>
+                  org.workspaceId === session.workspaceId ? (
+                    <span key={org.workspaceId} className={cn(menuItem, 'bg-secondary font-medium')}>
                       <span className="truncate">{org.name}</span>
                     </span>
                   ) : (
                     // A plain link to the organization's entrance: it switches
                     // and lands on its home without any script.
-                    <a
-                      href={`/o/${org.slug}`}
-                      className="flex items-center gap-2 rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                    >
+                    <a key={org.workspaceId} href={`/o/${org.slug}`} className={menuItem}>
                       <span className="truncate">{org.name}</span>
                     </a>
-                  )}
-                </li>
-              ))}
-              <li className="border-t border-border pt-0.5">
-                <Link href="/orgs" className="block rounded-(--radius-base) px-2 py-1.5 text-muted-foreground hover:bg-secondary">
+                  ),
+                )}
+                <div className={menuDivider} />
+                <Link href="/orgs" className={menuItem}>
                   {t('organizations')}
                 </Link>
-              </li>
-            </ul>
-          </details>
-        ) : null}
-        {/* On a narrow screen the links wrap onto their own rows; each label
-            stays on one line so a two-word label never breaks in the middle. */}
-        <div className="flex flex-1 basis-full flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:basis-auto">
+              </div>
+            </DetailsMenu>
+          ) : null}
+
           {session ? (
             <>
-              <Link href="/" className={linkClass}>
-                {t('spaces')}
+              <div className={wideOnly}>
+                <SpacesMenu spaces={menuSpaces} />
+              </div>
+              <SearchBox className="hidden min-w-32 max-w-xl flex-1 @min-[36rem]:block" />
+              <span className="flex-1 @min-[36rem]:hidden" />
+              <Link
+                href="/search"
+                aria-label={t('search')}
+                className="flex size-10 shrink-0 items-center justify-center rounded-(--radius-base) hover:bg-secondary @min-[36rem]:hidden"
+              >
+                <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75">
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="m13 13 4 4" strokeLinecap="round" />
+                </svg>
               </Link>
-              {spaces.length > 0 ? (
-                // A details/summary menu: a list of links, nothing that has to
-                // load before it works.
-                <details className="relative">
-                  <summary className={`${linkClass} cursor-pointer list-none`}>
-                    {t('switchSpace')} ▾
-                  </summary>
-                  <ul className="absolute left-0 z-20 mt-1 grid max-h-80 w-56 gap-0.5 overflow-y-auto rounded-(--radius-base) border border-border bg-card p-1 shadow-sm">
-                    {spaces.map((space) => (
-                      <li key={space.id}>
-                        <Link
-                          href={spaceHref(space.key)}
-                          className="flex items-center gap-2 rounded-(--radius-base) px-2 py-1.5 hover:bg-secondary"
-                        >
-                          {space.icon ? <span aria-hidden>{space.icon}</span> : null}
-                          <span className="truncate">{space.name}</span>
-                          <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                            {space.key}
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-              <Link href="/inbox" className={linkClass}>
-                {t('inbox')}
-                {unread > 0 ? (
-                  <span
-                    className="ml-1.5 rounded-full bg-foreground px-1.5 py-0.5 text-[10px] font-semibold text-background"
-                    aria-label={t('inboxUnread', { count: unread })}
-                  >
-                    {unread > 99 ? '99+' : unread}
-                  </span>
-                ) : null}
+              <CreateMenu
+                spaces={menuSpaces.filter((space) => writable.includes(space.key))}
+                canCreateSpace={mayCreateSpaces(session)}
+              />
+              <Link href="/inbox" className={topItem}>
+                <span className="hidden @min-[36rem]:inline">{t('inbox')}</span>
+                <svg
+                  aria-label={t('inbox')}
+                  role="img"
+                  viewBox="0 0 20 20"
+                  className="size-5 @min-[36rem]:hidden"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 11.5 5.5 4h9L17 11.5V16H3zM3 11.5h4l1 2h4l1-2h4" />
+                </svg>
+                <Count value={unread} label={t('inboxUnread', { count: unread })} tone="plain" />
               </Link>
-              <Link href="/presence" className={linkClass}>
+              <Link href="/presence" className={cn(topItem, wideOnly)}>
                 {t('presence')}
               </Link>
-              <Link href="/settings/members" className={linkClass}>
-                {t('members')}
-                {pendingRequests > 0 ? (
-                  <span
-                    className="ml-1.5 rounded-full bg-warning px-1.5 py-0.5 text-[10px] font-semibold text-background"
-                    aria-label={t('accessRequests', { count: pendingRequests })}
-                  >
-                    {pendingRequests}
-                  </span>
-                ) : null}
-              </Link>
-              <Link href="/settings/trackers" className={linkClass}>
-                {t('trackers')}
-              </Link>
-              <Link href="/tokens" className={linkClass}>
-                {t('tokens')}
-              </Link>
-              <Link href="/connect" className={linkClass}>
-                {t('connect')}
-              </Link>
-              <Link href="/guide" className={linkClass}>
-                {t('guide')}
+              <DetailsMenu className={cn('relative shrink-0', wideOnly)}>
+                <summary className={cn(topItem, 'cursor-pointer list-none')}>
+                  {t('manage')}
+                  <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} tone="warning" />
+                  <span aria-hidden>▾</span>
+                </summary>
+                <div className={cn(menuPanel, 'right-0 top-full')}>{manageLinks}</div>
+              </DetailsMenu>
+              <DetailsMenu className={cn('relative shrink-0', wideOnly)}>
+                <summary className={cn(topItem, 'cursor-pointer list-none')}>
+                  {t('help')} <span aria-hidden>▾</span>
+                </summary>
+                <div className={cn(menuPanel, 'right-0 top-full')}>{helpLinks}</div>
+              </DetailsMenu>
+            </>
+          ) : (
+            <>
+              <span className="flex-1" />
+              <Link href="/about" className={topItem}>
+                {t('about')}
               </Link>
             </>
-          ) : null}
-          <Link href="/about" className={linkClass}>
-            {t('about')}
-          </Link>
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-          {session ? <SearchBox /> : null}
-          <LanguageSwitcher />
-          <ViewSwitcher theme={view.theme} width={view.width} />
-          {session ? (
-            <Link href="/settings/account" className={`${linkClass} text-sm`} title={t('account')}>
-              {session.name}
-            </Link>
-          ) : null}
-          {session ? (
-            <form action={signOutAction}>
-              <Button type="submit" variant="outline" size="sm">
-                {tc('signOut')}
-              </Button>
-            </form>
-          ) : (
-            <Link
-              href="/login"
-              className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            >
-              {t('signIn')}
-            </Link>
           )}
-        </div>
-      </nav>
+
+          {account ? (
+            <DetailsMenu className="relative shrink-0">
+              <summary
+                aria-label={t('accountMenu', { name: account.name })}
+                title={account.name}
+                className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold hover:border-foreground max-lg:size-10"
+              >
+                <span aria-hidden>{initials(account.name)}</span>
+              </summary>
+              <div className={cn(menuPanel, 'right-0 w-64')}>
+                <p className="truncate px-2 pt-1 font-medium">{account.name}</p>
+                {session ? (
+                  <Link href="/settings/account" className={menuItem}>
+                    {t('account')}
+                  </Link>
+                ) : null}
+                <div className={menuDivider} />
+                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                  <span className="text-muted-foreground">{t('language')}</span>
+                  <LanguageSwitcher />
+                </div>
+                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                  <span className="text-muted-foreground">{t('view')}</span>
+                  <ViewSwitcher theme={view.theme} width={view.width} />
+                </div>
+                <div className={menuDivider} />
+                <form action={signOutAction}>
+                  <button type="submit" className={menuItem}>
+                    {tc('signOut')}
+                  </button>
+                </form>
+              </div>
+            </DetailsMenu>
+          ) : (
+            <>
+              <LanguageSwitcher />
+              <span className="hidden sm:block">
+                <ViewSwitcher theme={view.theme} width={view.width} />
+              </span>
+              <Link href="/login" className={buttonVariants({ size: 'sm' })}>
+                {t('signIn')}
+              </Link>
+            </>
+          )}
+        </nav>
+      </div>
     </header>
   );
 }

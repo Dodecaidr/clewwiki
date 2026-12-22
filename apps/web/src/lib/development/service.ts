@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { devReleases, devStreams, discussions, pages } from '@clewwiki/db';
 import type { DevStreamBranch, Workspace } from '@clewwiki/db';
 
@@ -9,6 +9,7 @@ import { getDatabase } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { createPage, getPageById } from '../pages/service';
 import type { PageActor } from '../pages/service';
+import type { BranchInfo } from '../repository';
 import { isSafeRef, listBranches, readRepositorySettings, syncRepository, withRepositoryLock } from '../repository';
 import { getSpaceById } from '../spaces/service';
 import type { SpaceRecord } from '../spaces/service';
@@ -422,6 +423,22 @@ export interface SyncResult {
 }
 
 /**
+ * Whether a branch's work is in the default branch.
+ *
+ * A branch that points at a commit of the default branch's own line is either
+ * fast-forwarded work or a branch nobody has committed to yet, and git cannot
+ * tell them apart. What was known before can: it is merged if it was, or if it
+ * once had commits of its own.
+ */
+function hasReachedDefault(branch: BranchInfo, stream: StreamRecord | undefined): boolean {
+  if (branch.mergedByCommit || branch.mergedByContent) return true;
+  const before = stream?.branch;
+  if (branch.contained) return stream?.state === 'merged' || before?.merged === true || (before?.ahead ?? 0) > 0;
+  // Squashed earlier, and the default branch has moved on over the same lines.
+  return before?.merged === true && before.commit === branch.commit;
+}
+
+/**
  * Reads the branches of the space's repository and brings the streams in line:
  * a stream for every branch that has none, each stream's branch snapshot
  * refreshed, streams whose branch reached the default branch marked merged,
@@ -432,56 +449,61 @@ export async function syncStreams(workspaceId: string, spaceId: string, actor: P
   const settings = readRepositorySettings(space.settings);
   if (!settings) throw new PageServiceError('validation', 'This space has no repository; link one in its settings first');
 
-  const { defaultBranch, branches } = await withRepositoryLock(space.id, async () => {
-    const dir = await syncRepository(space.id, settings);
-    return listBranches(dir, settings);
-  });
-
   const now = new Date();
   const existing = await listStreams(workspaceId, spaceId);
   const byRef = new Map(existing.filter((stream) => stream.ref).map((stream) => [stream.ref as string, stream]));
+
+  const { defaultBranch, branches, names } = await withRepositoryLock(space.id, async () => {
+    const dir = await syncRepository(space.id, settings);
+    return listBranches(dir, settings, new Set(byRef.keys()));
+  });
+
   const result: SyncResult = { defaultBranch, created: [], skippedHistory: 0, merged: [], gone: [] };
-  const seen = new Set<string>();
 
   for (const branch of branches) {
     if (branch.name === defaultBranch) continue;
-    seen.add(branch.name);
+    const stream = byRef.get(branch.name);
+    const merged = hasReachedDefault(branch, stream);
     const snapshot: DevStreamBranch = {
       commit: branch.commit,
       committed_at: branch.committedAt,
       subject: branch.subject,
       ahead: branch.ahead,
       behind: branch.behind,
-      merged: branch.merged,
+      merged,
       present: true,
       default_branch: defaultBranch,
       synced_at: now.toISOString(),
     };
-    const stream = byRef.get(branch.name);
     if (!stream) {
       // A branch merged long ago is history, not work, and a first sync of an
       // old repository would otherwise bury the overview in it. A recently
       // merged one is recorded as merged, so it shows up in "merged, no
       // release" until somebody files it under one.
       const committed = Date.parse(branch.committedAt);
-      if (branch.merged && (!Number.isFinite(committed) || now.getTime() - committed > RECENT_MERGE_DAYS * 86_400_000)) {
+      if ((branch.contained || merged) && (!Number.isFinite(committed) || now.getTime() - committed > RECENT_MERGE_DAYS * 86_400_000)) {
         result.skippedHistory += 1;
         continue;
       }
       const created = await createStream(workspaceId, spaceId, actor, {
         title: branch.name,
         ref: branch.name,
-        state: branch.merged ? 'merged' : 'active',
+        state: merged ? 'merged' : 'active',
       });
       await getDatabase().update(devStreams).set({ branch: snapshot }).where(eq(devStreams.id, created.id));
       result.created.push(branch.name);
       continue;
     }
-    const becameMerged = branch.merged && stream.state !== 'merged' && stream.state !== 'dropped';
+    // New commits on a branch that had been merged are work the default branch
+    // does not have, so it is in progress again.
+    const reopened =
+      stream.state === 'merged' && !merged && Boolean(stream.branch?.commit) && stream.branch?.commit !== branch.commit;
+    const becameMerged = merged && stream.state !== 'merged' && stream.state !== 'dropped';
     await getDatabase()
       .update(devStreams)
       .set({
         branch: snapshot,
+        ...(reopened ? { state: 'active' as const, mergedAt: null, updatedAt: now } : {}),
         ...(becameMerged ? { state: 'merged' as const, mergedAt: now, updatedAt: now } : {}),
       })
       .where(eq(devStreams.id, stream.id));
@@ -489,7 +511,7 @@ export async function syncStreams(workspaceId: string, spaceId: string, actor: P
   }
 
   for (const stream of existing) {
-    if (!stream.ref || seen.has(stream.ref) || stream.branch?.present === false || stream.ref === defaultBranch) continue;
+    if (!stream.ref || names.has(stream.ref) || stream.branch?.present === false || stream.ref === defaultBranch) continue;
     await getDatabase()
       .update(devStreams)
       .set({ branch: { ...(stream.branch ?? emptySnapshot(defaultBranch, now)), present: false, synced_at: now.toISOString() } })
@@ -562,6 +584,7 @@ export async function shipRelease(
     .where(and(eq(devReleases.workspaceId, workspaceId), eq(devReleases.id, releaseId)))
     .limit(1);
   if (!release) throw new PageServiceError('not_found', 'Release not found');
+  if (release.state === 'shipped') throw new PageServiceError('conflict', 'This release has already been shipped');
   const streams = (await listStreams(workspaceId, release.spaceId)).filter(
     (stream) => stream.releaseId === release.id && stream.state !== 'dropped',
   );
@@ -573,13 +596,14 @@ export async function shipRelease(
     const [row] = await tx
       .update(devReleases)
       .set({ state: 'shipped', shippedAt: new Date() })
-      .where(eq(devReleases.id, release.id))
+      .where(and(eq(devReleases.id, release.id), ne(devReleases.state, 'shipped')))
       .returning(releaseColumns);
+    if (!row) throw new PageServiceError('conflict', 'This release has already been shipped');
     await recordAudit(
       { workspaceId, actorType: actor.type, actorId: actor.id, action: 'release.shipped', target: release.id, metadata: { name: release.name, missing } },
       tx,
     );
-    return { release: (row ?? release) as ReleaseRecord, missing };
+    return { release: row as ReleaseRecord, missing };
   });
 }
 

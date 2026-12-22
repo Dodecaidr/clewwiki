@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { Card, CardBody } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { listChanges, listPendingPages } from '@/lib/reviews/service';
 import type { ChangeEntry } from '@/lib/reviews/service';
@@ -37,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SpaceChangesPage({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

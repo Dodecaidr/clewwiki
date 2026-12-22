@@ -620,6 +620,29 @@ describe.skipIf(!probe.reachable)('pages REST API', () => {
   /* ---------------------------------------------------------------- */
 
   describe('search', () => {
+    it('finds other forms of a word, in Russian and in English, and does not mind ё', async () => {
+      const made = await createPage(readWrite, {
+        path: `/forms-${randomUUID().slice(0, 8)}`,
+        title: 'Регламент резервного копирования',
+        body: 'Учёт копий ведёт дежурный. Failed backups are retried.',
+        kind: 'human',
+      });
+      expect(made.status).toBe(201);
+      for (const q of ['регламенты', 'резервное копирование', 'учет копии', 'учётом', 'дежурные', 'failing backup', 'дежурн']) {
+        const response = await searchRoute.GET(request(readOnly, `/api/v1/search?q=${encodeURIComponent(q)}`));
+        const found = JSON.stringify(await response.json());
+        expect(found.includes(made.json.page_id), q).toBe(true);
+      }
+      const none = await searchRoute.GET(request(readOnly, `/api/v1/search?q=${encodeURIComponent('регламент отпусков')}`));
+      expect(JSON.stringify(await none.json())).not.toContain(made.json.page_id);
+    });
+
+    it('keeps its index: replacing the column must not leave search scanning every page', async () => {
+      const { sql } = await import('drizzle-orm');
+      const rows = await db.execute(sql`select indexdef from pg_indexes where indexname = 'pages_search_idx'`);
+      expect(JSON.stringify(rows)).toContain('gin');
+    });
+
     it('finds a page by a word from its body, and by a prefix of one', async () => {
       const marker = `zephyrine${randomUUID().slice(0, 6).replace(/[^a-z]/g, 'x')}`;
       const created = await createPage(readWrite, {

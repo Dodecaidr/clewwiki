@@ -8,6 +8,7 @@ import { auth } from '@/lib/auth';
 import { rememberOrganization } from '@/lib/orgs/cookie';
 import { getMembership, getMembershipForUser, getWorkspaceBySlug } from '@/lib/workspace';
 import { attemptLogin } from '@/lib/login';
+import { safeNext } from '@/lib/login-return';
 import { OIDC_PROVIDER_ID } from '@/lib/oidc';
 
 export interface LoginFormState {
@@ -56,14 +57,6 @@ export async function signInAction(
   if (!(await getMembershipForUser(result.userId))) redirect('/pending');
 
   redirect(safeNext(formData.get('next')));
-}
-
-/** Only a path on this site: `//host` and absolute URLs would make sign-in an open redirect. */
-function safeNext(value: FormDataEntryValue | null): string {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
-    return '/';
-  }
-  return value.length > 500 ? '/' : value;
 }
 
 /**

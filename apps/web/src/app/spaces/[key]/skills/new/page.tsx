@@ -4,7 +4,8 @@ import type { Metadata } from 'next';
 
 import { SkillForm } from '../skill-form';
 import { Alert } from '@/components/ui/card';
-import { canWrite } from '@/lib/roles';
+import { loginHref } from '@/lib/login-href';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -20,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewSkillPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {
@@ -29,7 +30,7 @@ export default async function NewSkillPage({ params }: { params: Promise<{ key: 
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
 

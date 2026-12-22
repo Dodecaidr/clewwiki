@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 
 import { CreateSpaceForm } from './create-space-form';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
+import { mayCreateSpaces } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewSpacePage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const t = await getTranslations('spaces');
 
@@ -26,8 +28,8 @@ export default async function NewSpacePage() {
         <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
         <p className="text-sm text-muted-foreground">{t('createIntro')}</p>
       </div>
-      {session.role !== 'admin' ? (
-        <Alert tone="info">{t('adminOnly')}</Alert>
+      {!mayCreateSpaces(session) ? (
+        <Alert tone="info">{t('createNotAllowed')}</Alert>
       ) : (
         <Card>
           <CardHeader>

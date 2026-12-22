@@ -290,11 +290,13 @@ describe.skipIf(!probe.reachable)('restricted spaces', () => {
   });
 
   describe('membership', () => {
-    it('is managed by workspace administrators who are signed in, and nobody else', async () => {
+    it('is managed by people who run it, and nobody else', async () => {
       for (const caller of [member, stranger, unlimitedToken] as Caller[]) {
         const read = await call('spaces/[key]/members', 'GET', caller, '/api/v1/spaces/SECRET/members', { key: 'SECRET' });
-        expect(read.status).toBe(403);
-        expect((await setMembers([], caller)).status).toBe(403);
+        // Somebody the space is hidden from learns no more here than anywhere else.
+        const refusal = caller === stranger ? 404 : 403;
+        expect(read.status).toBe(refusal);
+        expect((await setMembers([], caller)).status).toBe(refusal);
         const opened = await call('spaces/[key]', 'PATCH', caller, '/api/v1/spaces/SECRET', { key: 'SECRET' }, { restricted: false });
         expect([403, 404]).toContain(opened.status);
       }

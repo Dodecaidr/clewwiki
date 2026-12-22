@@ -10,7 +10,7 @@ import {
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { toCommentResource } from '@/lib/comments/serialize';
 import { deleteComment, getComment, setCommentResolved } from '@/lib/comments/service';
-import { authorizePagesRequest, isWorkspaceAdmin, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizePagesRequest, isSpaceManager, WRITE_SCOPES } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +47,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Comment not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Comment not found');
 
     const updated = await setCommentResolved({
       workspaceId: auth.workspaceId,
@@ -84,13 +84,13 @@ export async function DELETE(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Comment not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Comment not found');
 
     const result = await deleteComment({
       workspaceId: auth.workspaceId,
       commentId: existing.id,
       actor: { ...auth.actor, label: auth.identity.name },
-      isAdmin: isWorkspaceAdmin(auth.identity),
+      isAdmin: isSpaceManager(auth.identity, existing.spaceId),
     });
     return apiJson({ deleted: result.deleted }, auth.headers);
   } catch (error) {

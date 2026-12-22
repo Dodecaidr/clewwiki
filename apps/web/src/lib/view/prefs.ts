@@ -8,6 +8,30 @@
 export const THEME_COOKIE = 'clewwiki-theme';
 export const WIDTH_COOKIE = 'clewwiki-width';
 
+/** How two versions of a page are shown side by side. */
+export const COMPARE_COOKIE = 'clewwiki-compare';
+/** The browser's time zone, so that dates are the reader's and not the server's. */
+export const TIME_ZONE_COOKIE = 'clewwiki-tz';
+
+export const compareViews = ['page', 'source', 'columns'] as const;
+export type CompareView = (typeof compareViews)[number];
+
+export function readCompareView(value: string | undefined): CompareView {
+  return (compareViews as readonly string[]).includes(value ?? '') ? (value as CompareView) : 'page';
+}
+
+/** A zone this server knows, or its own when there is none to go by yet. */
+export function readTimeZone(value: string | undefined): string {
+  if (value && value.length <= 64) {
+    try {
+      return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
+    } catch {
+      // Not a time zone: a cookie is only what a browser sent.
+    }
+  }
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 export const themes = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof themes)[number];
 

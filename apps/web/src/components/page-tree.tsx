@@ -1,11 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { KeyboardEvent } from 'react';
 
 import { TREE_KIND_COOKIE } from '@/lib/pages/tree-filter';
 import type { KindFilter } from '@/lib/pages/tree-filter';
+import {
+  OPEN_ALL_UP_TO,
+  branchIds,
+  countNodes,
+  filterByTitle,
+  matches,
+  parseOpenState,
+  pathTo,
+  signalsBelow,
+} from '@/lib/pages/tree-view';
 import { cn } from '@/lib/utils';
 
 /**
@@ -20,16 +32,13 @@ export interface PageTreeItem {
   title: string;
   path: string;
   kind: 'technical' | 'human';
-  /**
-   * "Held by Dana since …", ready to display, when somebody holds this page.
-   * The sentence is built on the server: a client component cannot be handed a
-   * translation function across the boundary, and the tree has no other reason
-   * to carry one.
-   */
+  /** "Held by Dana since …", ready to display, when somebody holds this page. */
   claimLabel?: string | null;
   /** How many anchors on this page are not fresh, and a label for the badge. */
   staleAnchorCount?: number;
   staleAnchorLabel?: string | null;
+  /** Kept only because a page below it matched the filter. */
+  through?: boolean;
   children: PageTreeItem[];
 }
 
@@ -40,9 +49,9 @@ const kindFilters: KindFilter[] = ['all', 'technical', 'human'];
  * ancestor of the other kind stays in the tree — dropping it would detach its
  * children — but is drawn dimmed, so the reader sees it is only a way through.
  */
-function filterByKind(nodes: PageTreeItem[], kind: KindFilter): Array<PageTreeItem & { through?: boolean }> {
+function filterByKind(nodes: PageTreeItem[], kind: KindFilter): PageTreeItem[] {
   if (kind === 'all') return nodes;
-  const out: Array<PageTreeItem & { through?: boolean }> = [];
+  const out: PageTreeItem[] = [];
   for (const node of nodes) {
     const children = filterByKind(node.children, kind);
     if (node.kind === kind) out.push({ ...node, children });
@@ -51,106 +60,279 @@ function filterByKind(nodes: PageTreeItem[], kind: KindFilter): Array<PageTreeIt
   return out;
 }
 
-function TreeLevel({
-  nodes,
-  activeId,
-  depth,
-  hrefBase,
-}: {
-  nodes: Array<PageTreeItem & { through?: boolean }>;
+const MEMORY_EVENT = 'clewwiki-tree-memory';
+
+/**
+ * What the reader opened and closed, kept in this browser. Storage can be full
+ * or forbidden; the tree then works from memory until the page is reloaded.
+ */
+function useStored(key: string): [string | null, (value: string) => void] {
+  const fallback = useRef<string | null>(null);
+  const subscribe = useCallback((notify: () => void) => {
+    window.addEventListener('storage', notify);
+    window.addEventListener(MEMORY_EVENT, notify);
+    return () => {
+      window.removeEventListener('storage', notify);
+      window.removeEventListener(MEMORY_EVENT, notify);
+    };
+  }, []);
+  const read = useCallback(() => {
+    try {
+      return window.localStorage.getItem(key) ?? fallback.current;
+    } catch {
+      return fallback.current;
+    }
+  }, [key]);
+  const value = useSyncExternalStore(subscribe, read, () => null);
+  const write = useCallback(
+    (next: string) => {
+      fallback.current = next;
+      try {
+        window.localStorage.setItem(key, next);
+      } catch {
+        // Kept in `fallback` for this visit.
+      }
+      window.dispatchEvent(new Event(MEMORY_EVENT));
+    },
+    [key],
+  );
+  return [value, write];
+}
+
+interface TreeContext {
   activeId: string | null;
-  depth: number;
   hrefBase: string;
-}) {
+  addHref: string | null;
+  isOpen: (node: PageTreeItem) => boolean;
+  toggle: (node: PageTreeItem) => void;
+}
+
+function TreeRow({ node, depth, tree }: { node: PageTreeItem; depth: number; tree: TreeContext }) {
+  const t = useTranslations('pages');
+  const branch = node.children.length > 0;
+  const open = branch && tree.isOpen(node);
+  const active = node.id === tree.activeId;
+  const hidden = branch && !open ? signalsBelow(node) : { stale: 0, claims: 0 };
+  const stale = (node.staleAnchorCount ?? 0) + hidden.stale;
+  const staleLabel =
+    hidden.stale > 0 ? t('treeStaleInside', { count: stale }) : (node.staleAnchorLabel ?? undefined);
+  const claimLabel = node.claimLabel ?? (hidden.claims > 0 ? t('treeClaimsInside', { count: hidden.claims }) : null);
+
+  function onKeyDown(event: KeyboardEvent<HTMLLIElement>) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'ArrowRight') {
+      if (branch && !open) tree.toggle(node);
+    } else if (open) {
+      tree.toggle(node);
+    } else {
+      event.currentTarget.parentElement?.closest('li')?.querySelector<HTMLElement>('a')?.focus();
+    }
+  }
+
   return (
-    <ul className={cn('grid min-w-0 gap-0.5', depth > 0 && 'ml-2 border-l border-border pl-2')}>
-      {nodes.map((node) => (
-        <li key={node.id} className="grid min-w-0 gap-0.5">
-          <Link
-            href={`${hrefBase}/${node.id}`}
-            aria-current={node.id === activeId ? 'page' : undefined}
-            title={`${node.title}\n${node.path}`}
-            className={cn(
-              // min-w-0 down the whole chain: without it a long title widens the
-              // grid track past the sidebar and is drawn over the page beside it.
-              'flex min-w-0 items-center rounded-(--radius-base) px-2 py-1 text-sm hover:bg-secondary',
-              node.id === activeId
-                ? 'bg-secondary font-medium text-foreground'
-                : 'text-muted-foreground',
-              node.through && node.id !== activeId && 'opacity-50',
-            )}
+    <li className="grid min-w-0 gap-0.5" onKeyDown={onKeyDown}>
+      <div
+        className={cn(
+          'group flex min-w-0 items-center rounded-(--radius-base) text-sm hover:bg-secondary max-lg:min-h-11',
+          active && 'bg-secondary',
+        )}
+      >
+        {branch ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={t(open ? 'treeCollapse' : 'treeExpand', { title: node.title })}
+            onClick={() => tree.toggle(node)}
+            className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-base) text-muted-foreground hover:text-foreground max-lg:size-11"
           >
-            <span className="min-w-0 truncate">{node.title}</span>
-            {node.staleAnchorCount ? (
-              // The count, not a dot: "3 anchors out of date" is a different
-              // thing to walk into than "something here changed".
-              <span
-                aria-label={node.staleAnchorLabel ?? undefined}
-                title={node.staleAnchorLabel ?? undefined}
-                className="ml-1 inline-flex shrink-0 items-center rounded-(--radius-base) border border-destructive/40 bg-destructive/10 px-1 text-[10px] font-medium leading-4"
-              >
-                {node.staleAnchorCount}
-              </span>
-            ) : null}
-            {node.claimLabel ? (
-              // A held page is marked where the reader already is, rather than
-              // only on the presence board: the point of the badge is to be
-              // seen before the edit button is clicked.
-              <span
-                aria-label={node.claimLabel}
-                title={node.claimLabel}
-                className="ml-1 inline-block size-1.5 shrink-0 rounded-full bg-primary align-middle"
-              />
-            ) : null}
-          </Link>
-          {node.children.length > 0 ? (
-            <TreeLevel nodes={node.children} activeId={activeId} depth={depth + 1} hrefBase={hrefBase} />
+            <span aria-hidden className={cn('text-[10px] transition-transform motion-reduce:transition-none', open && 'rotate-90')}>
+              ▶
+            </span>
+          </button>
+        ) : (
+          <span aria-hidden className="w-6 shrink-0 max-lg:w-11" />
+        )}
+        <Link
+          href={`${tree.hrefBase}/${node.id}`}
+          aria-current={active ? 'page' : undefined}
+          title={`${node.title}\n${node.path}`}
+          className={cn(
+            // min-w-0 down the whole chain: without it a long title widens the
+            // grid track past the sidebar and is drawn over the page beside it.
+            'flex min-w-0 flex-1 items-center gap-1 py-1 pr-2',
+            active
+              ? 'font-medium text-foreground'
+              : depth === 0 && branch
+                ? 'font-medium text-foreground'
+                : 'text-muted-foreground',
+            node.through && !active && 'opacity-60',
+          )}
+        >
+          <span className="min-w-0 truncate max-lg:line-clamp-2 max-lg:whitespace-normal">{node.title}</span>
+          {stale > 0 ? (
+            // The count, not a dot: "3 anchors out of date" is a different
+            // thing to walk into than "something here changed".
+            <span
+              role="img"
+              aria-label={staleLabel}
+              title={staleLabel}
+              className="inline-flex shrink-0 items-center rounded-(--radius-base) border border-destructive/40 bg-destructive/10 px-1 text-[10px] font-medium leading-4"
+            >
+              {stale}
+            </span>
           ) : null}
-        </li>
+          {claimLabel ? (
+            // A held page is marked where the reader already is, rather than
+            // only on the presence board: the point of the badge is to be
+            // seen before the edit button is clicked.
+            <span
+              role="img"
+              aria-label={claimLabel}
+              title={claimLabel}
+              className="inline-block size-1.5 shrink-0 rounded-full bg-primary"
+            />
+          ) : null}
+        </Link>
+        {tree.addHref ? (
+          <Link
+            href={`${tree.addHref}?parent=${node.id}`}
+            aria-label={t('treeAddUnder', { title: node.title })}
+            title={t('addChild')}
+            className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-base) text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-lg:hidden"
+          >
+            <span aria-hidden>+</span>
+          </Link>
+        ) : null}
+      </div>
+      {open ? <TreeLevel nodes={node.children} depth={depth + 1} tree={tree} /> : null}
+    </li>
+  );
+}
+
+function TreeLevel({ nodes, depth, tree }: { nodes: PageTreeItem[]; depth: number; tree: TreeContext }) {
+  return (
+    <ul className={cn('grid min-w-0 gap-0.5', depth > 0 && depth <= 5 && 'ml-3 border-l border-border')}>
+      {nodes.map((node) => (
+        <TreeRow key={node.id} node={node} depth={depth} tree={tree} />
       ))}
     </ul>
   );
 }
 
 /**
- * The navigation tree: plain links, fully expanded, rendered from data the
- * server already had. Which entry is current comes from the URL rather than
- * from a prop, so the tree can live in the layout and survive navigation
- * between pages without being re-fetched.
+ * The navigation tree, rendered from data the server already had. Which entry
+ * is current comes from the URL rather than from a prop, so the tree can live
+ * in the layout and survive navigation between pages without being re-fetched.
+ *
+ * A small tree is open; a larger one shows its top level and the way to the
+ * current page, plus whatever this reader opened before.
  */
 export function PageTree({
   nodes,
   emptyLabel,
   hrefBase,
-  filterLabels,
+  addHref = null,
+  searchHref,
+  storageKey,
   initialKind = 'all',
 }: {
   nodes: PageTreeItem[];
   emptyLabel: string;
   /** Where a page of this tree lives, without the id: `/spaces/KEY/pages`. */
   hrefBase: string;
-  /** Labels for the technical / for-people filter; without them there is no filter. */
-  filterLabels?: Record<KindFilter, string> & { group: string; none: string };
+  /** Where a new page is written, for somebody who may write one. */
+  addHref?: string | null;
+  /** Full-text search in this space, to which the filter's words are added. */
+  searchHref: string;
+  /** Where this browser remembers what was opened. */
+  storageKey: string;
   /** The filter remembered in a cookie, read by the server so both renders agree. */
   initialKind?: KindFilter;
 }) {
+  const t = useTranslations('pages');
+  const router = useRouter();
   const pathname = usePathname();
   const match = /\/pages\/([0-9a-f-]{36})(?:\/|$)/.exec(pathname ?? '');
   const activeId = match?.[1] ?? null;
   const [kind, setKind] = useState<KindFilter>(initialKind);
+  const [query, setQuery] = useState('');
+  const [stored, store] = useStored(storageKey);
+  // The way to the current page is open without being remembered; closing part
+  // of it holds until the reader goes to another page.
+  const [closedWay, setClosedWay] = useState<{ page: string | null; ids: string[] }>({ page: null, ids: [] });
+  const container = useRef<HTMLDivElement>(null);
+
+  const remembered = useMemo(() => parseOpenState(stored), [stored]);
+  const total = useMemo(() => countNodes(nodes), [nodes]);
+  const way = useMemo(() => pathTo(nodes, activeId), [nodes, activeId]);
+  const filtering = query.trim() !== '';
+  const ofKind = useMemo(() => filterByKind(nodes, kind), [nodes, kind]);
+  const shown = useMemo(() => filterByTitle(ofKind, query), [ofKind, query]);
+  const found = useMemo(() => (filtering ? matches(shown) : []), [filtering, shown]);
+
+  useEffect(() => {
+    // Only the sidebar's own scroll: the page must stay where the reader is.
+    const box = container.current?.closest<HTMLElement>('[data-tree-scroll]');
+    const row = container.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !row) return;
+    const outer = box.getBoundingClientRect();
+    const inner = row.getBoundingClientRect();
+    if (inner.top < outer.top || inner.bottom > outer.bottom) {
+      box.scrollTop += inner.top - outer.top - outer.height / 3;
+    }
+  }, [activeId]);
 
   if (nodes.length === 0) {
     return <p className="px-2 py-1 text-sm text-muted-foreground">{emptyLabel}</p>;
   }
-  const shown = filterByKind(nodes, kind);
+
+  const isOpen = (node: PageTreeItem): boolean => {
+    if (filtering) return true;
+    if (way.includes(node.id)) return !(closedWay.page === activeId && closedWay.ids.includes(node.id));
+    return remembered[node.id] ?? total <= OPEN_ALL_UP_TO;
+  };
+  const toggle = (node: PageTreeItem) => {
+    if (filtering) return;
+    const open = !isOpen(node);
+    if (way.includes(node.id)) {
+      const ids = closedWay.page === activeId ? closedWay.ids : [];
+      setClosedWay({ page: activeId, ids: open ? ids.filter((id) => id !== node.id) : [...ids, node.id] });
+    }
+    store(JSON.stringify({ ...remembered, [node.id]: open }));
+  };
+  const branches = branchIds(nodes);
+  const anyOpen = branches.some(
+    (id) => !way.includes(id) && (remembered[id] ?? total <= OPEN_ALL_UP_TO),
+  );
+  const setAll = (open: boolean) => {
+    setClosedWay({ page: null, ids: [] });
+    store(JSON.stringify(Object.fromEntries(branches.map((id) => [id, open]))));
+  };
+
   return (
-    <div className="grid min-w-0 gap-2">
-      {filterLabels ? (
-        <div
-          role="group"
-          aria-label={filterLabels.group}
-          className="flex flex-wrap gap-1 text-xs"
-        >
+    <div ref={container} className="grid min-w-0 gap-2">
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && query !== '') {
+            event.preventDefault();
+            event.stopPropagation();
+            setQuery('');
+          } else if (event.key === 'Enter' && found[0]) {
+            router.push(`${hrefBase}/${found[0].id}`);
+          }
+        }}
+        aria-label={t('treeSearchLabel')}
+        placeholder={t('treeSearchPlaceholder')}
+        className="h-8 w-full min-w-0 rounded-(--radius-base) border border-input bg-transparent px-2 text-sm placeholder:text-muted-foreground max-lg:h-11 max-lg:text-base"
+      />
+      <div className="flex flex-wrap items-center gap-1 text-xs">
+        <div role="group" aria-label={t('treeFilterLabel')} className="flex flex-wrap gap-1">
           {kindFilters.map((option) => (
             <button
               key={option}
@@ -163,21 +345,43 @@ export function PageTree({
                 document.cookie = `${TREE_KIND_COOKIE}=${option}; path=/; max-age=31536000; samesite=lax`;
               }}
               className={cn(
-                'rounded-full border px-2 py-0.5',
+                'min-h-6 rounded-full border px-2 max-lg:min-h-9 max-lg:px-3',
                 option === kind
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border text-muted-foreground hover:text-foreground',
               )}
             >
-              {filterLabels[option]}
+              {option === 'all' ? t('treeFilterAll') : t(`kind_${option}`)}
             </button>
           ))}
         </div>
-      ) : null}
-      {shown.length === 0 ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">{filterLabels?.none ?? emptyLabel}</p>
+        {branches.length > 0 && !filtering ? (
+          <button
+            type="button"
+            onClick={() => setAll(!anyOpen)}
+            className="ml-auto min-h-6 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline max-lg:min-h-9"
+          >
+            {t(anyOpen ? 'treeCollapseAll' : 'treeExpandAll')}
+          </button>
+        ) : null}
+      </div>
+      <p role="status" className={cn('px-2 text-xs text-muted-foreground', !(filtering && found.length > 0) && 'sr-only')}>
+        {filtering ? t('treeFound', { count: found.length, total }) : ''}
+      </p>
+      {shown.length > 0 ? (
+        <TreeLevel nodes={shown} depth={0} tree={{ activeId, hrefBase, addHref, isOpen, toggle }} />
+      ) : filtering ? (
+        <p className="px-2 py-1 text-sm text-muted-foreground">
+          {t('treeNothing')}{' '}
+          <Link
+            href={`${searchHref}&q=${encodeURIComponent(query.trim())}`}
+            className="text-foreground underline underline-offset-2"
+          >
+            {t('treeSearchText')}
+          </Link>
+        </p>
       ) : (
-        <TreeLevel nodes={shown} activeId={activeId} depth={0} hrefBase={hrefBase} />
+        <p className="px-2 py-1 text-sm text-muted-foreground">{t('treeFilterNone')}</p>
       )}
     </div>
   );

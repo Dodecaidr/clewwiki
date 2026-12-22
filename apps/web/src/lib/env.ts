@@ -361,3 +361,16 @@ export function getTrackerPrivateHosts(): string[] {
     .map((host) => host.trim())
     .filter((host) => host !== '');
 }
+
+/** Git server host names the operator allows on a private network. The same rule as `TRACKER_PRIVATE_HOSTS`. */
+export function getGitPrivateHosts(): string[] {
+  return (process.env.GIT_PRIVATE_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter((host) => host !== '');
+}
+
+/** Which address each repository and tracker token may be sent to; read by `lib/credential-hosts`. */
+export function getTokenHosts(): string {
+  return process.env.CLEWWIKI_TOKEN_HOSTS ?? '';
+}

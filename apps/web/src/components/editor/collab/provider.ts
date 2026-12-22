@@ -312,7 +312,7 @@ export class SessionProvider {
    * says exactly which document that was, so that what somebody else typed a
    * moment later is not reported as saved.
    */
-  async save(body: string, fields: { title?: string; summary?: string | null } = {}): Promise<Response | null> {
+  async save(body: string, fields: { title?: string; summary?: string | null; autosave?: boolean } = {}): Promise<Response | null> {
     // What is still queued is part of the text being saved: send it first.
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);

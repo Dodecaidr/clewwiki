@@ -536,6 +536,15 @@ export async function openFileVersion(
  */
 export async function deleteFile(input: { workspaceId: string; fileId: string; actor: FileActor }): Promise<boolean> {
   return getDatabase().transaction(async (tx) => {
+    // The hour before the sweep takes the bytes counts from now, not from when
+    // they were uploaded: a backup that dumped the database a moment ago still
+    // has to find them.
+    await tx.execute(sql`
+      update file_blobs set touched_at = now()
+      where workspace_id = ${input.workspaceId} and sha256 in (
+        select v.sha256 from page_file_versions v
+        where v.workspace_id = ${input.workspaceId} and v.file_id = ${input.fileId}
+      )`);
     const [removed] = await tx
       .delete(pageFiles)
       .where(and(eq(pageFiles.id, input.fileId), eq(pageFiles.workspaceId, input.workspaceId)))

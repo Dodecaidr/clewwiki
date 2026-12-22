@@ -52,8 +52,9 @@ export interface BlobStore {
   /**
    * Keys of blobs last written more than `olderThanMs` ago, up to `limit`: what
    * a caller compares with its own records to find blobs nothing knows about.
+   * In key order; `after` continues past the last key of the previous page.
    */
-  listOldKeys(olderThanMs: number, limit: number, now?: Date): Promise<string[]>;
+  listOldKeys(olderThanMs: number, limit: number, now?: Date, after?: string): Promise<string[]>;
 }
 
 export class BlobTooLargeError extends Error {

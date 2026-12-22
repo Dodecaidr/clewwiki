@@ -9,6 +9,92 @@ tagged.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A git server or tracker of your own needs two settings.** Repository and
+  tracker tokens now go only to hosts the operator allows. GitHub, GitLab.com,
+  Bitbucket, Codeberg, Atlassian Cloud and YouTrack Cloud keep working on an
+  instance with one organization. For any other host, and for every token when
+  there are several organizations, set `CLEWWIKI_TOKEN_HOSTS`; for a git server
+  on a private network, also `GIT_PRIVATE_HOSTS`. Until then branch sync and
+  anchor checks report which setting is missing. Pages are not affected.
+- **Agent tokens get an owner.** Migration `0024_roles_and_owners` makes the
+  administrator who issued a working token its owner, if they still are one.
+  Nothing changes on the day of the upgrade. Afterwards such a token stops when
+  that person leaves and narrows when they are demoted; another administrator can
+  take it over on **Agent tokens**. All other tokens work as before.
+- **Two more migrations.** `0025_search_languages` rebuilds the search index and
+  locks the pages table while it does; `0026_revision_details` adds empty columns
+  to the version history.
+
+### Added
+
+- **A readable version history.** Versions are grouped by day with their author,
+  the number of lines changed and an optional one-line note, and quick saves in a
+  row fold into one line. Pick any two versions to compare, however old.
+- **Three ways to compare versions**: as the page looks, with changed words
+  marked in the text, tables and lists; as Markdown lines; and in two columns.
+  The arrows step from change to change.
+- **Any version can be opened and restored**, not only the last one before an
+  agent's edits. Restoring writes a new version. Over REST:
+  `POST /api/v1/pages/{id}/versions/{version}/restore`, for people only.
+- `note` on a page write, in REST and in `wiki.write_page`: one line on what
+  changed, shown in the history.
+- **A page tree that folds.** It remembers what was open, filters by title, and
+  works from the keyboard. On a phone it opens as a panel.
+- `Ctrl K` or `⌘K` opens search from any screen.
+- **Roles in a space.** A space's **Settings → Access** says what everybody can
+  do there (write, only read, or not see it) and names people who get more or
+  less, including somebody who runs that one space. Over REST: `default_role` on
+  a space, and `members` with a `role` on `PUT …/members`.
+- **Two permissions besides the role**, given per person on **Members** and off
+  until then: creating spaces, and connecting one's own agents. A token issued by
+  somebody who is not an administrator lasts at most 90 days.
+- **Agents can create spaces** with the new scope `spaces:create`, when their
+  owner may. Such a space is closed to everybody but the owner, who can open it;
+  one person's agents have at most five in use. MCP: `wiki.create_space`, 41
+  tools.
+- `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
+  where it can work before it tries.
+
+### Changed
+
+- The header is one line. Settings, help and the account are in menus; on a page,
+  everything but editing, adding a subpage and watching is behind `⋯`.
+- Dates are shown in the reader's time zone instead of the server's.
+- *Editor* and *viewer* are called *writer* and *reader* in the interface. The
+  API keeps `editor` and `viewer`.
+- Somebody who is not an administrator sees only their own tokens.
+- A release is marked shipped by a person; an agent token gets `403`. It is
+  shipped once: a second attempt answers `409` and the date stays.
+- Deleting a skill over REST needs an administrator of the workspace or of the
+  space, as in the interface, or a token with `pages:delete`.
+
+### Fixed
+
+- Search finds Russian words in any form, and treats *е* and *ё* as one letter.
+- Moving a page is part of its history, and reverting an agent's changes moves
+  the page back too, unless the old path is taken.
+- An automatic save in a live session is recorded under the person who typed
+  last and names the others, not under whoever's browser sent it.
+- Moving a page to a path that is taken answers `409` instead of `500`.
+- The history no longer stops at 200 versions.
+- Menus close on a click outside, on Escape and when focus leaves them.
+- Signing in returns to the page that asked for it, and somebody already signed
+  in is no longer offered *Sign in*.
+- A branch nobody has committed to is no longer taken for a merged one. Squash
+  and rebase merges are recognised, and new commits on a merged branch put it
+  back in progress.
+- Repositories with more than 200 branches no longer have the rest marked as
+  deleted.
+- The file sweep looks at the whole store rather than its first 500 blobs, and
+  keeps the bytes of a deleted file for an hour.
+
+### Security
+
+- Tighter rules for page reviews, password reset links, invitations, sign-in attempts,
+  repository addresses and the use of the instance's tokens.
+
 ## [0.9.0] - 2026-10-05
 
 Development: where each branch stands, which release it belongs to, and what

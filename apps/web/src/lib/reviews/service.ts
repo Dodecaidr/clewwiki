@@ -1,9 +1,9 @@
 import 'server-only';
 
-import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { agentTokens, pageReviews, pageRevisions, pages, users } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
-import type { ActorKind, ReviewDecisionValue } from '@clewwiki/db';
+import type { ActorKind, ReviewDecisionValue, RevisionOrigin } from '@clewwiki/db';
 import { diffText } from '@clewwiki/content/diff';
 import type { DiffStats, TextDiff } from '@clewwiki/content/diff';
 
@@ -11,7 +11,7 @@ import { recordAudit } from '../audit';
 import { acquireClaim, releaseClaim } from '../claims/service';
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
-import { PageServiceError } from '../pages/errors';
+import { PageServiceError, isPageServiceError } from '../pages/errors';
 import { getRevision, requirePage, updatePage } from '../pages/service';
 import type { PageRecord, RevisionRecord } from '../pages/service';
 
@@ -208,6 +208,19 @@ export interface RevisionSummary {
   status: RevisionReviewStatus;
 }
 
+/** A line of a page's history. What an older revision did not record is null. */
+export interface HistoryEntry extends RevisionSummary {
+  path: string | null;
+  movedFrom: string | null;
+  note: string | null;
+  origin: RevisionOrigin | null;
+  restoredFrom: number | null;
+  /** The other people who typed in the live session this was saved from. */
+  contributors: string[];
+  added: number | null;
+  removed: number | null;
+}
+
 export interface PageReviewState {
   page: PageRecord;
   /** The newest version a person wrote or accepted; 0 when there is none. */
@@ -287,15 +300,60 @@ export async function getPageReviewState(
   return { page, baselineVersion: baseline, pending, pendingRevisions, reviews };
 }
 
-/** Every version of a page, newest first, each with its author's name and what became of it. */
+/** A body longer than this is not read just to say how much of it changed. */
+const MAX_COUNTED_BODY = 200_000;
+/** And no more than this many versions are counted for one list. */
+const MAX_COUNTED_ENTRIES = 100;
+
+/**
+ * How many lines each of these versions added and removed, for those written
+ * before the number was stored with the version.
+ */
+async function countOldChanges(
+  pageId: string,
+  versions: number[],
+): Promise<Map<number, { added: number; removed: number }>> {
+  if (versions.length === 0) return new Map();
+  const wanted = [...new Set(versions.flatMap((version) => [version - 1, version]))];
+  const rows = await getDatabase()
+    .select({ version: pageRevisions.version, body: pageRevisions.body })
+    .from(pageRevisions)
+    .where(
+      and(
+        eq(pageRevisions.pageId, pageId),
+        inArray(pageRevisions.version, wanted),
+        sql`length(${pageRevisions.body}) <= ${MAX_COUNTED_BODY}`,
+      ),
+    );
+  const bodies = new Map(rows.map((row) => [row.version, row.body]));
+  const counts = new Map<number, { added: number; removed: number }>();
+  for (const version of versions) {
+    const body = bodies.get(version);
+    const previous = version === 1 ? '' : bodies.get(version - 1);
+    if (body !== undefined && previous !== undefined) {
+      counts.set(version, diffText(previous, body, { context: 0 }).stats);
+    }
+  }
+  return counts;
+}
+
+export const HISTORY_PAGE_SIZE = 50;
+/** The most one screen shows; past it the list starts again further down. */
+export const MAX_HISTORY_ENTRIES = 500;
+
+/**
+ * Versions of a page, newest first, each with who wrote it, how much changed
+ * and what became of it. `before` continues where the last list ended.
+ */
 export async function listPageHistory(
   workspaceId: string,
   pageId: string,
-  limit = 200,
-): Promise<RevisionSummary[]> {
+  options: { before?: number; limit?: number } = {},
+): Promise<{ entries: HistoryEntry[]; more: boolean }> {
   const db = getDatabase();
+  const limit = Math.min(Math.max(options.limit ?? HISTORY_PAGE_SIZE, 1), MAX_HISTORY_ENTRIES);
   await requirePage(workspaceId, pageId);
-  const [baseline, reviews, rows] = await Promise.all([
+  const [baseline, reviews, found] = await Promise.all([
     readBaseline(db, workspaceId, pageId),
     readReviews(db, [pageId]),
     db
@@ -306,26 +364,108 @@ export async function listPageHistory(
         contentHash: pageRevisions.contentHash,
         authorType: pageRevisions.authorType,
         authorId: pageRevisions.authorId,
+        path: pageRevisions.path,
+        movedFrom: pageRevisions.movedFrom,
+        note: pageRevisions.note,
+        origin: pageRevisions.origin,
+        restoredFrom: pageRevisions.restoredFrom,
+        contributors: pageRevisions.contributors,
+        added: pageRevisions.linesAdded,
+        removed: pageRevisions.linesRemoved,
         createdAt: pageRevisions.createdAt,
       })
       .from(pageRevisions)
-      .where(eq(pageRevisions.pageId, pageId))
+      .where(
+        and(
+          eq(pageRevisions.pageId, pageId),
+          options.before === undefined ? undefined : lt(pageRevisions.version, options.before),
+        ),
+      )
       .orderBy(desc(pageRevisions.version))
-      .limit(limit),
+      .limit(limit + 1),
   ]);
-  const nameOf = await resolveActors(
-    workspaceId,
-    rows.map((row) => ({ type: row.authorType, id: row.authorId })),
-  );
-  return rows.map((row) => ({
-    version: row.version,
-    title: row.title,
-    summary: row.summary,
-    contentHash: row.contentHash,
-    author: nameOf({ type: row.authorType, id: row.authorId }),
-    createdAt: row.createdAt,
-    status: revisionStatus(row, baseline, reviews),
-  }));
+  const rows = found.slice(0, limit);
+  const [nameOf, counts] = await Promise.all([
+    resolveActors(
+      workspaceId,
+      rows.flatMap((row) => [
+        { type: row.authorType, id: row.authorId },
+        ...(row.contributors ?? []).map((id) => ({ type: 'user' as const, id })),
+      ]),
+    ),
+    countOldChanges(
+      pageId,
+      rows
+        .filter((row) => row.added === null)
+        .slice(0, MAX_COUNTED_ENTRIES)
+        .map((row) => row.version),
+    ),
+  ]);
+  return {
+    more: found.length > limit,
+    entries: rows.map((row) => ({
+      version: row.version,
+      title: row.title,
+      summary: row.summary,
+      contentHash: row.contentHash,
+      author: nameOf({ type: row.authorType, id: row.authorId }),
+      createdAt: row.createdAt,
+      status: revisionStatus(row, baseline, reviews),
+      path: row.path,
+      movedFrom: row.movedFrom,
+      note: row.note,
+      origin: row.origin,
+      restoredFrom: row.restoredFrom,
+      contributors: (row.contributors ?? []).map((id) => nameOf({ type: 'user', id }).label),
+      added: row.added ?? counts.get(row.version)?.added ?? null,
+      removed: row.removed ?? counts.get(row.version)?.removed ?? null,
+    })),
+  };
+}
+
+/** Who wrote the versions after `from`, up to and including `to`, in order of appearance. */
+export async function listRangeAuthors(
+  workspaceId: string,
+  pageId: string,
+  from: number,
+  to: number,
+): Promise<ActorRef[]> {
+  const rows = await getDatabase()
+    .select({ type: pageRevisions.authorType, id: pageRevisions.authorId, first: sql<number>`min(${pageRevisions.version})` })
+    .from(pageRevisions)
+    .where(
+      and(eq(pageRevisions.pageId, pageId), gt(pageRevisions.version, from), lte(pageRevisions.version, to)),
+    )
+    .groupBy(pageRevisions.authorType, pageRevisions.authorId)
+    .orderBy(sql`min(${pageRevisions.version})`)
+    .limit(20);
+  const nameOf = await resolveActors(workspaceId, rows);
+  return rows.map((row) => nameOf(row));
+}
+
+/** The moves of the page itself between two versions, first path to last; null when it stayed. */
+export async function findMove(
+  pageId: string,
+  from: number,
+  to: number,
+  executor: DbExecutor = getDatabase(),
+): Promise<{ from: string; to: string | null } | null> {
+  const rows = await executor
+    .select({ movedFrom: pageRevisions.movedFrom, path: pageRevisions.path })
+    .from(pageRevisions)
+    .where(
+      and(
+        eq(pageRevisions.pageId, pageId),
+        gt(pageRevisions.version, from),
+        lte(pageRevisions.version, to),
+        isNotNull(pageRevisions.movedFrom),
+      ),
+    )
+    .orderBy(pageRevisions.version);
+  const start = rows[0]?.movedFrom;
+  if (!start) return null;
+  const end = rows.at(-1)?.path ?? null;
+  return start === end ? null : { from: start, to: end };
 }
 
 /* ------------------------------------------------------------------ */
@@ -339,6 +479,8 @@ export interface VersionDiff {
   to: RevisionRecord;
   titleChanged: boolean;
   summaryChanged: boolean;
+  /** Set when the page itself moved in the tree between the two versions. */
+  moved: { from: string; to: string | null } | null;
   diff: TextDiff;
 }
 
@@ -372,6 +514,7 @@ export async function diffPageVersions(
     to,
     titleChanged: from !== null && from.title !== to.title,
     summaryChanged: from !== null && (from.summary ?? '') !== (to.summary ?? ''),
+    moved: fromVersion === 0 ? null : await findMove(pageId, fromVersion, toVersion),
     diff: diffText(from?.body ?? '', to.body, { context: options.context }),
   };
 }
@@ -738,6 +881,96 @@ export async function acceptPageChanges(input: ReviewPageInput): Promise<ReviewP
 }
 
 /**
+ * Writes an earlier version's title, text and summary as a new version by a
+ * person. It goes through the claim protocol like any other write, so a page
+ * somebody holds a lease on is refused with the conflict that names them.
+ */
+async function writeOldVersion(input: {
+  workspaceId: string;
+  page: PageRecord;
+  target: RevisionRecord;
+  person: Reviewer;
+  headVersion: number;
+  origin: 'restored' | 'reverted';
+  note: string | null;
+  /** Where to put the page back, when it was moved since. */
+  path?: string;
+}): Promise<PageRecord> {
+  const { page, target } = input;
+  const actor = { type: 'user' as const, id: input.person.id, label: input.person.label };
+  const { claim, created } = await acquireClaim({ workspaceId: input.workspaceId, pageId: page.id, actor });
+  try {
+    // The claim was taken after the version was read. If somebody wrote in
+    // between, the lease starts from their hash and not from the one the person
+    // saw, and this would silently take their write with it.
+    if (claim.baseContentHash !== page.contentHash) {
+      throw staleHead(await requirePage(input.workspaceId, page.id), input.headVersion);
+    }
+    const write = (path: string | undefined) =>
+      updatePage({
+        workspaceId: input.workspaceId,
+        pageId: page.id,
+        actor: { type: 'user', id: input.person.id },
+        title: target.title,
+        body: target.body,
+        summary: target.summary,
+        path,
+        claimId: claim.id,
+        baseContentHash: claim.baseContentHash,
+        origin: input.origin,
+        restoredFrom: target.version,
+        note: input.note,
+      });
+    if (input.path === undefined) return await write(undefined);
+    try {
+      return await write(input.path);
+    } catch (error) {
+      // The old place is taken, or the page above it is gone. The text matters
+      // more than the place: it is brought back where the page is now, and the
+      // history shows the path that stayed.
+      if (!isPageServiceError(error)) throw error;
+      return await write(undefined);
+    }
+  } finally {
+    // A lease the person already held — the page open in their editor — was
+    // extended, not created, and is theirs to keep.
+    if (created) {
+      await releaseClaim({ workspaceId: input.workspaceId, claimId: claim.id, actor }).catch((error: unknown) => {
+        console.error('[reviews] claim could not be released', error);
+      });
+    }
+  }
+}
+
+export interface RestoreVersionInput {
+  workspaceId: string;
+  pageId: string;
+  /** The version whose content is brought back. */
+  version: number;
+  /** The newest version the person was looking at. */
+  headVersion: number;
+  person: Reviewer;
+}
+
+/**
+ * Brings back the content of any earlier version, as a new version. Nothing is
+ * removed from the history, and the page stays where it is in the tree.
+ */
+export async function restorePageVersion(input: RestoreVersionInput): Promise<PageRecord> {
+  const page = await requirePage(input.workspaceId, input.pageId);
+  if (page.version !== input.headVersion) throw staleHead(page, input.headVersion);
+  const target = await getRevision(input.workspaceId, input.pageId, input.version);
+  if (!target) throw new PageServiceError('not_found', `Version ${input.version} not found`);
+  if (target.version >= page.version) {
+    throw new PageServiceError('validation', 'This is the current version already', {
+      version: input.version,
+      current_version: page.version,
+    });
+  }
+  return writeOldVersion({ ...input, page, target, origin: 'restored', note: null });
+}
+
+/**
  * Puts the page back to its baseline by writing the baseline's content as a new
  * version, authored by the reviewer.
  *
@@ -769,43 +1002,18 @@ export async function revertPageChanges(input: ReviewPageInput): Promise<ReviewP
   const target = await getRevision(input.workspaceId, input.pageId, baseline);
   if (!target) throw new PageServiceError('not_found', `Version ${baseline} not found`);
 
-  const actor = { type: 'user' as const, id: input.reviewer.id, label: input.reviewer.label };
-  const { claim, created } = await acquireClaim({
+  // Where the agents took the page from, so that undoing them undoes that too.
+  const move = await findMove(page.id, baseline, page.version);
+  const reverted = await writeOldVersion({
     workspaceId: input.workspaceId,
-    pageId: page.id,
-    actor,
+    page,
+    target,
+    person: input.reviewer,
+    headVersion: input.headVersion,
+    origin: 'reverted',
+    note,
+    path: move?.from,
   });
-
-  let reverted: PageRecord;
-  try {
-    // The claim was taken after the version was read. If somebody wrote in
-    // between, the lease starts from their hash and not from the one the
-    // reviewer saw, and the revert would silently take their write with it.
-    if (claim.baseContentHash !== page.contentHash) {
-      const current = await requirePage(input.workspaceId, input.pageId);
-      throw staleHead(current, input.headVersion);
-    }
-    reverted = await updatePage({
-      workspaceId: input.workspaceId,
-      pageId: page.id,
-      actor: { type: 'user', id: input.reviewer.id },
-      title: target.title,
-      body: target.body,
-      summary: target.summary,
-      claimId: claim.id,
-      baseContentHash: claim.baseContentHash,
-    });
-  } finally {
-    // A lease the reviewer already held — the page open in their editor — was
-    // extended, not created, and is theirs to keep.
-    if (created) {
-      await releaseClaim({ workspaceId: input.workspaceId, claimId: claim.id, actor }).catch(
-        (error: unknown) => {
-          console.error('[reviews] revert claim could not be released', error);
-        },
-      );
-    }
-  }
 
   // Recorded after the write rather than with it, because the write owns its
   // transaction. Should this insert fail, the page is still consistent: the

@@ -13,6 +13,7 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { createPage, deletePage, linkPages, movePageToSpace, updatePage } from '@/lib/pages/service';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -68,6 +69,7 @@ const updateSchema = fieldsSchema.extend({
    */
   collabClient: z.uuid().optional(),
   collabStateVector: z.string().min(1).max(100_000).optional(),
+    note: z.string().max(1_000).optional(),
   /**
    * The lease the open editor is holding. Absent when the form was submitted
    * without the browser having taken one — with scripting off, for instance —
@@ -158,6 +160,7 @@ export async function createPageAction(
   let created: { id: string };
   try {
     created = await createPage({
+      origin: 'editor',
       workspaceId: session.workspace.id,
       spaceId: space.id,
       actor: { type: 'user', id: session.userId },
@@ -192,6 +195,7 @@ export async function updatePageAction(
     claimId: formString(formData, 'claimId'),
     collabClient: formString(formData, 'collabClient'),
     collabStateVector: formString(formData, 'collabStateVector'),
+    note: formString(formData, 'note'),
     title: formData.get('title'),
     segment: formString(formData, 'segment'),
     parentId: formString(formData, 'parentId'),
@@ -224,6 +228,7 @@ export async function updatePageAction(
         kind: parsed.data.kind,
         parentId: parsed.data.parentId ?? null,
         path: parsed.data.segment,
+        note: parsed.data.note,
       });
       savedSpaceId = result.page.spaceId;
     } catch (error) {
@@ -270,6 +275,8 @@ export async function updatePageAction(
       // The form carries the hash it was rendered from, so a save built on a
       // page someone else has since changed is refused rather than winning.
       baseContentHash: parsed.data.baseContentHash,
+      note: parsed.data.note,
+      origin: 'editor',
     });
     spaceId = updated.spaceId;
   } catch (error) {
@@ -329,7 +336,7 @@ export async function deletePageAction(
       workspaceId: session.workspace.id,
       pageId: parsed.data.pageId,
       actor: { type: 'user', id: session.userId },
-      overrideClaims: session.role === 'admin',
+      overrideClaims: canManageSpace(session, page.spaceId),
     });
   } catch (error) {
     return toFormState(error);

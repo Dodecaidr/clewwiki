@@ -59,13 +59,14 @@ describe('stdio transport', () => {
     return { isError: result.isError === true, data: JSON.parse(text) as Record<string, unknown> };
   }
 
-  it('advertises the forty tools, with the content contract on the ones that return stored text', async () => {
+  it('advertises the forty-one tools, with the content contract on the ones that return stored text', async () => {
     const listed = await client.listTools();
     const names = listed.tools.map((entry) => entry.name).sort();
 
     expect(names).toEqual(
       [
         'wiki.list_spaces',
+        'wiki.create_space',
         'wiki.format_guide',
         'wiki.get_rules',
         'wiki.list_skills',

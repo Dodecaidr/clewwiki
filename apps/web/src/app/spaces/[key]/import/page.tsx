@@ -4,9 +4,11 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ImportForm } from './import-form';
+import { loginHref } from '@/lib/login-href';
 import { getImportMaxUploadMb } from '@/lib/env';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { listImports } from '@/lib/imports/service';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceImportHref, spaceImportRunHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
@@ -30,7 +32,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SpaceImportPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {
@@ -40,7 +42,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
   const t = await getTranslations('imports');
   const format = await getFormatter();
 
-  if (session.role !== 'admin' && session.role !== 'editor') {
+  if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>

@@ -1,6 +1,6 @@
 import { apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
 import { authenticateRequest, requireWorkspace } from '@/lib/api-auth';
-import { actorOf, isWorkspaceAdmin } from '@/lib/pages-api';
+import { actorOf, isSpaceManager, isWorkspaceAdmin } from '@/lib/pages-api';
 import { resolveSpaceParam } from '@/lib/spaces/access';
 import { spaceKeyParamSchema } from '@/lib/spaces/keys';
 import { toSpaceResource } from '@/lib/spaces/serialize';
@@ -10,15 +10,12 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Brings an archived space back into the listings and lets it take new pages
- * again. Idempotent. Administrators only.
+ * again. Idempotent. For administrators of
+ * the workspace or of the space.
  */
 export async function POST(request: Request, context: { params: Promise<{ key: string }> }) {
   const auth = await authenticateRequest(request);
   if (!auth.ok) return auth.response;
-
-  if (!isWorkspaceAdmin(auth.identity)) {
-    return apiError(403, 'forbidden', 'Only a workspace administrator can unarchive a space');
-  }
 
   const key = spaceKeyParamSchema.safeParse((await context.params).key);
   if (!key.success) return apiError(404, 'not_found', 'Space not found');
@@ -28,6 +25,7 @@ export async function POST(request: Request, context: { params: Promise<{ key: s
     if (!resolved.ok) return resolved.response;
     const mismatch = requireWorkspace(auth.identity, resolved.space.workspaceId);
     if (mismatch) return mismatch;
+    if (!isSpaceManager(auth.identity, resolved.space.id)) return apiError(403, 'forbidden', 'Only an administrator of the workspace or of the space can unarchive it');
 
     const space = await setSpaceArchived({
       workspaceId: auth.identity.workspaceId,
@@ -35,7 +33,7 @@ export async function POST(request: Request, context: { params: Promise<{ key: s
       actor: actorOf(auth.identity),
       archived: false,
     });
-    return apiJson(toSpaceResource(space, { includeRepository: true }), auth.headers ?? {});
+    return apiJson(toSpaceResource(space, { includeRepository: isWorkspaceAdmin(auth.identity) }), auth.headers ?? {});
   } catch (error) {
     return serviceErrorResponse(error);
   }

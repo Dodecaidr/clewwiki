@@ -9,7 +9,8 @@ import type { TokenFormState } from './actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Label, Select } from '@/components/ui/field';
-import { AGENT_SCOPES, DEFAULT_AGENT_SCOPES } from '@/lib/scopes';
+import { DEFAULT_AGENT_SCOPES, MAX_MEMBER_TOKEN_DAYS } from '@/lib/scopes';
+import type { AgentScope } from '@/lib/scopes';
 
 const initialState: TokenFormState = {};
 
@@ -21,7 +22,16 @@ export interface TokenFormSpace {
   name: string;
 }
 
-export function TokenForm({ spaces }: { spaces: TokenFormSpace[] }) {
+export function TokenForm({
+  spaces,
+  scopes,
+  isAdmin,
+}: {
+  spaces: TokenFormSpace[];
+  /** What this person can hand on; the rest is not offered. */
+  scopes: AgentScope[];
+  isAdmin: boolean;
+}) {
   const t = useTranslations('tokens');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(createAgentTokenAction, initialState);
@@ -52,7 +62,11 @@ export function TokenForm({ spaces }: { spaces: TokenFormSpace[] }) {
         </Alert>
       ) : null}
 
-      {state.error === 'forbidden' ? <Alert tone="error">{t('adminOnly')}</Alert> : null}
+      {state.error === 'forbidden' ? <Alert tone="error">{t('notAllowed')}</Alert> : null}
+      {state.error === 'expiry' ? (
+        <Alert tone="error">{t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS })}</Alert>
+      ) : null}
+      {state.error === 'createNeedsAll' ? <Alert tone="error">{t('errorCreateNeedsAll')}</Alert> : null}
       {state.error === 'name' ? <Alert tone="error">{t('errorName')}</Alert> : null}
       {state.error === 'scopes' ? <Alert tone="error">{t('errorScopes')}</Alert> : null}
       {state.error === 'spaces' ? <Alert tone="error">{t('errorSpaces')}</Alert> : null}
@@ -63,23 +77,23 @@ export function TokenForm({ spaces }: { spaces: TokenFormSpace[] }) {
           <Input id="name" name="name" required maxLength={100} />
         </Field>
 
-        <Field label={t('expiry')} htmlFor="expiresInDays" hint={t('expiryHint')}>
+        <Field label={t('expiry')} htmlFor="expiresInDays" hint={isAdmin ? t('expiryHint') : t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS })}>
           {/* A fixed lifetime is preselected; "no expiry" stays available as a
               deliberate choice at the end of the list, never the default. */}
           <Select id="expiresInDays" name="expiresInDays" defaultValue="30">
-            {EXPIRY_CHOICES.map((days) => (
+            {EXPIRY_CHOICES.filter((days) => isAdmin || days <= MAX_MEMBER_TOKEN_DAYS).map((days) => (
               <option key={days} value={days}>
                 {t('expiryDays', { days })}
               </option>
             ))}
-            <option value="0">{t('expiryNever')}</option>
+            {isAdmin ? <option value="0">{t('expiryNever')}</option> : null}
           </Select>
         </Field>
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">{t('scopes')}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            {AGENT_SCOPES.map((scope) => (
+            {scopes.map((scope) => (
               <div key={scope} className="flex items-center gap-2">
                 <input
                   id={`scope-${scope}`}
@@ -95,7 +109,10 @@ export function TokenForm({ spaces }: { spaces: TokenFormSpace[] }) {
               </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">{t('scopesHint')}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('scopesHint')}
+            {scopes.includes('spaces:create') ? ` ${t('scopesHintCreate')}` : null}
+          </p>
         </fieldset>
 
         <fieldset className="grid gap-2">

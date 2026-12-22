@@ -334,7 +334,12 @@ lives in the implementation, not here):
 - `discussion_messages`
 - `agent_write_audit`
 
-`page_revisions` is an append-only version history; ephemeral notes are
+`page_revisions` is an append-only version history. Besides the content it
+records the page's path, the path it was moved from, the author's note, how the
+version came to be written (`origin`), the other people of a live session, and
+the number of lines added and removed. Those columns are null on versions older
+than migration `0026_revision_details` and are shown as unknown. A live session
+saves by a timer; that version belongs to whoever typed last. Ephemeral notes are
 explicitly excluded from it and expire with the claim they are bound to.
 They are called `claim_notes` rather than `agent_notes` because what binds
 them is the claim, and people leave them as well as agents. The write
@@ -386,14 +391,20 @@ a designation nor an archive can slip in between the check and the update.
 Soft-deleted descendants are left behind, as they are by a move inside a space,
 and a restore refuses them once their parent is in another space.
 
-Space membership is not a table. Roles stay workspace-wide in this version —
-an editor can edit in every space — and the only per-space access control is
-on agent tokens: `agent_tokens.space_ids` is a JSON list of space ids, or
-`null` for every space. The handlers check it next to the workspace check,
-explicitly, on every endpoint that reaches a page, a claim, an anchor, a
-search, presence or an export, and answer `404` for anything outside the list.
-Lists and searches use the list as their filter rather than filtering
-afterwards.
+What a caller may do in a space is worked out once per request
+(`spaceRightsForUser`) into three lists: the spaces they see, the ones they may
+change, the ones they run. For an agent token the lists are intersected with its
+own (`agent_tokens.space_ids`) and its scopes with what the owner's role allows.
+Every handler that reaches a page, a claim, an anchor, a search, presence or an
+export checks the first list next to the workspace and answers `404` outside it.
+
+**A caller about to write is handed the second list in place of the first.**
+`authorizePagesRequest` does it for any scope but reading, `getWriterSession` for
+server actions. A space somebody only reads then falls out of the same lookup a
+hidden one does, so no write path has to ask a second question; where the caller
+can see the space the answer is `403` rather than `404`.
+`tests/write-gate-guard.test.ts` fails when a REST handler that changes something
+passes no such gate or never checks a space.
 
 Archiving is a timestamp, not a deletion: an archived space keeps its pages
 readable, leaves the space list and "all spaces" search, and refuses new pages
@@ -409,7 +420,7 @@ question is where that is enforced so that it does not depend on remembering.
 allowlist, `spaceIds`, and every handler checks the space of the resource it is
 about to touch against it (`requireSpace`, `resolveSpaceParam`, `visibleSpaces`),
 answering `404` on a miss. So a person's visibility is computed into that same
-shape when they are authenticated (`visibleSpaceIdsForUser`): `null` when nothing
+shape when they are authenticated (`spaceRightsForUser`): `null` when nothing
 is hidden from them — the common case, one query — and the list of spaces they
 can see otherwise. No handler was changed; the identity was. Twenty-seven ways
 into a restricted space are tested to answer `404` to a non-member.

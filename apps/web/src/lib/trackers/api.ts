@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { agentTokens, users } from '@clewwiki/db';
 
 import { apiError } from '../api-response';
@@ -53,7 +53,8 @@ export async function emailOf(identity: ApiIdentity): Promise<string | null> {
   const [row] = await getDatabase()
     .select({ email: users.email })
     .from(agentTokens)
-    .innerJoin(users, eq(users.id, agentTokens.createdBy))
+    // Whose agent it is; for a token from before owners, whoever issued it.
+    .innerJoin(users, eq(users.id, sql`coalesce(${agentTokens.ownerId}, ${agentTokens.createdBy})`))
     .where(eq(agentTokens.id, identity.tokenId))
     .limit(1);
   return row?.email ?? null;

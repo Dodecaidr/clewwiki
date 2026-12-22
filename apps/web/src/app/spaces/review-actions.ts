@@ -8,10 +8,11 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import {
   MAX_REVIEW_NOTE_LENGTH,
   acceptPageChanges,
+  restorePageVersion,
   revertPageChanges,
 } from '@/lib/reviews/service';
 import { getWriterSession } from '@/lib/session';
-import { spacePageChangesHref } from '@/lib/spaces/urls';
+import { spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById } from '@/lib/spaces/visibility';
 
 /**
@@ -26,6 +27,8 @@ import { findPage, findSpaceById } from '@/lib/spaces/visibility';
 export interface ReviewFormState {
   error?: string;
   message?: string;
+  /** Who is editing the page, when that is why. */
+  heldBy?: string;
 }
 
 const decisionSchema = z.object({
@@ -91,4 +94,51 @@ export async function reviewPageAction(
   // Back to the same comparison, which now shows the decision instead of the
   // form. A page an agent created has no "before" to show, so it is 0.
   redirect(`${spacePageChangesHref(space.key, page.id, { from, to })}&decided=1`);
+}
+
+const restoreSchema = z.object({
+  pageId: z.uuid(),
+  version: z.coerce.number().int().min(1),
+  current: z.coerce.number().int().min(1),
+});
+
+/** Brings an earlier version back as a new one, by the signed-in person. */
+export async function restoreVersionAction(
+  _previous: ReviewFormState,
+  formData: FormData,
+): Promise<ReviewFormState> {
+  const session = await getWriterSession();
+  if (!session) return { error: 'forbidden' };
+
+  const parsed = restoreSchema.safeParse({
+    pageId: formText(formData, 'pageId'),
+    version: formText(formData, 'version'),
+    current: formText(formData, 'current'),
+  });
+  if (!parsed.success) return { error: 'validation' };
+
+  const page = await findPage(session, parsed.data.pageId);
+  const space = page && (await findSpaceById(session, page.spaceId));
+  if (!page || !space) return { error: 'not_found' };
+
+  try {
+    await restorePageVersion({
+      workspaceId: session.workspace.id,
+      pageId: page.id,
+      version: parsed.data.version,
+      headVersion: parsed.data.current,
+      person: { id: session.userId, label: session.name },
+    });
+  } catch (error) {
+    if (isPageServiceError(error)) {
+      const reason = typeof error.details?.reason === 'string' ? error.details.reason : null;
+      const heldBy = typeof error.details?.held_by === 'string' ? error.details.held_by : undefined;
+      return { error: reason ?? error.code, message: error.message, heldBy };
+    }
+    console.error('[history] restore failed', error);
+    return { error: 'generic' };
+  }
+
+  revalidatePath('/', 'layout');
+  redirect(`${spacePageHref(space.key, page.id)}?restored=${parsed.data.version}`);
 }

@@ -4,8 +4,9 @@ import type { Metadata } from 'next';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { getTrackerToken } from '@/lib/env';
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
+import { readableTrackers } from '@/lib/trackers/service';
 import { readTrackers } from '@/lib/trackers/settings';
 
 import { removeTrackerAction } from './actions';
@@ -25,9 +26,10 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function TrackersPage() {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
   const t = await getTranslations('trackers');
   const trackers = readTrackers(session.workspace);
+  const readableNow = await readableTrackers(session.workspace);
   const isAdmin = session.role === 'admin';
 
   return (
@@ -47,7 +49,7 @@ export default async function TrackersPage() {
           ) : (
             <ul className="grid gap-2 text-sm">
               {trackers.map((tracker) => {
-                const readable = tracker.kind !== 'other' && getTrackerToken(tracker.token_env) !== null;
+                const readable = readableNow.includes(tracker);
                 return (
                   <li
                     key={tracker.id}

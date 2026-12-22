@@ -58,7 +58,7 @@ export async function GET(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const { threads } = await listPageComments(auth.workspaceId, page.id, parsedQuery.data.status);
     return apiJson(
@@ -110,7 +110,7 @@ export async function POST(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const thread = await openComment({
       workspaceId: auth.workspaceId,

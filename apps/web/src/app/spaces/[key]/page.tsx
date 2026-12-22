@@ -6,19 +6,16 @@ import type { Metadata } from 'next';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-import { canWrite } from '@/lib/roles';
+import { loginHref } from '@/lib/login-href';
+import { canWriteSpace } from '@/lib/roles';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { listPages } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import {
-  newSpaceDiscussionHref,
   newSpacePageHref,
-  spaceDiscussionsHref,
   spaceImportHref,
   spacePageHref,
-  spaceRulesHref,
-  spaceSkillsHref,
 } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -44,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SpaceOverview({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {
@@ -53,10 +50,7 @@ export default async function SpaceOverview({ params }: Props) {
 
   const t = await getTranslations('spaces');
   const tp = await getTranslations('pages');
-  const trules = await getTranslations('rules');
-  const tsk = await getTranslations('skills');
   const timp = await getTranslations('imports');
-  const tdis = await getTranslations('discussions');
   const tw = await getTranslations('watch');
   const format = await getFormatter();
   const watchingSpace = await isWatching(
@@ -72,47 +66,14 @@ export default async function SpaceOverview({ params }: Props) {
    * pages.
    */
   const canImport =
-    canWrite(session.role) && space.archivedAt === null;
+    canWriteSpace(session, space.id) && space.archivedAt === null;
 
-  /**
-   * The two things an agent is told to read before it starts. They are on the
-   * overview as well as in the sidebar because the overview is where a person
-   * lands, and "where are this project's rules" is the first question a new
-   * contributor — human or not — has.
-   */
-  const orientation = (
+  const actions = (
     <div className="flex flex-wrap gap-2">
-      <Link
-        href={spaceRulesHref(space.key)}
-        className={buttonVariants({ variant: 'outline', size: 'sm' })}
-      >
-        {trules('title')}
-      </Link>
-      <Link
-        href={spaceSkillsHref(space.key)}
-        className={buttonVariants({ variant: 'outline', size: 'sm' })}
-      >
-        {tsk('title')}
-      </Link>
-      <Link
-        href={spaceDiscussionsHref(space.key)}
-        className={buttonVariants({ variant: 'outline', size: 'sm' })}
-      >
-        {tdis('title')}
-      </Link>
-      {space.archivedAt || !canWrite(session.role) ? null : (
-        <Link
-          href={newSpaceDiscussionHref(space.key)}
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-        >
-          {tdis('new')}
-        </Link>
-      )}
-      {canImport ? (
-        <Link
-          href={spaceImportHref(space.key)}
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-        >
+      {/* An empty space is where somebody has an export and nowhere to put it;
+          later the space's own menu has the same link. */}
+      {canImport && space.homePageId === null ? (
+        <Link href={spaceImportHref(space.key)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
           {timp('title')}
         </Link>
       ) : null}
@@ -135,7 +96,7 @@ export default async function SpaceOverview({ params }: Props) {
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
           <h1 className="text-2xl font-semibold tracking-tight">{homePage.title}</h1>
           <div className="flex flex-wrap gap-2">
-            {orientation}
+            {actions}
             <Link
               href={spacePageHref(space.key, homePage.id)}
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -167,7 +128,7 @@ export default async function SpaceOverview({ params }: Props) {
         ) : (
           <p className="max-w-2xl text-sm text-muted-foreground">{t('noDescription')}</p>
         )}
-        {orientation}
+        {actions}
       </div>
 
       {recent.length === 0 ? (
@@ -175,7 +136,7 @@ export default async function SpaceOverview({ params }: Props) {
           <CardBody className="grid justify-items-start gap-4 text-sm">
             <p className="text-muted-foreground">{t('emptyIntro')}</p>
             <div className="flex flex-wrap items-center gap-4">
-              {space.archivedAt || !canWrite(session.role) ? null : (
+              {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
                 <Link href={newSpacePageHref(space.key)} className={buttonVariants({ size: 'sm' })}>
                   {tp('new')}
                 </Link>

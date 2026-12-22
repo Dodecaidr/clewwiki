@@ -92,12 +92,8 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
 
   it('locks one account after repeated failures, whichever addresses they come from', async () => {
     for (let attempt = 0; attempt < login.LOGIN_ATTEMPTS_PER_ACCOUNT; attempt += 1) {
-      const result = await login.attemptLogin({
-        email: account.email,
-        password: `wrong-${attempt}`,
-        headers: headersFrom(`198.51.100.${attempt + 1}`),
-      });
-      expect(result.ok).toBe(false);
+      // The gate alone: a hundred password hashes would only slow the test down.
+      expect(login.consumeLoginAttempt(account.email, `198.51.100.${attempt + 1}`).allowed).toBe(true);
     }
 
     // The right password, from an address never seen before, is still refused
@@ -111,6 +107,16 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
 
     const limited = await auditRows('auth.login_rate_limited');
     expect(limited.at(-1)?.metadata).toMatchObject({ limited_by: 'account' });
+  });
+
+  it('does not let one client lock somebody else out', async () => {
+    for (let attempt = 0; attempt < login.LOGIN_ATTEMPTS_PER_PAIR + 5; attempt += 1) {
+      await login.attemptLogin({ email: account.email, password: `wrong-${attempt}`, headers: headersFrom('203.0.113.50') });
+    }
+    const guesser = await login.attemptLogin({ email: account.email, password: account.password, headers: headersFrom('203.0.113.50') });
+    expect(guesser.ok).toBe(false);
+    const owner = await login.attemptLogin({ email: account.email, password: account.password, headers: headersFrom('203.0.113.51') });
+    expect(owner.ok).toBe(true);
   });
 
   it('limits one client across many accounts', async () => {
@@ -171,7 +177,7 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
     const created = await db.select().from(schema.users).where(eq(schema.users.email, email));
     expect(created).toHaveLength(0);
 
-    // The sign-in route is still served: it answers, rather than 404.
+    // So is password sign-in: the form goes through `attemptLogin`, which limits and records.
     const signIn = await POST(
       new Request('http://localhost:3000/api/auth/sign-in/email', {
         method: 'POST',
@@ -179,7 +185,7 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
         body: JSON.stringify({ email: account.email, password: 'not-the-password' }),
       }),
     );
-    expect(signIn.status).not.toBe(404);
+    expect(signIn.status).toBe(404);
 
     const other = await createTestAccount({ db, schema, workspaceId, role: 'editor', tag: suiteTag });
     userIds.push(other.userId);

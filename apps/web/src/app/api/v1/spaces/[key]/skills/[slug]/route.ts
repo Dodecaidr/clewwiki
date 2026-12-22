@@ -9,7 +9,7 @@ import {
 } from '@/lib/api-response';
 import { requireWorkspace } from '@/lib/api-auth';
 import { getAuthBaseUrl } from '@/lib/env';
-import { authorizePagesRequest, DELETE_SCOPES, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizePagesRequest, DELETE_SCOPES, READ_SCOPES, WRITE_SCOPES, isSpaceManager } from '@/lib/pages-api';
 import { deleteSkill, getSkillBySlug, updateSkill } from '@/lib/skills/service';
 import { toSkillResource } from '@/lib/skills/serialize';
 import { resolveSpaceParam } from '@/lib/spaces/access';
@@ -130,6 +130,12 @@ export async function DELETE(request: Request, context: RouteContext) {
     if (!resolved.ok) return resolved.response;
     const mismatch = requireWorkspace(auth.identity, resolved.space.workspaceId);
     if (mismatch) return mismatch;
+
+    // The same rule as the button: a person needs to run the space. A token was
+    // given `pages:delete` on purpose.
+    if (auth.identity.type === 'user' && !isSpaceManager(auth.identity, resolved.space.id)) {
+      return apiError(403, 'forbidden', 'Only an administrator of the space can delete a skill');
+    }
 
     const deleted = await deleteSkill({
       workspaceId: auth.workspaceId,

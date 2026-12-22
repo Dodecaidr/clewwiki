@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
+import { TimeZoneSync } from '@/components/time-zone-sync';
 import { shellWidthClass } from '@/lib/view/prefs';
 import { getViewPrefs } from '@/lib/view/server';
 
@@ -33,8 +34,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang={locale} data-theme={view.theme}>
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
+          <TimeZoneSync />
           <SiteHeader view={view} />
-          <main className={`mx-auto w-full ${shell} flex-1 px-6 py-10`}>{children}</main>
+          <main className={`mx-auto w-full ${shell} flex-1 px-4 py-6 sm:px-6 lg:py-10`}>{children}</main>
           <SiteFooter shellClass={shell} />
         </NextIntlClientProvider>
       </body>

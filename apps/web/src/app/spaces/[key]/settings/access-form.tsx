@@ -7,6 +7,7 @@ import { saveSpaceAccessAction } from '@/app/spaces/actions';
 import type { SpaceFormState } from '@/app/spaces/actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/field';
 
 const initialState: SpaceFormState = {};
 
@@ -14,34 +15,35 @@ export interface AccessPerson {
   userId: string;
   name: string;
   email: string;
-  isAdmin: boolean;
+  workspaceRole: 'admin' | 'editor' | 'viewer';
+  /** What they were given here, or `none` when they are not listed. */
+  role: 'admin' | 'editor' | 'viewer' | 'none';
 }
 
 /**
- * Who can see this space.
+ * Who can see this space and what they may do in it.
  *
- * One switch and one list. Workspace administrators are shown ticked and cannot
- * be unticked: they see every space whatever this form says, and a form that let
- * somebody untick them would be promising something the product does not do.
+ * One rule for everybody and a list of exceptions to it. Administrators of the
+ * workspace have no choice next to their name, because they run every space
+ * whatever this form says; a reader of the workspace is offered no more than
+ * reading, for the same reason.
  */
 export function SpaceAccessForm({
   spaceKey,
-  restricted,
+  everyone,
   people,
-  memberIds,
 }: {
   spaceKey: string;
-  restricted: boolean;
+  everyone: 'editor' | 'viewer' | 'none';
   people: AccessPerson[];
-  memberIds: string[];
 }) {
   const t = useTranslations('spaces');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(saveSpaceAccessAction, initialState);
-  const [closed, setClosed] = useState(restricted);
+  const [rule, setRule] = useState(everyone);
 
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid gap-5">
       <input type="hidden" name="spaceKey" value={spaceKey} />
 
       {state.saved ? <Alert tone="success">{t('accessSaved')}</Alert> : null}
@@ -50,45 +52,57 @@ export function SpaceAccessForm({
         <Alert tone="error">{state.message ?? t('accessError')}</Alert>
       ) : null}
 
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          name="restricted"
-          checked={closed}
-          onChange={(event) => setClosed(event.target.checked)}
-          className="mt-0.5 size-4"
-        />
-        <span className="grid gap-1">
-          <span className="font-medium">{t('accessRestrictedLabel')}</span>
-          <span className="text-xs text-muted-foreground">{t('accessRestrictedHint')}</span>
-        </span>
-      </label>
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm font-medium">{t('accessEveryoneLegend')}</legend>
+        {(['editor', 'viewer', 'none'] as const).map((choice) => (
+          <label key={choice} className="flex items-start gap-3 text-sm">
+            <input
+              type="radio"
+              name="everyone"
+              value={choice}
+              checked={rule === choice}
+              onChange={() => setRule(choice)}
+              className="mt-0.5 size-4"
+            />
+            <span className="grid gap-0.5">
+              <span>{t(`accessEveryone_${choice}`)}</span>
+              <span className="text-xs text-muted-foreground">{t(`accessEveryoneHint_${choice}`)}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
 
-      <fieldset className="grid gap-2" disabled={!closed}>
+      <fieldset className="grid gap-2">
         <legend className="text-sm font-medium">{t('accessMembersLegend')}</legend>
-        <p className="text-xs text-muted-foreground">
-          {closed ? t('accessMembersHint') : t('accessMembersHintOpen')}
-        </p>
-        <ul className="grid max-h-72 gap-1 overflow-y-auto rounded-(--radius-base) border border-border p-2">
+        <p className="text-xs text-muted-foreground">{t('accessMembersHint')}</p>
+        <ul className="grid max-h-96 gap-1 overflow-y-auto rounded-(--radius-base) border border-border p-2">
           {people.map((person) => (
-            <li key={person.userId}>
-              <label className="flex items-center gap-3 rounded-(--radius-base) px-2 py-1 text-sm hover:bg-secondary">
-                <input
-                  type="checkbox"
-                  name={person.isAdmin ? undefined : 'member'}
-                  value={person.userId}
-                  defaultChecked={person.isAdmin || memberIds.includes(person.userId)}
-                  disabled={person.isAdmin}
-                  className="size-4"
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {person.name}{' '}
-                  <span className="text-xs text-muted-foreground">{person.email}</span>
-                </span>
-                {person.isAdmin ? (
-                  <span className="text-xs text-muted-foreground">{t('accessAdminAlways')}</span>
-                ) : null}
-              </label>
+            <li
+              key={person.userId}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--radius-base) px-2 py-1 text-sm"
+            >
+              <span className="min-w-40 flex-1 truncate">
+                {person.name} <span className="text-xs text-muted-foreground">{person.email}</span>
+              </span>
+              {person.workspaceRole === 'admin' ? (
+                <span className="text-xs text-muted-foreground">{t('accessAdminAlways')}</span>
+              ) : (
+                <Select
+                  name={`member:${person.userId}`}
+                  defaultValue={person.workspaceRole === 'viewer' && person.role !== 'none' ? 'viewer' : person.role}
+                  aria-label={t('accessRoleOf', { name: person.name })}
+                  className="h-8 w-44 text-sm"
+                >
+                  <option value="none">{t(`accessLikeEveryone_${person.workspaceRole === 'viewer' && rule === 'editor' ? 'viewer' : rule}`)}</option>
+                  <option value="viewer">{t('spaceRole_viewer')}</option>
+                  {person.workspaceRole === 'viewer' ? null : (
+                    <>
+                      <option value="editor">{t('spaceRole_editor')}</option>
+                      <option value="admin">{t('spaceRole_admin')}</option>
+                    </>
+                  )}
+                </Select>
+              )}
             </li>
           ))}
         </ul>

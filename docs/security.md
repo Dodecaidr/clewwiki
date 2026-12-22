@@ -21,13 +21,13 @@ Each control below states what the code does today. Where a control is only
 partly in place, the gap is named rather than implied away.
 
 - **Scoped tokens.** Agent tokens carry a list of `resource:action` scopes —
-  `identity:read`, `pages:read`, `pages:write`, `pages:delete`, `audit:read` —
+  `identity:read`, `pages:read`, `pages:write`, `pages:delete`,
+  `spaces:create`, `audit:read` —
   checked per endpoint at the authentication layer (`lib/scopes.ts`,
   `requireScopes`). There is no token role: anything that needs a role
-  (force-releasing a claim, restoring a deleted page, creating, changing or
-  archiving a space and its repository settings, token issuance) is reserved to
-  a human administrator, and no scope set
-  reaches it. Deleting a page needs `pages:delete` on top of `pages:write`,
+  (force-releasing a claim, restoring a deleted page, changing or archiving a
+  space, its members and repository, issuing tokens) is reserved to people, and
+  no scope set reaches it. Deleting a page needs `pages:delete` on top of `pages:write`,
   because one call removes a subtree; moving a page to another space needs the
   same, because for the space it leaves that is what it is.
 - **Token TTL.** Tokens past `expires_at` are rejected at the authentication
@@ -147,13 +147,27 @@ partly in place, the gap is named rather than implied away.
   id without checking it; `generateMetadata` is held to the same rule, because a
   title is delivered even when the page answers "not found". **Workspace
   administrators see every space**, deliberately: they can issue a token that
-  does. **A token with no space list reaches restricted spaces** — limit tokens
-  to spaces. The member list names people, so reading and changing it is for a
-  signed-in administrator and for no token. Only people of the workspace can be
+  does. **A token issued before tokens had owners
+  reaches restricted spaces when it has no space list** — limit it, or have an
+  administrator take it over. The member list names people, so reading and
+  changing it is for a signed-in person who runs the space and for no token. Only people of the workspace can be
   listed, an unknown id is refused rather than dropped, and changes are audited
   with who was added and removed. Changing access ends the space's live editing
-  sessions so that an already-open stream cannot outlive a removal. Membership
-  grants visibility and nothing else; there is no read-only role.
+  sessions so that an already-open stream cannot outlive a removal. A listed person is a reader, a writer or somebody
+  who runs the space; a reader of the workspace only reads, whatever is written
+  there.
+- **An agent never does more than its person.** A token has an owner. On every
+  request its scopes and spaces are cut down to what the owner may do at that
+  moment, so demoting somebody or taking them out of a space reaches their agents
+  at once, and removing them stops the agents. A person who is not an
+  administrator needs permission to connect agents, cannot hand out a scope they
+  do not hold, and gets at most 90 days. Taking over a token whose owner has left
+  limits it to the spaces open to everybody if it had no list, so it does not
+  gain any. `tests/roles.integration.test.ts` compares agent and owner space by
+  space.
+- **Pointing a space at a repository stays with workspace administrators.** The
+  repository is reached with the instance's credentials, so running one space is
+  not enough.
 - **Live editing sessions are for people, and a browser speaks only for itself.**
   `GET` and `POST /api/v1/pages/{id}/collab` refuse any bearer token with
   `forbidden`; a session is joined with a session cookie by somebody who can see
@@ -493,8 +507,11 @@ partly in place, the gap is named rather than implied away.
   `CLEWWIKI_GIT_TOKEN_<NAME>` — checked on save and again when the value is
   read — so it cannot point at another secret of the process; the credential
   is sent only to the `https://` origin of the repository, never over plain
-  HTTP and not along a redirect to another host. **Test connection** is
-  audited.
+  HTTP and not along a redirect to another host. Which host and organization a
+  token may be used for is the operator's to say (`CLEWWIKI_TOKEN_HOSTS`), for
+  repositories and issue trackers alike. A host on a private network is refused
+  unless listed in `GIT_PRIVATE_HOSTS`, and over HTTP git connects to the
+  addresses that were checked. **Test connection** is audited.
 - **Streamable HTTP exposure.** Every streamable HTTP MCP request requires a
   valid agent token; there is no anonymous MCP HTTP endpoint, and a session
   cookie is not accepted. The endpoint is off unless `MCP_HTTP_ENABLED=true`.

@@ -36,7 +36,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const revisions = await listRevisions(
       auth.workspaceId,
@@ -53,6 +53,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
           summary: revision.summary,
           content_hash: revision.contentHash,
           author: { type: revision.authorType, id: revision.authorId },
+          path: revision.path,
+          moved_from: revision.movedFrom,
+          note: revision.note,
+          origin: revision.origin,
+          restored_from: revision.restoredFrom,
+          lines_added: revision.linesAdded,
+          lines_removed: revision.linesRemoved,
           created_at: revision.createdAt.toISOString(),
         })),
       },

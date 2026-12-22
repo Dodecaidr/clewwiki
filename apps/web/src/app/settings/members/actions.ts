@@ -84,7 +84,19 @@ export async function changeRoleAction(_previous: MembersFormState, formData: Fo
   const parsed = roleSchema.safeParse({ userId: formData.get('userId'), role: formData.get('role') });
   if (!parsed.success) return { error: 'notFound' };
   try {
-    await changeMemberRole({ workspaceId: session.workspace.id, admin: { id: session.userId }, ...parsed.data });
+    await changeMemberRole({
+      workspaceId: session.workspace.id,
+      admin: { id: session.userId },
+      ...parsed.data,
+      // An administrator may do both already, so the form has nothing to send.
+      permissions:
+        parsed.data.role === 'admin'
+          ? undefined
+          : {
+              canCreateSpaces: formData.get('canCreateSpaces') === 'on',
+              canConnectAgents: formData.get('canConnectAgents') === 'on',
+            },
+    });
     revalidatePath('/', 'layout');
     return {};
   } catch (error) {

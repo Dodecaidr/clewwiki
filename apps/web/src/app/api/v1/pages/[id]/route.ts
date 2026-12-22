@@ -6,13 +6,13 @@ import { listAnchorsForPage } from '@/lib/anchors/service';
 import {
   authorizePagesRequest,
   DELETE_SCOPES,
-  isWorkspaceAdmin,
+  isSpaceManager,
   READ_SCOPES,
   WRITE_SCOPES,
 } from '@/lib/pages-api';
 import { getActiveClaimsForPage } from '@/lib/claims/service';
 import { CONTENT_HASH_PATTERN } from '@/lib/pages/content';
-import { deletePage, getPageById, updatePage } from '@/lib/pages/service';
+import { MAX_REVISION_NOTE_LENGTH, deletePage, getPageById, updatePage } from '@/lib/pages/service';
 import { toPageResource } from '@/lib/pages/serialize';
 import { getSpaceById } from '@/lib/spaces/service';
 
@@ -28,6 +28,8 @@ const patchBodySchema = z
     kind: z.enum(['technical', 'human']).optional(),
     parent_id: z.uuid().nullish(),
     path: z.string().min(1).max(512).optional(),
+    /** One line on why, for the page's history. */
+    note: z.string().max(MAX_REVISION_NOTE_LENGTH).nullish(),
     // Both halves of the write protocol. `claim_id` is deliberately not
     // required by the schema: a write with no claim is a protocol violation
     // rather than a malformed request, and the service answers it with the
@@ -63,7 +65,7 @@ export async function GET(request: Request, context: RouteContext) {
     // The same check for the page's space: a token limited to other spaces
     // gets the answer a page in another workspace would get.
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const [space, linked, activeClaims, pageAnchors] = await Promise.all([
       getSpaceById(auth.workspaceId, page.spaceId),
@@ -123,7 +125,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const page = await updatePage({
       workspaceId: auth.workspaceId,
@@ -137,6 +139,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       path: parsed.data.path,
       claimId: parsed.data.claim_id ?? '',
       baseContentHash: parsed.data.base_content_hash,
+      note: parsed.data.note,
+      origin: 'api',
     });
 
     const [space, linked] = await Promise.all([
@@ -174,13 +178,13 @@ export async function DELETE(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const result = await deletePage({
       workspaceId: auth.workspaceId,
       pageId: parsed.data.id,
       actor: auth.actor,
-      overrideClaims: isWorkspaceAdmin(auth.identity),
+      overrideClaims: isSpaceManager(auth.identity, existing.spaceId),
     });
 
     return apiJson(

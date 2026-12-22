@@ -32,7 +32,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const [space, nodes, claims, staleAnchors] = await Promise.all([
       getSpaceById(auth.workspaceId, page.spaceId),

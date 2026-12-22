@@ -1,6 +1,6 @@
 import { apiJson } from '@/lib/api-response';
-import { getTrackerToken } from '@/lib/env';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
+import { readableTrackers } from '@/lib/trackers/service';
 import { readTrackers } from '@/lib/trackers/settings';
 
 export const dynamic = 'force-dynamic';
@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const auth = await authorizePagesRequest(request, READ_SCOPES);
   if (!auth.ok) return auth.response;
+  const readable = await readableTrackers(auth.identity.workspace);
   return apiJson(
     {
       trackers: readTrackers(auth.identity.workspace).map((tracker) => ({
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
         kind: tracker.kind,
         base_url: tracker.base_url,
         projects: tracker.projects,
-        readable: tracker.kind !== 'other' && getTrackerToken(tracker.token_env) !== null,
+        readable: readable.includes(tracker),
       })),
     },
     auth.headers,

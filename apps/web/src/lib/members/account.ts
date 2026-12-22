@@ -2,7 +2,7 @@ import 'server-only';
 
 import { randomBytes } from 'node:crypto';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { memberships, passwordResets, users } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
@@ -10,6 +10,7 @@ import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
 import { TokenBucketRateLimiter } from '../rate-limit';
+import { getMembership, isInstanceAdmin } from '../workspace';
 import { MemberError } from './service';
 import type { Admin } from './service';
 
@@ -116,6 +117,27 @@ export async function changeOwnPassword(
 /* A reset link, made by an administrator                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Whether an administrator of one organization may reset this account.
+ *
+ * An account is shared by every organization its owner belongs to, so a reset
+ * link opens all of them. An organization's administrator may make one only for
+ * somebody who is nowhere else; an account that reaches further, or that runs
+ * the instance, is the instance administrator's to help.
+ */
+async function mayResetAccount(workspaceId: string, adminId: string, userId: string): Promise<boolean> {
+  const membership = await getMembership(adminId, workspaceId);
+  if (membership?.role !== 'admin') return false;
+  if (await isInstanceAdmin(adminId)) return true;
+  if (await isInstanceAdmin(userId)) return false;
+  const [elsewhere] = await getDatabase()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), ne(memberships.workspaceId, workspaceId)))
+    .limit(1);
+  return !elsewhere;
+}
+
 /** Makes a reset link for a member and returns its token — the only time it is readable. */
 export async function createPasswordReset(
   input: { workspaceId: string; admin: Admin; userId: string },
@@ -132,6 +154,7 @@ export async function createPasswordReset(
       .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.userId)))
       .limit(1);
     if (!member) throw new MemberError('notFound');
+    if (!(await mayResetAccount(input.workspaceId, input.admin.id, input.userId))) throw new MemberError('sharedAccount');
 
     // One live link per account.
     await tx
@@ -187,6 +210,7 @@ export async function findOpenPasswordReset(token: string, now: Date = new Date(
       id: passwordResets.id,
       workspaceId: passwordResets.workspaceId,
       userId: passwordResets.userId,
+      createdBy: passwordResets.createdBy,
       email: users.email,
       tokenHash: passwordResets.tokenHash,
       expiresAt: passwordResets.expiresAt,
@@ -201,6 +225,9 @@ export async function findOpenPasswordReset(token: string, now: Date = new Date(
   const matches = secureCompareHash(hashTokenSecret(secret), row?.tokenHash ?? hashTokenSecret(''));
   if (!row || !matches) return null;
   if (row.usedAt !== null || row.revokedAt !== null || row.expiresAt <= now) return null;
+  // Checked again when the link is used: within its day the account may have
+  // joined another organization, or its maker may have stopped being an administrator.
+  if (row.createdBy === null || !(await mayResetAccount(row.workspaceId, row.createdBy, row.userId))) return null;
   return { id: row.id, workspaceId: row.workspaceId, userId: row.userId, email: row.email };
 }
 

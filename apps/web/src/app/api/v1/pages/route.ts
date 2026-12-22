@@ -92,7 +92,7 @@ export async function GET(request: Request) {
       const mismatch = requireWorkspace(auth.identity, parent.workspaceId);
       if (mismatch) return mismatch;
       const hidden = requireSpace(auth.identity, parent.spaceId);
-      if (hidden) return apiError(404, 'not_found', 'Page not found');
+      if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
       targets = (await visibleSpaces(auth.identity, { includeArchived: true })).filter(
         (space) => space.id === parent.spaceId,
       );
@@ -173,6 +173,7 @@ export async function POST(request: Request) {
     const { space } = resolved;
 
     const page = await createPage({
+      origin: 'api',
       workspaceId: auth.workspaceId,
       spaceId: space.id,
       actor: auth.actor,

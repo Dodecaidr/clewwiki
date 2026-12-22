@@ -3,14 +3,15 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { issueAgentToken, revokeAgentToken } from '@/lib/agent-tokens';
+import { issueAgentToken, revokeAgentToken, takeOverAgentToken } from '@/lib/agent-tokens';
 import { recordAudit } from '@/lib/audit';
-import { AGENT_SCOPES, normalizeScopes } from '@/lib/scopes';
+import { grantableScopes, mayConnectAgents } from '@/lib/roles';
+import { AGENT_SCOPES, MAX_MEMBER_TOKEN_DAYS, normalizeScopes } from '@/lib/scopes';
 import { getSessionContext } from '@/lib/session';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export interface TokenFormState {
-  error?: 'forbidden' | 'name' | 'scopes' | 'spaces' | 'generic';
+  error?: 'forbidden' | 'name' | 'scopes' | 'spaces' | 'expiry' | 'createNeedsAll' | 'generic';
   /** Present exactly once, right after a token is issued. */
   issuedToken?: string;
   issuedName?: string;
@@ -32,7 +33,7 @@ export async function createAgentTokenAction(
   const session = await getSessionContext();
   // Authorization is re-checked here, in the action. The page-level check is a
   // UI affordance; this one is the control.
-  if (!session || session.role !== 'admin') {
+  if (!session || !mayConnectAgents(session)) {
     return { error: 'forbidden' };
   }
 
@@ -54,6 +55,20 @@ export async function createAgentTokenAction(
     if (fieldErrors.name) return { error: 'name' };
     if (fieldErrors.spaceIds) return { error: 'spaces' };
     return { error: 'generic' };
+  }
+
+  // Nobody hands an agent more than they hold. The token is held to this again on
+  // every request; refusing here says so while there is somebody to read it.
+  const grantable = grantableScopes(session);
+  if (parsed.data.scopes.some((scope) => !grantable.includes(scope))) return { error: 'scopes' };
+  if (
+    session.role !== 'admin' &&
+    (parsed.data.expiresInDays === 0 || parsed.data.expiresInDays > MAX_MEMBER_TOKEN_DAYS)
+  ) {
+    return { error: 'expiry' };
+  }
+  if (parsed.data.spaceAccess === 'selected' && parsed.data.scopes.includes('spaces:create')) {
+    return { error: 'createNeedsAll' };
   }
 
   // A restriction names spaces of this workspace, and at least one: an empty
@@ -109,7 +124,7 @@ export async function revokeAgentTokenAction(
   formData: FormData,
 ): Promise<TokenFormState> {
   const session = await getSessionContext();
-  if (!session || session.role !== 'admin') {
+  if (!session || !mayConnectAgents(session)) {
     return { error: 'forbidden' };
   }
 
@@ -118,9 +133,13 @@ export async function revokeAgentTokenAction(
     return { error: 'generic' };
   }
 
-  // The workspace id is part of the update predicate, so an admin can only
-  // revoke tokens belonging to their own workspace.
-  const revoked = await revokeAgentToken(session.workspace.id, parsed.data.tokenId);
+  // The workspace and, for anybody but an administrator, the owner are part of
+  // the update predicate: guessing an id revokes nothing that is not theirs.
+  const revoked = await revokeAgentToken(
+    session.workspace.id,
+    parsed.data.tokenId,
+    session.role === 'admin' ? {} : { ownerId: session.userId },
+  );
   if (!revoked) {
     return { error: 'generic' };
   }
@@ -135,4 +154,34 @@ export async function revokeAgentTokenAction(
 
   revalidatePath('/tokens');
   return { revoked: true };
+}
+
+/**
+ * Makes the administrator the owner of somebody else's token, or of one that
+ * has none: for an agent the team relies on whose person has left.
+ */
+export async function takeOverAgentTokenAction(
+  _prevState: TokenFormState,
+  formData: FormData,
+): Promise<TokenFormState> {
+  const session = await getSessionContext();
+  if (!session || session.role !== 'admin') return { error: 'forbidden' };
+
+  const parsed = revokeSchema.safeParse({ tokenId: formData.get('tokenId') });
+  if (!parsed.success) return { error: 'generic' };
+
+  const taken = await takeOverAgentToken(session.workspace.id, parsed.data.tokenId, session.userId);
+  if (!taken) return { error: 'generic' };
+
+  await recordAudit({
+    workspaceId: session.workspace.id,
+    actorType: 'user',
+    actorId: session.userId,
+    action: 'token.taken_over',
+    target: parsed.data.tokenId,
+    metadata: { name: taken.name, previousOwner: taken.previousOwnerId, limitedToOpenSpaces: taken.limited },
+  });
+
+  revalidatePath('/tokens');
+  return {};
 }

@@ -140,6 +140,8 @@ interface Room {
   /** Who holds the page instead, while paused because somebody else does. */
   heldBy: string | null;
   dirty: boolean;
+  /** Who typed since the last save, the latest last. */
+  writers: Map<string, RoomUser>;
   /** Bytes of updates taken in so far: a cheap upper bound on the document's size. */
   receivedBytes: number;
   lastEditAt: number;
@@ -339,6 +341,7 @@ function newRoom(page: PageRecord): Room {
     status: 'paused',
     heldBy: null,
     dirty: false,
+    writers: new Map(),
     receivedBytes: 0,
     lastEditAt: Date.now(),
     colourCursor: 0,
@@ -587,6 +590,8 @@ export async function applyRoomUpdate(input: UpdateInput): Promise<void> {
     room.seeder = null;
   } else {
     room.dirty = true;
+    room.writers.delete(client.user.id);
+    room.writers.set(client.user.id, client.user);
     room.lastEditAt = Date.now();
     schedulePersist(room);
   }
@@ -652,6 +657,12 @@ export interface SaveInput {
   stateVector: string;
   title?: string;
   summary?: string | null;
+  note?: string | null;
+  /**
+   * Saved by a timer rather than by a person. Whichever browser's timer fired,
+   * the version belongs to whoever typed last.
+   */
+  autosave?: boolean;
   /** The rest of the page form, passed through to the write unchanged. */
   kind?: PageRecord['kind'];
   parentId?: string | null;
@@ -708,10 +719,14 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     return { page: current, written: false };
   }
 
+  const author = (input.autosave ? [...room.writers.values()].at(-1) : undefined) ?? input.user;
   const page = await updatePage({
     workspaceId: input.workspaceId,
     pageId: input.pageId,
-    actor: { type: 'user', id: input.user.id },
+    actor: { type: 'user', id: author.id },
+    origin: input.autosave ? 'autosave' : 'editor',
+    note: input.note,
+    contributors: [...room.writers.keys()].filter((id) => id !== author.id),
     claimActor: { type: 'user', id: sessionActor(room).id },
     body: input.body,
     title: input.title,
@@ -728,6 +743,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
   room.lastEditAt = Date.now();
   if (covered) {
     room.dirty = false;
+    room.writers.clear();
     await forgetPersisted(room.pageId).catch(() => undefined);
   } else {
     // The stored state was against the old version; re-write it against this one.
@@ -737,7 +753,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
   await recordAudit({
     workspaceId: input.workspaceId,
     actorType: 'user',
-    actorId: input.user.id,
+    actorId: author.id,
     action: 'collab.saved',
     target: page.id,
     metadata: {
@@ -755,7 +771,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
       title: page.title,
       body: page.body,
       unsaved: room.dirty,
-      by: { user_id: input.user.id, name: input.user.name },
+      by: { user_id: author.id, name: author.name },
     },
   });
   return { page, written: true };
@@ -791,6 +807,22 @@ export async function closeRoomsInSpace(spaceId: string): Promise<number> {
     for (const client of clients) client.close();
   }
   return affected.length;
+}
+
+/**
+ * Ends one person's part in every live session of a workspace after what they
+ * may do there has narrowed. Their browser reconnects and is authorised again,
+ * which is where somebody who may no longer write is turned away.
+ */
+export async function disconnectUser(workspaceId: string, userId: string): Promise<void> {
+  for (const room of [...rooms().values()]) {
+    if (room.workspaceId !== workspaceId) continue;
+    for (const client of [...room.clients.values()]) {
+      if (client.user.id !== userId) continue;
+      await leaveRoom(room.pageId, client.id);
+      client.close();
+    }
+  }
 }
 
 /**

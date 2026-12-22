@@ -118,6 +118,17 @@ describe('local blob store listing', () => {
       await fresh.commit(blobKey(WORKSPACE, fresh.sha256));
 
       expect(await store.listOldKeys(24 * 60 * 60 * 1000, 10)).toEqual([oldKey]);
+
+      // A page at a time, each continuing past the last, reaches every key.
+      const later = new Date(Date.now() + 1000);
+      const paged: string[] = [];
+      for (let after = ''; ; ) {
+        const page = await store.listOldKeys(0, 1, later, after);
+        if (page.length === 0) break;
+        paged.push(...page);
+        after = page[0]!;
+      }
+      expect(paged).toEqual([oldKey, blobKey(WORKSPACE, fresh.sha256)].sort());
       expect(await createLocalBlobStore(path.join(root, 'nothing-here')).listOldKeys(0, 10)).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });

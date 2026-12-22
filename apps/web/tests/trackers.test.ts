@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { TrackerError, assignedQuery, fetchIssue, htmlToText, searchIssues } from '@/lib/trackers/client';
@@ -13,6 +13,9 @@ import {
   trackerForKey,
 } from '@/lib/trackers/settings';
 import type { TrackerSettings } from '@/lib/trackers/settings';
+
+const mayUseCredential = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@/lib/credential-hosts', () => ({ mayUseCredential }));
 
 /**
  * Issue trackers: what an administrator may link, how keys in pages become
@@ -234,7 +237,7 @@ describe('tracker clients', () => {
 
   it('reads the summaries of a page’s keys in one search per tracker, then from the cache', async () => {
     process.env.CLEWWIKI_TRACKER_TOKEN_YT = 't';
-    const workspace = { id: 'w1', settings: { trackers: [youtrack, gitlab] } };
+    const workspace = { id: 'w1', slug: 'acme', settings: { trackers: [youtrack, gitlab] } };
     const seen: string[] = [];
     const fetchMock = jsonFetch(
       {
@@ -252,6 +255,13 @@ describe('tracker clients', () => {
     expect(decodeURIComponent(seen[0] ?? '')).toContain('query=issue ID: MAC-1, MAC-2');
     await getIssueSummaries(workspace, ['MAC-1'], fetchMock);
     expect(seen).toHaveLength(1);
+
+    // A token the operator did not allow for this address is not sent.
+    clearIssueCache();
+    mayUseCredential.mockResolvedValue(false);
+    expect((await getIssueSummaries(workspace, ['MAC-1'], fetchMock)).size).toBe(0);
+    expect(seen).toHaveLength(1);
+    mayUseCredential.mockResolvedValue(true);
   });
 });
 

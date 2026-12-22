@@ -34,7 +34,7 @@ export function CreateSpaceForm() {
 
   return (
     <form action={action} className="grid gap-5">
-      {state.error === 'forbidden' ? <Alert tone="error">{t('adminOnly')}</Alert> : null}
+      {state.error === 'forbidden' ? <Alert tone="error">{t('createNotAllowed')}</Alert> : null}
       {state.error === 'conflict' ? <Alert tone="error">{t('errorKeyTaken')}</Alert> : null}
       {state.error === 'validation' ? (
         <Alert tone="error">

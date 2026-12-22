@@ -14,7 +14,7 @@ import type { StreamRowData, StreamRowLabels } from './stream-row';
 
 /** Everything the rows of the development views need, read in bulk. */
 export async function buildRows(
-  workspace: Pick<Workspace, 'id' | 'settings'>,
+  workspace: Pick<Workspace, 'id' | 'slug' | 'settings'>,
   spaceKey: string,
   streams: StreamRecord[],
   releases: ReleaseRecord[],

@@ -5,7 +5,8 @@ import type { Metadata } from 'next';
 import { OpenDiscussionForm } from '../open-form';
 import { MentionHint } from '@/components/mention-hint';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { canWrite } from '@/lib/roles';
+import { loginHref } from '@/lib/login-href';
+import { canWriteSpace } from '@/lib/roles';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getSessionContext } from '@/lib/session';
 import { spaceDiscussionsHref, spaceHref } from '@/lib/spaces/urls';
@@ -28,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewDiscussionPage({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {
@@ -37,7 +38,7 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
 

@@ -257,7 +257,7 @@ is unchanged; only where the image comes from differs.
 
 ## Connecting an AI coding agent (MCP)
 
-Agents talk to clewwiki through the Model Context Protocol with forty
+Agents talk to clewwiki through the Model Context Protocol with forty-one
 tools — `wiki.list_spaces`, `wiki.format_guide`, `wiki.get_rules`,
 `wiki.list_skills`, `wiki.get_skill`, `wiki.search`,
 `wiki.get_page`, `wiki.create_page`, `wiki.claim`, `wiki.write_page`,
@@ -695,6 +695,8 @@ container.
 | `DISCUSSION_SWEEP_INTERVAL_SECONDS` | no | `300` | How often idle discussions are closed and expired ones deleted in the background. `0` disables the sweep; expiry is still applied whenever discussions are read. The windows themselves are per space. |
 | `REPOS_DIR` | no | `/data/repos` | Where read-only mirrors of the spaces' repositories are kept, one per space. Compose backs it with the `repos-data` volume. |
 | `CLEWWIKI_GIT_TOKEN`, `CLEWWIKI_GIT_TOKEN_<NAME>` | **yes** | empty | Access tokens for private repositories. The only variables a space's repository setting may name; sent only to `https://` URLs. |
+| `CLEWWIKI_TOKEN_HOSTS` | no | empty | Which host each repository or tracker token may be sent to: `VARIABLE=host[:port][@organization]`, comma-separated. With one organization, tokens go to GitHub, GitLab.com, Bitbucket, Codeberg, Atlassian Cloud and YouTrack Cloud without an entry. A server of your own needs an entry, and with several organizations every token does, naming the organization. |
+| `GIT_PRIVATE_HOSTS` | no | empty | Host names of git servers on a private network, comma-separated — the same rule as `TRACKER_PRIVATE_HOSTS`. |
 | `ALLOW_FILE_REPOSITORIES` | no | `false` | Allows `file://` repository URLs (a repository on the host or mounted into the container). |
 | `IMAGE_MAX_UPLOAD_MB` | no | `5` | Largest image a page accepts, at most `10`. `0` switches image uploads off; pages then take images by address only. |
 | `IMAGE_STORE_MAX_MB` | no | `2048` | Most the images of one workspace may occupy together. They are stored in the database, so this is also how much they can add to a backup. |
@@ -782,7 +784,9 @@ replication — and take the database dump as usual. The keys are
 `<workspace id>/<first two hex digits>/<sha256>`, under `FILES_S3_PREFIX` when
 one is set.
 
-Take the files archive right after the database dump. A file uploaded in
+Take the files archive right after the database dump. The bytes of a file
+deleted meanwhile are kept for an hour, so the archive still has what the dump
+refers to. A file uploaded in
 between is in the archive but not in the dump, which costs nothing: its bytes
 are unreferenced after a restore and the sweep removes them.
 

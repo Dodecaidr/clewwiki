@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 import { legacyPageLocation } from '@/lib/spaces/legacy';
 
@@ -16,7 +17,7 @@ export default async function LegacyNewPage({
   searchParams: Promise<{ parent?: string }>;
 }): Promise<never> {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
   const { parent } = await searchParams;
   const location = parent ? await legacyPageLocation(session.workspace.id, parent, 'new-child') : null;
   redirect(location ?? '/');

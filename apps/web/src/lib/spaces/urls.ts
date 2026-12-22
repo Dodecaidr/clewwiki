@@ -98,6 +98,11 @@ export function spacePageHistoryHref(spaceKey: string, pageId: string): string {
   return `${spacePageHref(spaceKey, pageId)}/history`;
 }
 
+/** One version of a page as it was. */
+export function spacePageVersionHref(spaceKey: string, pageId: string, version: number): string {
+  return `${spacePageHref(spaceKey, pageId)}/versions/${version}`;
+}
+
 /**
  * The comparison of two versions of a page. With no versions it shows what is
  * waiting for a review; `from` may be 0, meaning "before the page existed".

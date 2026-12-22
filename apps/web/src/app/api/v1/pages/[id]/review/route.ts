@@ -52,7 +52,7 @@ export async function GET(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const state = await getPageReviewState(auth.workspaceId, page.id);
     return apiJson(toPageReviewResource(state), auth.headers);
@@ -97,6 +97,8 @@ export async function POST(request: Request, context: RouteContext) {
     if (!page) return apiError(404, 'not_found', 'Page not found');
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
+    const hidden = requireSpace(auth.identity, page.spaceId);
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const input = {
       workspaceId: auth.workspaceId,

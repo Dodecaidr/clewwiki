@@ -2,7 +2,7 @@ import 'server-only';
 
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { memberships, spaceMembers, spaces, users } from '@clewwiki/db';
-import type { MembershipRole } from '@clewwiki/db';
+import type { MembershipRole, SpaceRole } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
@@ -10,6 +10,8 @@ import type { DbExecutor } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { getPageById } from '../pages/service';
 import type { PageRecord } from '../pages/service';
+import { roleInSpace } from '../roles';
+import type { SpaceRights } from '../roles';
 import { getSpaceById, getSpaceByKey, listSpaces } from './service';
 import type { SpaceRecord } from './service';
 
@@ -28,11 +30,10 @@ import type { SpaceRecord } from './service';
  * list of spaces they can see otherwise. The handlers did not have to learn
  * about people; the identity did.
  *
- * **Visibility, not roles.** A member of a restricted space can do there what
- * their workspace role lets them do anywhere. Read-only membership would have
- * to be enforced on every write path in the product, one by one; visibility is
- * enforced where a space or a page is looked up, which is a place every path
- * already goes through.
+ * **Reading and writing are one mechanism.** A person can be a reader of one
+ * space and a writer of the next. Rather than teach every write path to ask, a
+ * caller that is about to write is handed a narrower list: a space they may only
+ * read is not in it, and falls out of the same lookup a hidden one does.
  *
  * **Administrators see everything.** They issue tokens, and a token with no
  * space list reaches every space; hiding a space from the people who can mint a
@@ -52,37 +53,39 @@ export function canView(viewer: Viewer, spaceId: string): boolean {
 }
 
 /**
- * The spaces of a workspace a person can see, as an allowlist — or `null` when
- * nothing is hidden from them, which is the common case and costs one query.
+ * What a person may see, change and run, space by space. `null` in place of a
+ * list means "every space", which is the common case; one query either way.
  */
-export async function visibleSpaceIdsForUser(
+export async function spaceRightsForUser(
   workspaceId: string,
   userId: string,
   role: MembershipRole,
   executor: DbExecutor = getDatabase(),
-): Promise<string[] | null> {
-  if (role === 'admin') return null;
+): Promise<SpaceRights> {
+  if (role === 'admin') return { spaceIds: null, writableSpaceIds: null, managedSpaceIds: [] };
 
-  const restricted = await executor
-    .select({ id: spaces.id })
+  const rows = await executor
+    .select({
+      id: spaces.id,
+      restricted: spaces.restricted,
+      defaultRole: spaces.defaultRole,
+      memberRole: spaceMembers.role,
+    })
     .from(spaces)
-    .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.restricted, true)));
-  if (restricted.length === 0) return null;
-
-  const member = await executor
-    .select({ spaceId: spaceMembers.spaceId })
-    .from(spaceMembers)
-    .where(and(eq(spaceMembers.workspaceId, workspaceId), eq(spaceMembers.userId, userId)));
-  const memberOf = new Set(member.map((row) => row.spaceId));
-  const hidden = restricted.filter((row) => !memberOf.has(row.id));
-  if (hidden.length === 0) return null;
-
-  const hiddenIds = new Set(hidden.map((row) => row.id));
-  const all = await executor
-    .select({ id: spaces.id })
-    .from(spaces)
+    .leftJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaces.id), eq(spaceMembers.userId, userId)))
     .where(eq(spaces.workspaceId, workspaceId));
-  return all.map((row) => row.id).filter((id) => !hiddenIds.has(id));
+
+  const held = rows.map((row) => ({ id: row.id, role: roleInSpace(role, row) }));
+  const idsWhere = (wanted: (held: SpaceRole | null) => boolean): string[] =>
+    held.filter((space) => wanted(space.role)).map((space) => space.id);
+  const visible = idsWhere((space) => space !== null);
+  const writable = idsWhere((space) => space === 'admin' || space === 'editor');
+  return {
+    spaceIds: visible.length === held.length ? null : visible,
+    // A viewer is given an empty list even in a workspace with no spaces yet.
+    writableSpaceIds: role !== 'viewer' && writable.length === held.length ? null : writable,
+    managedSpaceIds: idsWhere((space) => space === 'admin'),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -146,6 +149,8 @@ export interface SpaceMember {
   email: string;
   /** Their role in the workspace. Administrators see the space with or without a row. */
   workspaceRole: MembershipRole;
+  /** Their role in this space. */
+  role: SpaceRole;
   addedAt: Date;
 }
 
@@ -173,6 +178,7 @@ export async function listSpaceMembers(workspaceId: string, spaceId: string): Pr
       name: users.name,
       email: users.email,
       workspaceRole: memberships.role,
+      role: spaceMembers.role,
       addedAt: spaceMembers.createdAt,
     })
     .from(spaceMembers)
@@ -191,6 +197,12 @@ export interface SetSpaceMembersInput {
   actor: { type: 'user'; id: string };
   /** The complete list. Given whole, so that the form and the row set cannot disagree. */
   userIds: string[];
+  /**
+   * What each of them may do. Somebody left out keeps the role they have, and a
+   * newcomer without one becomes an editor, which is what being listed has
+   * always meant.
+   */
+  roles?: Readonly<Record<string, SpaceRole>>;
 }
 
 /** Most members one space lists. A space for more people than this is an open space. */
@@ -233,18 +245,30 @@ export async function setSpaceMembers(input: SetSpaceMembersInput): Promise<Spac
     }
 
     const current = await tx
-      .select({ userId: spaceMembers.userId })
+      .select({ userId: spaceMembers.userId, role: spaceMembers.role })
       .from(spaceMembers)
       .where(eq(spaceMembers.spaceId, space.id));
-    const currentIds = new Set(current.map((row) => row.userId));
-    const added = wanted.filter((id) => !currentIds.has(id));
-    const removed = [...currentIds].filter((id) => !wanted.includes(id));
-    if (added.length === 0 && removed.length === 0) return;
+    const currentRoles = new Map(current.map((row) => [row.userId, row.role]));
+    const askedFor = new Map(Object.entries(input.roles ?? {}));
+    const roleOf = (userId: string): SpaceRole => askedFor.get(userId) ?? currentRoles.get(userId) ?? 'editor';
+
+    const added = wanted.filter((id) => !currentRoles.has(id));
+    const removed = [...currentRoles.keys()].filter((id) => !wanted.includes(id));
+    const changed = wanted
+      .filter((id) => currentRoles.has(id) && currentRoles.get(id) !== roleOf(id))
+      .map((id) => ({ user_id: id, from: currentRoles.get(id), to: roleOf(id) }));
+    if (added.length === 0 && removed.length === 0 && changed.length === 0) return;
 
     if (removed.length > 0) {
       await tx
         .delete(spaceMembers)
         .where(and(eq(spaceMembers.spaceId, space.id), inArray(spaceMembers.userId, removed)));
+    }
+    for (const change of changed) {
+      await tx
+        .update(spaceMembers)
+        .set({ role: change.to })
+        .where(and(eq(spaceMembers.spaceId, space.id), eq(spaceMembers.userId, change.user_id)));
     }
     if (added.length > 0) {
       await tx.insert(spaceMembers).values(
@@ -252,6 +276,7 @@ export async function setSpaceMembers(input: SetSpaceMembersInput): Promise<Spac
           spaceId: space.id,
           userId,
           workspaceId: input.workspaceId,
+          role: roleOf(userId),
           addedBy: input.actor.id,
         })),
       );
@@ -264,7 +289,13 @@ export async function setSpaceMembers(input: SetSpaceMembersInput): Promise<Spac
         actorId: input.actor.id,
         action: 'space.members_changed',
         target: space.id,
-        metadata: { key: space.key, added, removed },
+        metadata: {
+          key: space.key,
+          added,
+          removed,
+          changed,
+          roles: Object.fromEntries(added.map((id) => [id, roleOf(id)])),
+        },
       },
       tx,
     );

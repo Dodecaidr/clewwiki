@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardBody } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { inboxItemHref } from '@/lib/inbox/serialize';
 import { getInbox } from '@/lib/inbox/service';
 import { getSessionContext } from '@/lib/session';
@@ -22,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function InboxPage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('inbox');

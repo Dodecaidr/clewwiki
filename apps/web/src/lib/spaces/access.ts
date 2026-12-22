@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { NextResponse } from 'next/server';
 
-import { canSeeSpace } from '../api-auth';
+import { canSeeSpace, isReadOnlySpace, readOnlySpaceResponse } from '../api-auth';
 import type { ApiIdentity } from '../api-auth';
 import { apiError } from '../api-response';
 import { getSpaceByKey, listSpaces } from './service';
@@ -29,6 +29,9 @@ export async function resolveSpaceParam(
   const space = await getSpaceByKey(identity.workspaceId, key);
   // The workspace is in the lookup's predicate; the comparison is the explicit
   // check the handler owns, the same way pages do it.
+  if (space && space.workspaceId === identity.workspaceId && isReadOnlySpace(identity, space.id)) {
+    return { ok: false, response: readOnlySpaceResponse() };
+  }
   if (!space || space.workspaceId !== identity.workspaceId || !canSeeSpace(identity, space.id)) {
     return { ok: false, response: apiError(404, 'not_found', 'Space not found') };
   }

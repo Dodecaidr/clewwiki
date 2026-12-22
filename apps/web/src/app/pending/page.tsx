@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { signOutAction } from '@/app/actions';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { listOwnPendingRequests } from '@/lib/orgs/access';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { formatDateTime } from '@/lib/utils';
@@ -20,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /** Where an account with no organization lands: what it asked for, and that it waits. */
 export default async function PendingPage() {
   const user = await getSignedInUser();
-  if (!user) redirect('/login');
+  if (!user) redirect(await loginHref());
   if (await getSessionContext()) redirect('/');
 
   const t = await getTranslations('pending');

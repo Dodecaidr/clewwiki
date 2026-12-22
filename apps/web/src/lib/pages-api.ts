@@ -2,10 +2,11 @@ import 'server-only';
 
 import type { NextResponse } from 'next/server';
 
-import { authenticateRequest, requireScopes } from './api-auth';
+import { authenticateRequest, narrowToWritable, requireScopes } from './api-auth';
 import type { ApiIdentity, AuthenticateOptions } from './api-auth';
 import type { ClaimActor } from './claims/service';
 import type { PageActor } from './pages/service';
+import { canManageSpace } from './roles';
 
 /**
  * The gate every page endpoint passes through: resolve the caller, then check
@@ -45,7 +46,8 @@ export async function authorizePagesRequest(
 
   return {
     ok: true,
-    identity: auth.identity,
+    // Any scope but reading means the handler is about to change something.
+    identity: scopes.some((scope) => !scope.endsWith(':read')) ? narrowToWritable(auth.identity) : auth.identity,
     actor: actorOf(auth.identity),
     workspaceId: auth.identity.workspaceId,
     headers: auth.headers ?? {},
@@ -83,4 +85,18 @@ export function claimActorOf(identity: ApiIdentity): ClaimActor {
  */
 export function isWorkspaceAdmin(identity: ApiIdentity): boolean {
   return identity.type === 'user' && identity.role === 'admin';
+}
+
+/**
+ * True for a person who runs this space: an administrator of the workspace or of
+ * the space. Never for a token, for the reason above.
+ */
+export function isSpaceManager(identity: ApiIdentity, spaceId: string): boolean {
+  return identity.type === 'user' && canManageSpace(identity, spaceId);
+}
+
+/** Whether the caller could write in this space: what `can_write` tells an agent up front. */
+export function mayWriteSpace(identity: ApiIdentity, spaceId: string): boolean {
+  if (requireScopes(identity, WRITE_SCOPES) !== null) return false;
+  return identity.writableSpaceIds === null || identity.writableSpaceIds.includes(spaceId);
 }

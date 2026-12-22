@@ -762,6 +762,7 @@ async function createImportedPage(input: CreateImportedPageInput): Promise<Writt
   // Stored unattached; `createPage` claims the ones this body names.
   const images = await input.carry(null);
   const page = await createPage({
+    origin: 'import',
     id: input.id,
     workspaceId: input.workspaceId,
     spaceId: input.spaceId,
@@ -816,6 +817,7 @@ async function overwritePage(input: {
   try {
     const images = await input.carry(input.pageId);
     await updatePage({
+      origin: 'import',
       workspaceId: input.workspaceId,
       pageId: input.pageId,
       actor: { type: 'user', id: input.actor.id },
