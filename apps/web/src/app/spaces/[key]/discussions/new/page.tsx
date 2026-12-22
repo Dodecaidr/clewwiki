@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { OpenDiscussionForm } from '../open-form';
 import { MentionHint } from '@/components/mention-hint';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getSessionContext } from '@/lib/session';
@@ -28,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewDiscussionPage({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

@@ -8,6 +8,7 @@ import { chartExampleBlock } from '@clewwiki/content/chart';
 import { MERMAID_TEMPLATES } from '@clewwiki/content/mermaid';
 
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -176,7 +177,7 @@ const richTags = {
 export default async function GuidePage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('guide');

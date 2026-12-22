@@ -8,6 +8,7 @@ import { SsoButton } from './sso-button';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { oidcProvider } from '@/lib/auth';
+import { safeNext } from '@/lib/login-return';
 import { readRegistrationMode } from '@/lib/orgs/access';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { DEFAULT_WORKSPACE_SLUG, getWorkspaceBySlug, hasAnyUser } from '@/lib/workspace';
@@ -30,7 +31,7 @@ export default async function LoginPage({
   }
 
   if (await getSessionContext()) {
-    redirect('/');
+    redirect(safeNext((await searchParams).next));
   }
   // Signed in, but in no organization yet: that is the waiting page's to say.
   if (await getSignedInUser()) {

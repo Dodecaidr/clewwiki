@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SkillForm } from '../../skill-form';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getSkillBySlug } from '@/lib/skills/service';
@@ -22,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function EditSkillPage({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const { key, slug } = await params;
   const space = await findSpaceByKey(session, key);

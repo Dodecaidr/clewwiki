@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
 import { NameForm, PasswordForm } from './account-forms';
@@ -17,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ password?: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const t = await getTranslations('account');
   const tm = await getTranslations('members');

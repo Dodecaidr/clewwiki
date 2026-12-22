@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { buildOverview, countOpenProblems, listReleases, listStreams } from '@/lib/development/service';
 import { readRepositorySettings } from '@/lib/repository';
 import { canWrite } from '@/lib/roles';
@@ -28,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function DevelopmentPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
   const { key } = await params;
   const space = await findSpaceByKey(session, key);
   if (!space) notFound();

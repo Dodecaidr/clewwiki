@@ -7,6 +7,7 @@ import { SpaceFilterSelect } from '@/components/space-filter';
 import { Card, CardBody } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
+import { loginHref } from '@/lib/login-href';
 import { searchPages } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import { spacePageHref } from '@/lib/spaces/urls';
@@ -27,7 +28,7 @@ export default async function SearchPage({
 }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('search');

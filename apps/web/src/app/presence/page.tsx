@@ -8,6 +8,7 @@ import { ForceReleaseButton } from './force-release-button';
 import { SpaceFilterSelect } from '@/components/space-filter';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getPresence } from '@/lib/claims/service';
 import { remainingSeconds } from '@/lib/claims/ttl';
 import { getLivePresence } from '@/lib/presence/live';
@@ -40,7 +41,7 @@ export default async function PresencePage({
 }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('presence');

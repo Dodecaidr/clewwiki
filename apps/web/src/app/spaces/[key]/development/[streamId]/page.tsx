@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getStream, listReleases, listStreamProblems } from '@/lib/development/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
@@ -34,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function StreamPage({ params }: { params: Promise<{ key: string; streamId: string }> }) {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
   const { key, streamId } = await params;
   const space = await findSpaceByKey(session, key);
   if (!space || !/^[0-9a-f-]{36}$/i.test(streamId)) notFound();

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { listAllOrganizations } from '@/lib/orgs/service';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
@@ -26,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function OrganizationsPage() {
   const user = await getSignedInUser();
-  if (!user) redirect('/login');
+  if (!user) redirect(await loginHref());
 
   const t = await getTranslations('orgs');
   const [mine, admin, session] = await Promise.all([

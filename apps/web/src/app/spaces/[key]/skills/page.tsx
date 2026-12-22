@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { CopyBlock } from '@/components/copy-block';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getAuthBaseUrl } from '@/lib/env';
 import { getSessionContext } from '@/lib/session';
@@ -32,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SpaceSkillsPage({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

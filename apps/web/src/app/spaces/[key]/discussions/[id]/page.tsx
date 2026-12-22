@@ -10,6 +10,7 @@ import { isLocale } from '@/i18n/locale';
 import type { Locale } from '@/i18n/locale';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { decisionsParentTemplate } from '@/lib/discussions/decision-page';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
@@ -49,7 +50,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DiscussionThreadPage({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const { key, id } = await params;

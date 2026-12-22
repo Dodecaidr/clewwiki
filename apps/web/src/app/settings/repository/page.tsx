@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 import { spaceSettingsHref } from '@/lib/spaces/urls';
 import { findSpaces } from '@/lib/spaces/visibility';
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function LegacyRepositorySettings(): Promise<never> {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
   const spaces = await findSpaces(session);
   const [only] = spaces;
   redirect(spaces.length === 1 && only ? spaceSettingsHref(only.key) : '/');

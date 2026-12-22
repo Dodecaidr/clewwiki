@@ -6,9 +6,10 @@ import { LanguageSwitcher } from '@/components/language-switcher';
 import { SearchBox } from '@/components/search-box';
 import { ViewSwitcher } from '@/components/view-switcher';
 import { Button } from '@/components/ui/button';
+import { DetailsMenu } from '@/components/ui/details-menu';
 import { countUnread } from '@/lib/inbox/service';
 import { countPendingAccessRequests } from '@/lib/orgs/access';
-import { getSessionContext } from '@/lib/session';
+import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { spaceHref } from '@/lib/spaces/urls';
 import { findSpaces } from '@/lib/spaces/visibility';
 import { isInstanceAdmin, listMembershipsForUser } from '@/lib/workspace';
@@ -21,6 +22,9 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
   const t = await getTranslations('nav');
   const tc = await getTranslations('common');
   const session = await getSessionContext();
+  // Signed in but in no organization yet: not a stranger, so no "Sign in",
+  // which would only bring them back to the waiting page.
+  const account = session ?? (await getSignedInUser());
   const spaces = session ? await findSpaces(session) : [];
   const unread = session
     ? await countUnread({
@@ -46,7 +50,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
           clewwiki
         </Link>
         {showOrgs && session ? (
-          <details className="relative text-sm">
+          <DetailsMenu className="relative text-sm">
             <summary className={`${linkClass} cursor-pointer list-none font-medium text-foreground`}>
               {session.workspace.name} ▾
             </summary>
@@ -75,7 +79,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                 </Link>
               </li>
             </ul>
-          </details>
+          </DetailsMenu>
         ) : null}
         {/* On a narrow screen the links wrap onto their own rows; each label
             stays on one line so a two-word label never breaks in the middle. */}
@@ -88,7 +92,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               {spaces.length > 0 ? (
                 // A details/summary menu: a list of links, nothing that has to
                 // load before it works.
-                <details className="relative">
+                <DetailsMenu className="relative">
                   <summary className={`${linkClass} cursor-pointer list-none`}>
                     {t('switchSpace')} ▾
                   </summary>
@@ -108,7 +112,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                       </li>
                     ))}
                   </ul>
-                </details>
+                </DetailsMenu>
               ) : null}
               <Link href="/inbox" className={linkClass}>
                 {t('inbox')}
@@ -162,7 +166,10 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               {session.name}
             </Link>
           ) : null}
-          {session ? (
+          {account && !session ? (
+            <span className="text-sm text-muted-foreground">{account.name}</span>
+          ) : null}
+          {account ? (
             <form action={signOutAction}>
               <Button type="submit" variant="outline" size="sm">
                 {tc('signOut')}

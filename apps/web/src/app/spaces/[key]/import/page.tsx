@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ImportForm } from './import-form';
+import { loginHref } from '@/lib/login-href';
 import { getImportMaxUploadMb } from '@/lib/env';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { listImports } from '@/lib/imports/service';
@@ -30,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SpaceImportPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

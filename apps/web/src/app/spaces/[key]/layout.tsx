@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { PageTree } from '@/components/page-tree';
 import type { PageTreeItem } from '@/components/page-tree';
 import { buttonVariants } from '@/components/ui/button';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getStaleAnchorCounts } from '@/lib/anchors/service';
 import { getActiveClaimsByPage } from '@/lib/claims/service';
@@ -77,7 +78,7 @@ export default async function SpaceLayout({
 }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const { key } = await params;

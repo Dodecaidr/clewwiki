@@ -14,6 +14,8 @@ import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { DetailsMenu } from '@/components/ui/details-menu';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getFallbackShare, listAnchorsForPage } from '@/lib/anchors/service';
 import { imageHref, referencedImageIds } from '@/lib/images/detect';
@@ -132,7 +134,7 @@ export default async function PageView({ params }: Props) {
   const { key, id } = await params;
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const loaded = await loadPage(id);
@@ -369,7 +371,7 @@ export default async function PageView({ params }: Props) {
 
             {/* A details/summary menu: two links, and nothing that needs to
                 load before the reader can use them. */}
-            <details className="relative">
+            <DetailsMenu className="relative">
               <summary
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
@@ -410,7 +412,7 @@ export default async function PageView({ params }: Props) {
                   </>
                 ) : null}
               </div>
-            </details>
+            </DetailsMenu>
 
             {/* A link to a screen, not an action: a move asks where to, and
                 says what changes, before anything happens. */}

@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/field';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { lastSegment } from '@/lib/pages/paths';
 import { getPageTree } from '@/lib/pages/service';
@@ -39,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function MovePage({ params, searchParams }: Props) {
   const session = await getSessionContext();
-  if (!session) redirect('/login');
+  if (!session) redirect(await loginHref());
 
   const { key, id } = await params;
   if (!UUID_PATTERN.test(id)) notFound();

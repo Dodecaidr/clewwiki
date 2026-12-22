@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { buildContentSecurityPolicy, externalImagesAllowed } from '@/lib/csp';
+import { REQUEST_PATH_HEADER } from '@/lib/login-return';
 
 /**
  * Per-request security headers.
@@ -25,6 +26,10 @@ export function proxy(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('content-security-policy', csp);
+  // Set always, so a value the client sent never survives.
+  const asked = new URL(request.nextUrl.href);
+  asked.searchParams.delete('_rsc');
+  requestHeaders.set(REQUEST_PATH_HEADER, asked.pathname + asked.search);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);

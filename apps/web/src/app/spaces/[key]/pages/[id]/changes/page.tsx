@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { ReviewForm } from './review-form';
 import { DiffView } from '@/components/diff-view';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { diffPageVersions, getPageReviewState } from '@/lib/reviews/service';
@@ -51,7 +52,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PageChangesPage({ params, searchParams }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const { key, id } = await params;
   if (!UUID.test(id)) notFound();

@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { RevokeButton } from './revoke-button';
 import { TokenForm } from './token-form';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { listAgentTokens } from '@/lib/agent-tokens';
 import { classifyTokenLifecycle } from '@/lib/agent-token-crypto';
 import { getSessionContext } from '@/lib/session';
@@ -22,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function TokensPage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const t = await getTranslations('tokens');

@@ -10,6 +10,7 @@ import { RulesForm } from './rules-form';
 import { SpaceDetailsForm } from './space-form';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
+import { loginHref } from '@/lib/login-href';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getPageTree } from '@/lib/pages/service';
 import { readRepositorySettings } from '@/lib/repository/settings';
@@ -40,7 +41,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SpaceSettingsPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 
 import { SkillForm } from '../skill-form';
 import { Alert } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceHref, spaceSkillsHref } from '@/lib/spaces/urls';
@@ -20,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewSkillPage({ params }: { params: Promise<{ key: string }> }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const space = await findSpaceByKey(session, (await params).key);
   if (!space) {

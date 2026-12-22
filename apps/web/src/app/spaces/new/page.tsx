@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 
 import { CreateSpaceForm } from './create-space-form';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewSpacePage() {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const t = await getTranslations('spaces');
 

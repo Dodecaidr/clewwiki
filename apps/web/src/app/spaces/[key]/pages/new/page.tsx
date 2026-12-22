@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 
 import { PageForm } from '@/app/pages/page-form';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
@@ -32,7 +33,7 @@ export default async function NewSpacePage({
 }) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const space = await findSpaceByKey(session, (await params).key);

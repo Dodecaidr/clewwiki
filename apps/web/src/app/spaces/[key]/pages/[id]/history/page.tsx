@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { Card, CardBody } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { getPageReviewState, listPageHistory } from '@/lib/reviews/service';
 import { getSessionContext } from '@/lib/session';
 import { spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
@@ -27,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PageHistoryPage({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
   const { key, id } = await params;
   if (!UUID.test(id)) notFound();

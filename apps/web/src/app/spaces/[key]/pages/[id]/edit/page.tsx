@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { PageForm } from '@/app/pages/page-form';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { loginHref } from '@/lib/login-href';
 import { canWrite } from '@/lib/roles';
 import { getActiveClaimsForPage } from '@/lib/claims/service';
 import { lastSegment } from '@/lib/pages/paths';
@@ -32,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function EditPage({ params }: Props) {
   const session = await getSessionContext();
   if (!session) {
-    redirect('/login');
+    redirect(await loginHref());
   }
 
   const { key, id } = await params;
