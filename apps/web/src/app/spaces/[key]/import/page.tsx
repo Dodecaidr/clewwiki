@@ -8,6 +8,7 @@ import { loginHref } from '@/lib/login-href';
 import { getImportMaxUploadMb } from '@/lib/env';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { listImports } from '@/lib/imports/service';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceImportHref, spaceImportRunHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
@@ -41,7 +42,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
   const t = await getTranslations('imports');
   const format = await getFormatter();
 
-  if (session.role !== 'admin' && session.role !== 'editor') {
+  if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>

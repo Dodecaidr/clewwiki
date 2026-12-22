@@ -154,8 +154,8 @@ describe.skipIf(!probe.reachable)('GET /api/v1/me with an agent token', () => {
     // No restriction: every space of the workspace, archived ones marked.
     expect(body.space_access.all).toBe(true);
     expect(body.space_access.spaces).toEqual([
-      { key: 'ALPHA', name: 'Alpha', archived: false },
-      { key: 'BETA', name: 'Beta', archived: true },
+      { key: 'ALPHA', name: 'Alpha', archived: false, can_write: false },
+      { key: 'BETA', name: 'Beta', archived: true, can_write: false },
     ]);
   });
 
@@ -164,8 +164,9 @@ describe.skipIf(!probe.reachable)('GET /api/v1/me with an agent token', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.space_access).toEqual({
+      can_create: false,
       all: false,
-      spaces: [{ key: 'ALPHA', name: 'Alpha', archived: false }],
+      spaces: [{ key: 'ALPHA', name: 'Alpha', archived: false, can_write: false }],
     });
   });
 

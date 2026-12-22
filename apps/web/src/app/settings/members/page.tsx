@@ -179,11 +179,19 @@ export default async function MembersPage() {
                 <div className="ml-auto flex flex-wrap items-start gap-3">
                   {isAdmin ? (
                     <>
-                      <RoleForm userId={member.userId} name={member.name} role={member.role} />
+                      <RoleForm
+                        // Remounted when the saved role changes, so the form shows what is stored.
+                        key={`${member.role}-${member.canCreateSpaces}-${member.canConnectAgents}`}
+                        userId={member.userId}
+                        name={member.name}
+                        role={member.role}
+                        canCreateSpaces={member.canCreateSpaces}
+                        canConnectAgents={member.canConnectAgents}
+                      />
                       {member.userId === session.userId ? null : (
                         <>
                           <ResetLinkButton userId={member.userId} name={member.name} />
-                          <RemoveMemberButton userId={member.userId} name={member.name} />
+                          <RemoveMemberButton userId={member.userId} name={member.name} agents={member.agents} />
                         </>
                       )}
                     </>

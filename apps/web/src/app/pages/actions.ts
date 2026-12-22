@@ -13,6 +13,7 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { createPage, deletePage, linkPages, movePageToSpace, updatePage } from '@/lib/pages/service';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -329,7 +330,7 @@ export async function deletePageAction(
       workspaceId: session.workspace.id,
       pageId: parsed.data.pageId,
       actor: { type: 'user', id: session.userId },
-      overrideClaims: session.role === 'admin',
+      overrideClaims: canManageSpace(session, page.spaceId),
     });
   } catch (error) {
     return toFormState(error);

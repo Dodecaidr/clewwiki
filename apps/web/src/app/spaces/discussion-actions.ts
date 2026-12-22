@@ -17,6 +17,7 @@ import {
 } from '@/lib/discussions/service';
 import { MAX_RETENTION_DAYS, MIN_RETENTION_DAYS } from '@/lib/discussions/retention';
 import { isPageServiceError } from '@/lib/pages/errors';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import type { SessionContext } from '@/lib/session';
 import { updateSpace } from '@/lib/spaces/service';
@@ -228,7 +229,7 @@ export async function deleteDiscussionAction(
       workspaceId: session.workspace.id,
       discussionId: existing.id,
       actor: actorOf(session),
-      isAdmin: session.role === 'admin',
+      isAdmin: canManageSpace(session, space.id),
     });
   } catch (error) {
     return toFormState(error);
@@ -261,7 +262,7 @@ export async function saveDiscussionSettingsAction(
   formData: FormData,
 ): Promise<DiscussionFormState> {
   const session = await getWriterSession();
-  if (!session || session.role !== 'admin') return { error: 'forbidden' };
+  if (!session) return { error: 'forbidden' };
 
   const parsed = settingsSchema.safeParse({
     spaceKey: formText(formData, 'spaceKey'),
@@ -275,6 +276,7 @@ export async function saveDiscussionSettingsAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
   try {
     await updateSpace({

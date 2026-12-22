@@ -55,7 +55,7 @@ export async function POST(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Comment not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Comment not found');
 
     const reply = await replyToComment({
       workspaceId: auth.workspaceId,

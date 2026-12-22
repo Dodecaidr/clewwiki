@@ -18,13 +18,37 @@ tagged.
   there are several organizations, set `CLEWWIKI_TOKEN_HOSTS`; for a git server
   on a private network, also `GIT_PRIVATE_HOSTS`. Until then branch sync and
   anchor checks report which setting is missing. Pages are not affected.
+- **Agent tokens get an owner.** Migration `0024_roles_and_owners` makes the
+  administrator who issued a working token its owner, if they still are one.
+  Nothing changes on the day of the upgrade. Afterwards such a token stops when
+  that person leaves and narrows when they are demoted; another administrator can
+  take it over on **Agent tokens**. All other tokens work as before.
+
+### Added
+
+- **Roles in a space.** A space's **Settings → Access** says what everybody can
+  do there (write, only read, or not see it) and names people who get more or
+  less, including somebody who runs that one space. Over REST: `default_role` on
+  a space, and `members` with a `role` on `PUT …/members`.
+- **Two permissions besides the role**, given per person on **Members** and off
+  until then: creating spaces, and connecting one's own agents. A token issued by
+  somebody who is not an administrator lasts at most 90 days.
+- **Agents can create spaces** with the new scope `spaces:create`, when their
+  owner may. Such a space is closed to everybody but the owner, who can open it;
+  one person's agents have at most five in use. MCP: `wiki.create_space`, 41
+  tools.
+- `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
+  where it can work before it tries.
 
 ### Changed
 
+- *Editor* and *viewer* are called *writer* and *reader* in the interface. The
+  API keeps `editor` and `viewer`.
+- Somebody who is not an administrator sees only their own tokens.
 - A release is marked shipped by a person; an agent token gets `403`. It is
   shipped once: a second attempt answers `409` and the date stays.
-- Deleting a skill over REST needs an administrator, as in the interface, or a
-  token with `pages:delete`.
+- Deleting a skill over REST needs an administrator of the workspace or of the
+  space, as in the interface, or a token with `pages:delete`.
 
 ### Fixed
 
@@ -41,7 +65,7 @@ tagged.
 
 ### Security
 
-- Tighter rules for password reset links, invitations, sign-in attempts,
+- Tighter rules for page reviews, password reset links, invitations, sign-in attempts,
   repository addresses and the use of the instance's tokens.
 
 ## [0.9.0] - 2026-10-05

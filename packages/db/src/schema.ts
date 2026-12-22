@@ -293,6 +293,13 @@ export const memberships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     role: membershipRole('role').notNull(),
+    /**
+     * Two things an administrator can let one person do without making them an
+     * administrator. Both are off until somebody turns them on, and neither
+     * means anything for a viewer creating spaces: a viewer writes nowhere.
+     */
+    canCreateSpaces: boolean('can_create_spaces').notNull().default(false),
+    canConnectAgents: boolean('can_connect_agents').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -380,6 +387,17 @@ export const agentTokens = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * `owner`: the token can do no more than `owner_id` can do right now, and
+     * nothing at all once that person is gone. `standalone`: issued before
+     * tokens had owners, and limited by its own scopes and spaces only.
+     *
+     * Kept apart from `owner_id` on purpose. Deleting an account empties the
+     * column, and a token that lost its owner must not be mistaken for one that
+     * never had any.
+     */
+    binding: text('binding').$type<'owner' | 'standalone'>().notNull().default('standalone'),
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('agent_tokens_workspace_idx').on(table.workspaceId)],
@@ -464,6 +482,12 @@ export const spaces = pgTable(
      * created before this column, so nothing changes until somebody asks.
      */
     restricted: boolean('restricted').notNull().default(false),
+    /** What an open space gives an editor of the workspace who is not listed in it. */
+    defaultRole: text('default_role').$type<'editor' | 'viewer'>().notNull().default('editor'),
+    /** The agent token that created the space, when it was an agent. */
+    createdByToken: uuid('created_by_token').references((): AnyPgColumn => agentTokens.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => [
     uniqueIndex('spaces_workspace_key_key').on(table.workspaceId, table.key),
@@ -1595,6 +1619,8 @@ export const inboxMarks = pgTable(
  * again. Workspace administrators need no row: they see every space, because
  * they can issue a token that does.
  */
+export type SpaceRole = 'admin' | 'editor' | 'viewer';
+
 export const spaceMembers = pgTable(
   'space_members',
   {
@@ -1607,6 +1633,8 @@ export const spaceMembers = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** What this person may do here. Never more than reading for a viewer of the workspace. */
+    role: text('role').$type<SpaceRole>().notNull().default('editor'),
     addedBy: text('added_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

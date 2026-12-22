@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 
 import { SkillForm } from '../../skill-form';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getSkillBySlug } from '@/lib/skills/service';
 import { spaceHref, spaceSkillHref } from '@/lib/spaces/urls';
@@ -33,7 +33,7 @@ export default async function EditSkillPage({ params }: Props) {
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
   const skill = await getSkillBySlug(session.workspace.id, space.id, slug);

@@ -9,6 +9,7 @@ import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@
 import { buttonVariants } from '@/components/ui/button';
 import { loginHref } from '@/lib/login-href';
 import { listImportItems, previewImport } from '@/lib/imports/service';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceImportHref, spaceImportRunHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -43,7 +44,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   const t = await getTranslations('imports');
 
-  if (session.role !== 'admin' && session.role !== 'editor') {
+  if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t('reviewTitle')}</h1>

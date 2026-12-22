@@ -27,8 +27,9 @@ The same path can exist in two spaces: `/backend` in `API` and `/backend` in
 and manage each one under its **Settings**: name, description, icon, the page
 shown as the space's home, the linked repository, and archiving. An archived
 space stays readable but drops out of the space list and of searches across
-all spaces, and takes no new pages. Roles are workspace-wide in this version:
-an editor can edit in every space.
+all spaces, and takes no new pages. Under
+**Settings → Access** a space says what everybody can do there (write, only
+read, or not see it) and names people who get more or less than that.
 
 ## Members
 

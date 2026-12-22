@@ -6,7 +6,7 @@ import { listAnchorsForPage } from '@/lib/anchors/service';
 import {
   authorizePagesRequest,
   DELETE_SCOPES,
-  isWorkspaceAdmin,
+  isSpaceManager,
   READ_SCOPES,
   WRITE_SCOPES,
 } from '@/lib/pages-api';
@@ -63,7 +63,7 @@ export async function GET(request: Request, context: RouteContext) {
     // The same check for the page's space: a token limited to other spaces
     // gets the answer a page in another workspace would get.
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const [space, linked, activeClaims, pageAnchors] = await Promise.all([
       getSpaceById(auth.workspaceId, page.spaceId),
@@ -123,7 +123,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const page = await updatePage({
       workspaceId: auth.workspaceId,
@@ -174,13 +174,13 @@ export async function DELETE(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const result = await deletePage({
       workspaceId: auth.workspaceId,
       pageId: parsed.data.id,
       actor: auth.actor,
-      overrideClaims: isWorkspaceAdmin(auth.identity),
+      overrideClaims: isSpaceManager(auth.identity, existing.spaceId),
     });
 
     return apiJson(

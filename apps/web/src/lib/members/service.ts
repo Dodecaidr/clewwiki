@@ -3,7 +3,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 
 import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { invitations, memberships, spaceMembers, users } from '@clewwiki/db';
+import { agentTokens, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
 import type { MembershipRole } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
@@ -72,6 +72,10 @@ export interface MemberRecord {
   email: string;
   role: MembershipRole;
   joinedAt: Date;
+  canCreateSpaces: boolean;
+  canConnectAgents: boolean;
+  /** Working tokens that answer to this person, and stop when they are removed. */
+  agents: number;
 }
 
 export interface InvitationRecord {
@@ -108,6 +112,15 @@ export async function listMembers(workspaceId: string): Promise<MemberRecord[]> 
       email: users.email,
       role: memberships.role,
       joinedAt: memberships.createdAt,
+      canCreateSpaces: memberships.canCreateSpaces,
+      canConnectAgents: memberships.canConnectAgents,
+      agents: sql<number>`(
+        select count(*)::int from ${agentTokens}
+        where ${agentTokens.workspaceId} = ${memberships.workspaceId}
+          and ${agentTokens.ownerId} = ${memberships.userId}
+          and ${agentTokens.revokedAt} is null
+          and (${agentTokens.expiresAt} is null or ${agentTokens.expiresAt} > now())
+      )`,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -452,39 +465,106 @@ async function lockAndCountAdmins(
   return rows.filter((row) => row.role === 'admin').length;
 }
 
+export interface MemberPermissions {
+  canCreateSpaces: boolean;
+  canConnectAgents: boolean;
+}
+
+/**
+ * Changes a member's role, and what they may do besides it.
+ *
+ * An administrator who steps down keeps the right to have agents if any answer
+ * to them: those agents are held to the smaller role from the next request on,
+ * and cutting them off as well would be a second decision nobody was asked for.
+ */
 export async function changeMemberRole(input: {
   workspaceId: string;
   admin: Admin;
   userId: string;
   role: MembershipRole;
+  permissions?: MemberPermissions;
 }): Promise<void> {
-  await getDatabase().transaction(async (tx) => {
+  const changed = await getDatabase().transaction(async (tx) => {
     const admins = await lockAndCountAdmins(tx, input.workspaceId);
     const [current] = await tx
-      .select({ role: memberships.role })
+      .select({
+        role: memberships.role,
+        canCreateSpaces: memberships.canCreateSpaces,
+        canConnectAgents: memberships.canConnectAgents,
+      })
       .from(memberships)
       .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.userId)))
       .limit(1);
     if (!current) throw new MemberError('notFound');
-    if (current.role === input.role) return;
-    if (current.role === 'admin' && admins <= 1) throw new MemberError('lastAdmin');
+    if (current.role === 'admin' && input.role !== 'admin' && admins <= 1) throw new MemberError('lastAdmin');
+
+    const next = {
+      role: input.role,
+      canCreateSpaces: input.permissions?.canCreateSpaces ?? current.canCreateSpaces,
+      canConnectAgents: input.permissions?.canConnectAgents ?? current.canConnectAgents,
+    };
+    if (current.role === 'admin' && next.role !== 'admin') {
+      const [token] = await tx
+        .select({ id: agentTokens.id })
+        .from(agentTokens)
+        .where(
+          and(
+            eq(agentTokens.workspaceId, input.workspaceId),
+            eq(agentTokens.ownerId, input.userId),
+            isNull(agentTokens.revokedAt),
+          ),
+        )
+        .limit(1);
+      if (token) next.canConnectAgents = true;
+    }
+
+    const roleChanged = next.role !== current.role;
+    const permissionsChanged =
+      next.canCreateSpaces !== current.canCreateSpaces || next.canConnectAgents !== current.canConnectAgents;
+    if (!roleChanged && !permissionsChanged) return false;
 
     await tx
       .update(memberships)
-      .set({ role: input.role })
+      .set(next)
       .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.userId)));
-    await recordAudit(
-      {
-        workspaceId: input.workspaceId,
-        actorType: 'user',
-        actorId: input.admin.id,
-        action: 'member.role_changed',
-        target: input.userId,
-        metadata: { from: current.role, to: input.role },
-      },
-      tx,
-    );
+    if (roleChanged) {
+      await recordAudit(
+        {
+          workspaceId: input.workspaceId,
+          actorType: 'user',
+          actorId: input.admin.id,
+          action: 'member.role_changed',
+          target: input.userId,
+          metadata: { from: current.role, to: input.role },
+        },
+        tx,
+      );
+    }
+    if (permissionsChanged) {
+      await recordAudit(
+        {
+          workspaceId: input.workspaceId,
+          actorType: 'user',
+          actorId: input.admin.id,
+          action: 'member.permissions_changed',
+          target: input.userId,
+          metadata: {
+            create_spaces: { from: current.canCreateSpaces, to: next.canCreateSpaces },
+            connect_agents: { from: current.canConnectAgents, to: next.canConnectAgents },
+          },
+        },
+        tx,
+      );
+    }
+    return roleChanged;
   });
+  if (changed) await endSessionsOf(input.workspaceId, input.userId);
+}
+
+/** Imported on demand, for the reason `endLiveSessions` in `lib/spaces/visibility` gives. */
+async function endSessionsOf(workspaceId: string, userId: string): Promise<void> {
+  const { disconnectUser } = await import('../collab/rooms');
+  await disconnectUser(workspaceId, userId);
 }
 
 export async function removeMember(input: { workspaceId: string; admin: Admin; userId: string }): Promise<void> {
@@ -533,4 +613,5 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
       tx,
     );
   });
+  await endSessionsOf(input.workspaceId, input.userId);
 }

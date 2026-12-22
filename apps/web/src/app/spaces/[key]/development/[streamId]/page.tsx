@@ -10,7 +10,7 @@ import { loginHref } from '@/lib/login-href';
 import { getStream, listReleases, listStreamProblems } from '@/lib/development/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { issueLinker, readTrackers } from '@/lib/trackers/settings';
 import { spaceDevelopmentHref, spaceDiscussionHref, spaceDiscussionsHref, spacePageHref } from '@/lib/spaces/urls';
@@ -56,7 +56,7 @@ export default async function StreamPage({ params }: { params: Promise<{ key: st
     stream.goal.trim() === ''
       ? ''
       : await renderMarkdown(stream.goal, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)));
-  const writer = canWrite(session.role) && space.archivedAt === null;
+  const writer = canWriteSpace(session, space.id) && space.archivedAt === null;
   const docs = docsPage && docsPage.deletedAt === null ? docsPage : null;
 
   return (

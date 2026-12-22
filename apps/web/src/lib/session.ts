@@ -1,14 +1,15 @@
-import { canWrite } from './roles';
 import 'server-only';
 
 import { cookies, headers } from 'next/headers';
 import type { MembershipRole, Workspace } from '@clewwiki/db';
 
 import { auth } from './auth';
+import { canWrite } from './roles';
+import type { SpaceRights } from './roles';
 import { ORG_COOKIE, getActiveMembership, getWorkspaceById } from './workspace';
-import { visibleSpaceIdsForUser } from './spaces/visibility';
+import { spaceRightsForUser } from './spaces/visibility';
 
-export interface SessionContext {
+export interface SessionContext extends SpaceRights {
   userId: string;
   name: string;
   email: string;
@@ -23,6 +24,9 @@ export interface SessionContext {
    * somebody who is not in it.
    */
   spaceIds: string[] | null;
+  /** What an administrator let this person do besides their role; see `lib/roles`. */
+  canCreateSpaces: boolean;
+  canConnectAgents: boolean;
 }
 
 /**
@@ -51,7 +55,9 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     role: membership.role,
     workspace,
     workspaceId: workspace.id,
-    spaceIds: await visibleSpaceIdsForUser(workspace.id, session.user.id, membership.role),
+    canCreateSpaces: membership.canCreateSpaces,
+    canConnectAgents: membership.canConnectAgents,
+    ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
   };
 }
 
@@ -60,10 +66,15 @@ export async function getSessionContext(): Promise<SessionContext | null> {
  * as for nobody. Server actions that change content ask for this instead of
  * `getSessionContext`, so a viewer's request fails exactly the way an
  * unauthenticated one does — there is no third branch to forget.
+ *
+ * The session it returns sees only the spaces its owner may *change*. An action
+ * looks its space or page up before touching it, so somebody who only reads a
+ * space cannot name anything in it to an action, and no action has to remember
+ * to check.
  */
 export async function getWriterSession(): Promise<SessionContext | null> {
   const session = await getSessionContext();
-  return session && canWrite(session.role) ? session : null;
+  return session && canWrite(session.role) ? { ...session, spaceIds: session.writableSpaceIds } : null;
 }
 
 /**

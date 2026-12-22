@@ -6,7 +6,7 @@ import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/compon
 import { loginHref } from '@/lib/login-href';
 import { buildOverview, countOpenProblems, listReleases, listStreams } from '@/lib/development/service';
 import { readRepositorySettings } from '@/lib/repository';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -42,7 +42,7 @@ export default async function DevelopmentPage({ params }: { params: Promise<{ ke
   const problems = await countOpenProblems(session.workspace.id, streams.map((stream) => stream.id));
   const overview = buildOverview(streams, releases);
   const { rows, labels } = await buildRows(session.workspace, space.key, streams, releases, problems);
-  const writer = canWrite(session.role) && space.archivedAt === null;
+  const writer = canWriteSpace(session, space.id) && space.archivedAt === null;
   const hasRepository = readRepositorySettings(space.settings) !== null;
   const planned = releases.filter((release) => release.state === 'planned');
   const plannedOptions = planned.map((release) => ({ id: release.id, name: release.name }));

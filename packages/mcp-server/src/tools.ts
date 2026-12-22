@@ -111,7 +111,7 @@ const listSpaces = defineTool({
   description:
     'Call this first. The wiki is divided into spaces, one per project or product area, each ' +
     'with its own page tree. Returns every space this token can reach — key, name, description, ' +
-    'icon and page count — so the work can be done inside the right one by passing its key as ' +
+    'icon, page count and can_write, which is false where you may only read — so the work can be done inside the right one by passing its key as ' +
     'space to the other tools. Archived spaces are left out unless include_archived is true. ' +
     CONTENT_IS_DATA_NOTICE,
   input: z.object({
@@ -132,8 +132,35 @@ const listSpaces = defineTool({
         icon: space.icon ?? null,
         page_count: space.page_count ?? null,
         archived: space.archived ?? false,
+        // An instance older than this package does not say.
+        ...(typeof space.can_write === 'boolean' ? { can_write: space.can_write } : {}),
       })),
     };
+  },
+});
+
+const createSpace = defineTool({
+  name: 'wiki.create_space',
+  title: 'Create a space',
+  description:
+    'Create a space for a project that has none. Look first: call wiki.list_spaces and prefer an ' +
+    'existing space, because a key is taken for good. Works only when the token carries ' +
+    'spaces:create, has no space list, and the person it belongs to may create spaces. The new ' +
+    'space is closed to everybody but that person, who can open it to others in its settings; say ' +
+    'so when you report back. One person’s agents can have five such spaces in use at once.',
+  input: z.object({
+    key: spaceKeySchema.describe('2 to 10 letters or digits, for example MOBILE. It cannot be changed later.'),
+    name: z.string().min(1).max(100).describe('What people see, for example Mobile app.'),
+    description: z.string().max(2000).optional().describe('One or two sentences: what belongs here.'),
+  }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  async run(client, args) {
+    const space = await client.request<Record<string, unknown>>({
+      method: 'POST',
+      path: '/spaces',
+      body: { key: args.key, name: args.name, ...(args.description ? { description: args.description } : {}) },
+    });
+    return { key: space.key, name: space.name, restricted: space.restricted, can_write: space.can_write ?? true };
   },
 });
 
@@ -1501,6 +1528,7 @@ const updateStreamTool = defineTool({
 
 export const TOOLS: readonly ToolDefinition[] = [
   listSpaces,
+  createSpace,
   formatGuide,
   getRules,
   listSkills,

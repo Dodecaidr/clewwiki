@@ -11,10 +11,10 @@ import type { Locale } from '@/i18n/locale';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
 import { decisionsParentTemplate } from '@/lib/discussions/decision-page';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { wasClosedForInactivity } from '@/lib/discussions/service';
+import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceDiscussionsHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
@@ -90,7 +90,7 @@ export default async function DiscussionThreadPage({ params }: Props) {
   const isOpener =
     thread.discussion.openedByType === 'user' &&
     thread.discussion.openedById === session.userId;
-  const mayDelete = session.role === 'admin' || (isOpener && canWrite(session.role));
+  const mayDelete = canManageSpace(session, space.id) || (isOpener && canWriteSpace(session, space.id));
   const closedIdle = wasClosedForInactivity(thread.discussion);
 
   return (
@@ -192,7 +192,7 @@ export default async function DiscussionThreadPage({ params }: Props) {
         ))}
       </ul>
 
-      {thread.discussion.status === 'open' && space.archivedAt === null && canWrite(session.role) ? (
+      {thread.discussion.status === 'open' && space.archivedAt === null && canWriteSpace(session, space.id) ? (
         <>
           <Card>
             <CardHeader>

@@ -14,6 +14,7 @@ import { loginHref } from '@/lib/login-href';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getPageTree } from '@/lib/pages/service';
 import { readRepositorySettings } from '@/lib/repository/settings';
+import { canManageSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { flattenTree } from '@/lib/spaces/tree';
 import { spaceImportHref } from '@/lib/spaces/urls';
@@ -54,7 +55,7 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
   const timp = await getTranslations('imports');
   const tdis = await getTranslations('discussions');
 
-  if (session.role !== 'admin') {
+  if (!canManageSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
         <h1 className="text-2xl font-semibold tracking-tight">{t('settingsTitle')}</h1>
@@ -115,39 +116,43 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
         </CardBody>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{tr('formHeading')}</CardTitle>
-          <CardDescription>
-            {tr('intro')} {tr('formIntro')}
-          </CardDescription>
-        </CardHeader>
-        <CardBody>
-          <RepositoryForm
-            spaceKey={space.key}
-            initial={{
-              url: repository?.url ?? '',
-              defaultRef: repository?.default_ref ?? '',
-              authTokenEnv: repository?.auth_token_env ?? '',
-            }}
-            labels={{
-              url: tr('url'),
-              urlHint: tr('urlHint'),
-              ref: tr('ref'),
-              refHint: tr('refHint'),
-              tokenEnv: tr('tokenEnv'),
-              tokenEnvHint: tr('tokenEnvHint'),
-              save: tr('save'),
-              test: tr('test'),
-              saved: tr('saved'),
-              testOk: tr('testOk'),
-              testFailed: tr('testFailed'),
-              errorForbidden: tr('errorForbidden'),
-              errorValidation: tr('errorValidation'),
-            }}
-          />
-        </CardBody>
-      </Card>
+      {/* Reached with credentials that belong to the instance, so it is for
+          administrators of the workspace, not of the space. */}
+      {session.role === 'admin' ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{tr('formHeading')}</CardTitle>
+            <CardDescription>
+              {tr('intro')} {tr('formIntro')}
+            </CardDescription>
+          </CardHeader>
+          <CardBody>
+            <RepositoryForm
+              spaceKey={space.key}
+              initial={{
+                url: repository?.url ?? '',
+                defaultRef: repository?.default_ref ?? '',
+                authTokenEnv: repository?.auth_token_env ?? '',
+              }}
+              labels={{
+                url: tr('url'),
+                urlHint: tr('urlHint'),
+                ref: tr('ref'),
+                refHint: tr('refHint'),
+                tokenEnv: tr('tokenEnv'),
+                tokenEnvHint: tr('tokenEnvHint'),
+                save: tr('save'),
+                test: tr('test'),
+                saved: tr('saved'),
+                testOk: tr('testOk'),
+                testFailed: tr('testFailed'),
+                errorForbidden: tr('errorForbidden'),
+                errorValidation: tr('errorValidation'),
+              }}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
 
       <Card id="access" className="scroll-mt-6">
         <CardHeader>
@@ -157,14 +162,14 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
         <CardBody>
           <SpaceAccessForm
             spaceKey={space.key}
-            restricted={space.restricted}
+            everyone={space.restricted ? 'none' : space.defaultRole}
             people={people.map((person) => ({
               userId: person.userId,
               name: person.name,
               email: person.email,
-              isAdmin: person.workspaceRole === 'admin',
+              workspaceRole: person.workspaceRole,
+              role: members.find((member) => member.userId === person.userId)?.role ?? 'none',
             }))}
-            memberIds={members.map((member) => member.userId)}
           />
         </CardBody>
       </Card>

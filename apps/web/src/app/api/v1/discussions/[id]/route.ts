@@ -4,7 +4,7 @@ import { apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { deleteDiscussion, getDiscussionById, getDiscussionThread } from '@/lib/discussions/service';
 import { toDiscussionMessageResource, toDiscussionResource } from '@/lib/discussions/serialize';
-import { authorizePagesRequest, isWorkspaceAdmin, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizePagesRequest, isSpaceManager, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
 import { getSpaceById } from '@/lib/spaces/service';
 
 export const dynamic = 'force-dynamic';
@@ -83,7 +83,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       workspaceId: auth.workspaceId,
       discussionId: existing.id,
       actor: { ...auth.actor, label: auth.identity.name },
-      isAdmin: isWorkspaceAdmin(auth.identity),
+      isAdmin: isSpaceManager(auth.identity, existing.spaceId),
     });
 
     return apiJson(

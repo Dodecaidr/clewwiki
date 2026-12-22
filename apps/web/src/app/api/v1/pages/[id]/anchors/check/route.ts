@@ -36,7 +36,7 @@ export async function GET(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const [stored, fallbackShare] = await Promise.all([
       listAnchorsForPage(auth.workspaceId, page.id),
@@ -113,7 +113,7 @@ export async function POST(request: Request, context: RouteContext) {
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const result = await checkPageAnchors({
       workspaceId: auth.workspaceId,

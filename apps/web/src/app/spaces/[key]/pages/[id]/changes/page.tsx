@@ -7,7 +7,7 @@ import { ReviewForm } from './review-form';
 import { DiffView } from '@/components/diff-view';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { diffPageVersions, getPageReviewState } from '@/lib/reviews/service';
 import type { VersionDiff } from '@/lib/reviews/service';
@@ -168,7 +168,7 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
         }}
       />
 
-      {isPendingRange && canWrite(session.role) ? (
+      {isPendingRange && canWriteSpace(session, space.id) ? (
         <Card>
           <CardHeader>
             <CardTitle>{t('decideHeading')}</CardTitle>

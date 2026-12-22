@@ -106,7 +106,7 @@ describe.skipIf(!probe.reachable)('tracker settings in the database', () => {
     const [workspace] = await db.select().from(schema.workspaces).where(drizzle.eq(schema.workspaces.id, workspaceId));
     if (!workspace || !token) throw new Error('setup failed');
     expect(
-      await api.emailOf({ type: 'agent', tokenId: token.id, name: 'mac-agent', scopes: ['pages:read'], workspaceId, workspace, spaceIds: null }),
+      await api.emailOf({ type: 'agent', tokenId: token.id, name: 'mac-agent', scopes: ['pages:read'], workspaceId, workspace, spaceIds: null, writableSpaceIds: null, ownerId: null }),
     ).toBe(owner.email);
   });
 });

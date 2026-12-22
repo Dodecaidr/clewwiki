@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { mayCreateSpaces } from '@/lib/roles';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { listSpaceSummaries } from '@/lib/spaces/service';
 import { spaceHref } from '@/lib/spaces/urls';
@@ -53,7 +54,7 @@ export default async function HomePage({
 
   const format = await getFormatter();
   const showArchived = (await searchParams).archived === '1';
-  const isAdmin = session.role === 'admin';
+  const mayCreate = mayCreateSpaces(session);
   const spaces = await listSpaceSummaries(session.workspace.id, {
     includeArchived: showArchived,
     spaceIds: session.spaceIds,
@@ -68,7 +69,7 @@ export default async function HomePage({
             {t('spacesIntro', { workspace: session.workspace.name })}
           </p>
         </div>
-        {isAdmin ? (
+        {mayCreate ? (
           <Link href="/spaces/new" className={buttonVariants({ size: 'sm' })}>
             {t('createSpace')}
           </Link>
@@ -78,7 +79,7 @@ export default async function HomePage({
       {spaces.length === 0 ? (
         <Card>
           <CardBody className="grid justify-items-start gap-3 text-sm text-muted-foreground">
-            <p>{isAdmin ? t('spacesEmptyAdmin') : t('spacesEmptyEditor')}</p>
+            <p>{mayCreate ? t('spacesEmptyAdmin') : t('spacesEmptyEditor')}</p>
             <Link href="/guide#spaces" className="underline underline-offset-2 hover:text-foreground">
               {t('readGuide')}
             </Link>

@@ -95,14 +95,14 @@ export function ConnectWizard({
   hosts,
   testCommand,
   skills,
-  isAdmin,
+  mayConnect,
 }: {
   baseUrl: string;
   httpEnabled: boolean;
   hosts: HostSetup[];
   testCommand: string;
   skills: SkillsSetup;
-  isAdmin: boolean;
+  mayConnect: boolean;
 }) {
   const t = useTranslations('connect');
   const [host, setHost] = useState<AgentHost>('claude-code');
@@ -134,7 +134,7 @@ export function ConnectWizard({
         <StepHeader number={1} title={t('step1Title')} description={t('step1Intro')} />
         <CardBody className="grid gap-3 text-sm">
           <p>
-            {t.rich(isAdmin ? 'step1Admin' : 'step1Editor', {
+            {t.rich(mayConnect ? 'step1Admin' : 'step1Editor', {
               link: (chunks) => (
                 <Link href="/tokens" className="underline underline-offset-2">
                   {chunks}

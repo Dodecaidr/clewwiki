@@ -77,14 +77,34 @@ export function RevokeInvitationButton({ invitationId, email }: { invitationId: 
   );
 }
 
-export function RoleForm({ userId, name, role }: { userId: string; name: string; role: 'admin' | 'editor' | 'viewer' }) {
+export interface RoleFormProps {
+  userId: string;
+  name: string;
+  role: 'admin' | 'editor' | 'viewer';
+  canCreateSpaces: boolean;
+  canConnectAgents: boolean;
+}
+
+/**
+ * A person's role and the two things that can be allowed on top of it. The
+ * boxes follow the role being picked: an administrator may do both whatever they
+ * say, and a reader creates nothing, so neither is offered as a choice there.
+ */
+export function RoleForm({ userId, name, role, canCreateSpaces, canConnectAgents }: RoleFormProps) {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(changeRoleAction, initialState);
+  const [picked, setPicked] = useState(role);
   return (
-    <form action={action} className="grid gap-1">
+    <form action={action} className="grid gap-2">
       <input type="hidden" name="userId" value={userId} />
       <div className="flex items-center gap-2">
-        <Select name="role" defaultValue={role} aria-label={`${t('role')} — ${name}`} className="h-8 w-36 text-sm">
+        <Select
+          name="role"
+          value={picked}
+          onChange={(event) => setPicked(event.target.value as typeof role)}
+          aria-label={`${t('role')} — ${name}`}
+          className="h-8 w-44 text-sm"
+        >
           <option value="viewer">{t('role_viewer')}</option>
           <option value="editor">{t('role_editor')}</option>
           <option value="admin">{t('role_admin')}</option>
@@ -93,6 +113,21 @@ export function RoleForm({ userId, name, role }: { userId: string; name: string;
           {t('saveRole')}
         </Button>
       </div>
+      {picked === 'admin' ? null : (
+        <fieldset className="grid gap-1 text-xs">
+          <legend className="sr-only">{t('permissionsLegend', { name })}</legend>
+          {picked === 'editor' ? (
+            <label className="flex min-h-6 items-center gap-2">
+              <input type="checkbox" name="canCreateSpaces" defaultChecked={canCreateSpaces} className="size-4" />
+              {t('permissionCreateSpaces')}
+            </label>
+          ) : null}
+          <label className="flex min-h-6 items-center gap-2">
+            <input type="checkbox" name="canConnectAgents" defaultChecked={canConnectAgents} className="size-4" />
+            {t('permissionConnectAgents')}
+          </label>
+        </fieldset>
+      )}
       <ErrorLine state={state} />
     </form>
   );
@@ -122,7 +157,7 @@ export function ResetLinkButton({ userId, name }: { userId: string; name: string
 }
 
 /** Two clicks, on purpose: removing a member deletes their account. */
-export function RemoveMemberButton({ userId, name }: { userId: string; name: string }) {
+export function RemoveMemberButton({ userId, name, agents }: { userId: string; name: string; agents: number }) {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(removeMemberAction, initialState);
   const [armed, setArmed] = useState(false);
@@ -138,6 +173,7 @@ export function RemoveMemberButton({ userId, name }: { userId: string; name: str
     <form action={action} className="grid gap-1">
       <input type="hidden" name="userId" value={userId} />
       <p className="max-w-56 text-xs text-muted-foreground">{t('removeConfirm', { name })}</p>
+      {agents > 0 ? <p className="max-w-56 text-xs font-medium">{t('removeAgents', { count: agents })}</p> : null}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {t('removeYes')}

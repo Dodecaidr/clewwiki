@@ -20,6 +20,7 @@ import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, buildSkillsListCommand } from '@/lib/skills/install';
 import enMessages from '../../../messages/en.json';
 import ruMessages from '../../../messages/ru.json';
+import { mayConnectAgents } from '@/lib/roles';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -105,7 +106,7 @@ export default async function ConnectPage() {
       hosts={hosts}
       testCommand={buildTestCommand(options)}
       skills={skills}
-      isAdmin={session.role === 'admin'}
+      mayConnect={mayConnectAgents(session)}
     />
   );
 }

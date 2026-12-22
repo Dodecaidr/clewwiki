@@ -27,9 +27,10 @@ function tool(name: string) {
 }
 
 describe('tool surface', () => {
-  it('registers exactly the forty tools docs/mcp.md names', () => {
+  it('registers exactly the forty-one tools docs/mcp.md names', () => {
     expect(TOOLS.map((definition) => definition.name)).toEqual([
       'wiki.list_spaces',
+      'wiki.create_space',
       'wiki.format_guide',
       'wiki.get_rules',
       'wiki.list_skills',
@@ -70,7 +71,7 @@ describe('tool surface', () => {
       'wiki.get_stream',
       'wiki.update_stream',
     ]);
-    expect(TOOLS).toHaveLength(40);
+    expect(TOOLS).toHaveLength(41);
   });
 
   it('names every tool whose result carries text written by others', () => {
@@ -413,6 +414,7 @@ describe('REST calls', () => {
             icon: '📱',
             page_count: 12,
             archived: false,
+            can_write: false,
             has_repository: true,
             created_at: '2030-01-01T00:00:00.000Z',
           },
@@ -431,9 +433,19 @@ describe('REST calls', () => {
           icon: '📱',
           page_count: 12,
           archived: false,
+          can_write: false,
         },
       ],
     });
+  });
+
+  it('creates a space and says it is closed', async () => {
+    const fetchMock = vi.fn<FetchLike>().mockResolvedValue(
+      jsonResponse(201, { key: 'APP', name: 'App', restricted: true, can_write: true }),
+    );
+    const result = await tool('wiki.create_space').run(clientWith(fetchMock), { key: 'APP', name: 'App' });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ key: 'APP', name: 'App' }) });
+    expect(result).toEqual({ key: 'APP', name: 'App', restricted: true, can_write: true });
   });
 
   it('asks for archived spaces only when told to', async () => {

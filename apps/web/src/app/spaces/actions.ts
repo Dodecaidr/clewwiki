@@ -10,6 +10,7 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import { createPage } from '@/lib/pages/service';
 import { probeRepository } from '@/lib/repository/git';
 import { repositorySettingsSchema } from '@/lib/repository/settings';
+import { canManageSpace, mayCreateSpaces } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import {
   spaceDescriptionSchema,
@@ -69,8 +70,8 @@ export async function createSpaceAction(
   _previous: SpaceFormState,
   formData: FormData,
 ): Promise<SpaceFormState> {
-  const session = await requireAdmin();
-  if (!session) return { error: 'forbidden' };
+  const session = await getWriterSession();
+  if (!session || !mayCreateSpaces(session)) return { error: 'forbidden' };
 
   const parsed = createSchema.safeParse({
     key: formText(formData, 'key'),
@@ -92,6 +93,8 @@ export async function createSpaceAction(
       name: parsed.data.name,
       description: parsed.data.description,
       icon: parsed.data.icon,
+      // Whoever makes a space runs it; an administrator runs them all already.
+      managerId: session.role === 'admin' ? undefined : session.userId,
     });
     key = space.key;
   } catch (error) {
@@ -114,7 +117,7 @@ export async function updateSpaceAction(
   _previous: SpaceFormState,
   formData: FormData,
 ): Promise<SpaceFormState> {
-  const session = await requireAdmin();
+  const session = await getWriterSession();
   if (!session) return { error: 'forbidden' };
 
   const parsed = updateSchema.safeParse({
@@ -131,6 +134,7 @@ export async function updateSpaceAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
   try {
     await updateSpace({
@@ -154,7 +158,7 @@ export async function setSpaceArchivedAction(
   _previous: SpaceFormState,
   formData: FormData,
 ): Promise<SpaceFormState> {
-  const session = await requireAdmin();
+  const session = await getWriterSession();
   if (!session) return { error: 'forbidden' };
 
   const parsed = z
@@ -164,6 +168,7 @@ export async function setSpaceArchivedAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
   try {
     await setSpaceArchived({
@@ -197,7 +202,7 @@ export async function setRulesPageAction(
   _previous: SpaceFormState,
   formData: FormData,
 ): Promise<SpaceFormState> {
-  const session = await requireAdmin();
+  const session = await getWriterSession();
   if (!session) return { error: 'forbidden' };
 
   const parsed = z
@@ -213,6 +218,7 @@ export async function setRulesPageAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
   try {
     await updateSpace({
@@ -242,7 +248,7 @@ export async function createRulesPageAction(
   _previous: SpaceFormState,
   formData: FormData,
 ): Promise<SpaceFormState> {
-  const session = await requireAdmin();
+  const session = await getWriterSession();
   if (!session) return { error: 'forbidden' };
 
   const parsed = z
@@ -252,6 +258,7 @@ export async function createRulesPageAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
   if (space.archivedAt !== null) return { error: 'conflict' };
 
   const template = rulesTemplate(parsed.data.locale);
@@ -384,12 +391,15 @@ export async function testRepositoryAction(
 
 const accessSchema = z.object({
   spaceKey: z.string().trim().min(1).max(20),
-  restricted: z.boolean(),
-  userIds: z.array(z.string().min(1).max(200)).max(MAX_SPACE_MEMBERS),
+  // What everybody who is not listed gets: writing, reading, or nothing at all.
+  everyone: z.enum(['editor', 'viewer', 'none']),
+  members: z
+    .array(z.object({ userId: z.string().min(1).max(200), role: z.enum(['admin', 'editor', 'viewer']) }))
+    .max(MAX_SPACE_MEMBERS),
 });
 
 /**
- * Who can see a space. An administrator's act.
+ * Who can see a space and what they may do in it. For whoever runs the space.
  *
  * The member list is saved before the restriction is switched on and the
  * restriction is lifted before the list is changed, so there is no moment at
@@ -400,36 +410,42 @@ export async function saveSpaceAccessAction(
   formData: FormData,
 ): Promise<SpaceFormState> {
   const session = await getWriterSession();
-  if (!session || session.role !== 'admin') return { error: 'forbidden' };
+  if (!session) return { error: 'forbidden' };
 
   const parsed = accessSchema.safeParse({
     spaceKey: formText(formData, 'spaceKey'),
-    restricted: formData.get('restricted') === 'on',
-    userIds: formData.getAll('member').filter((value): value is string => typeof value === 'string'),
+    everyone: formText(formData, 'everyone'),
+    members: [...formData.entries()]
+      .filter(([name, value]) => name.startsWith('member:') && value !== 'none')
+      .map(([name, value]) => ({ userId: name.slice('member:'.length), role: value })),
   });
   if (!parsed.success) return { error: 'validation', message: parsed.error.issues[0]?.message };
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
+  const closing = parsed.data.everyone === 'none';
   const actor = { type: 'user' as const, id: session.userId };
   const setMembers = () =>
     setSpaceMembers({
       workspaceId: session.workspace.id,
       spaceId: space.id,
       actor,
-      userIds: parsed.data.userIds,
+      userIds: parsed.data.members.map((member) => member.userId),
+      roles: Object.fromEntries(parsed.data.members.map((member) => [member.userId, member.role])),
     });
   const setRestricted = () =>
     updateSpace({
       workspaceId: session.workspace.id,
       spaceId: space.id,
       actor,
-      restricted: parsed.data.restricted,
+      restricted: closing,
+      defaultRole: parsed.data.everyone === 'none' ? undefined : parsed.data.everyone,
     });
 
   try {
-    if (parsed.data.restricted) {
+    if (closing) {
       await setMembers();
       await setRestricted();
     } else {

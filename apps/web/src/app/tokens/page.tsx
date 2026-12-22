@@ -2,12 +2,13 @@ import { redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { RevokeButton } from './revoke-button';
+import { RevokeButton, TakeOverButton } from './revoke-button';
 import { TokenForm } from './token-form';
 import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { listAgentTokens } from '@/lib/agent-tokens';
 import { classifyTokenLifecycle } from '@/lib/agent-token-crypto';
+import { grantableScopes, mayConnectAgents } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { assertSameWorkspace } from '@/lib/workspace';
 import { formatDateTime } from '@/lib/utils';
@@ -29,8 +30,10 @@ export default async function TokensPage() {
   const t = await getTranslations('tokens');
   const format = await getFormatter();
   const isAdmin = session.role === 'admin';
+  const mayConnect = mayConnectAgents(session);
   const [tokens, spaces] = await Promise.all([
-    listAgentTokens(session.workspace.id),
+    // An administrator answers for all of them; everybody else sees their own.
+    listAgentTokens(session.workspace.id, isAdmin ? {} : { ownerId: session.userId }),
     findSpaces(session, { includeArchived: true }),
   ]);
   const spaceKeyById = new Map(spaces.map((space) => [space.id, space.key]));
@@ -55,7 +58,7 @@ export default async function TokensPage() {
         <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
       </div>
 
-      {isAdmin ? (
+      {mayConnect ? (
         <Card>
           <CardHeader>
             <CardTitle>{t('createHeading')}</CardTitle>
@@ -63,11 +66,13 @@ export default async function TokensPage() {
           <CardBody>
             <TokenForm
               spaces={spaces.map((space) => ({ id: space.id, key: space.key, name: space.name }))}
+              scopes={grantableScopes(session)}
+              isAdmin={isAdmin}
             />
           </CardBody>
         </Card>
       ) : (
-        <Alert>{t('adminOnly')}</Alert>
+        <Alert>{t('notAllowed')}</Alert>
       )}
 
       <Card>
@@ -77,13 +82,14 @@ export default async function TokensPage() {
         </CardHeader>
         <CardBody>
           {tokens.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('listEmpty')}</p>
+            <p className="text-sm text-muted-foreground">{isAdmin ? t('listEmpty') : t('listEmptyOwn')}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[46rem] border-collapse text-sm">
+              <table className="w-full min-w-[56rem] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="py-2 pr-4 font-medium">{t('columnName')}</th>
+                    <th className="py-2 pr-4 font-medium">{t('columnOwner')}</th>
                     <th className="py-2 pr-4 font-medium">{t('columnScopes')}</th>
                     <th className="py-2 pr-4 font-medium">{t('columnSpaces')}</th>
                     <th className="py-2 pr-4 font-medium">{t('columnCreated')}</th>
@@ -99,6 +105,9 @@ export default async function TokensPage() {
                     return (
                       <tr key={token.id} className="border-b border-border/60 last:border-0">
                         <td className="py-3 pr-4 font-medium">{token.name}</td>
+                        <td className="py-3 pr-4 text-muted-foreground">
+                          {token.binding === 'standalone' ? t('ownerNone') : (token.ownerName ?? t('ownerGone'))}
+                        </td>
                         <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
                           {token.scopes.join(', ') || '—'}
                         </td>
@@ -118,10 +127,21 @@ export default async function TokensPage() {
                         <td className="py-3 pr-4 text-muted-foreground">
                           {formatDateTime(format, token.lastUsedAt) ?? t('never')}
                         </td>
-                        <td className="py-3 pr-4">{statusLabel[state]}</td>
+                        <td className="py-3 pr-4">
+                          {state === 'active' && token.stoppedBy !== null ? (
+                            <span className="text-destructive">{t(`stopped_${token.stoppedBy}`)}</span>
+                          ) : (
+                            statusLabel[state]
+                          )}
+                        </td>
                         <td className="py-3">
-                          {isAdmin && state === 'active' ? (
-                            <RevokeButton tokenId={token.id} tokenName={token.name} />
+                          {state === 'active' ? (
+                            <div className="flex flex-wrap gap-2">
+                              {isAdmin && token.ownerId !== session.userId ? (
+                                <TakeOverButton tokenId={token.id} tokenName={token.name} />
+                              ) : null}
+                              <RevokeButton tokenId={token.id} tokenName={token.name} />
+                            </div>
                           ) : null}
                         </td>
                       </tr>

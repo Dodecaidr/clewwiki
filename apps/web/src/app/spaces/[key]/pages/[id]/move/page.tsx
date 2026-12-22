@@ -7,7 +7,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/field';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { lastSegment } from '@/lib/pages/paths';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
@@ -53,7 +53,7 @@ export default async function MovePage({ params, searchParams }: Props) {
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
 

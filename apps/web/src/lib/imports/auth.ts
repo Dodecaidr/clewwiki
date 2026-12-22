@@ -6,7 +6,8 @@ import { auth } from '../auth';
 import { checkSessionMutation, checkUploadMutation } from '../csrf';
 import { getAuthBaseUrl } from '../env';
 import { apiError } from '../api-response';
-import { visibleSpaceIdsForUser } from '../spaces/visibility';
+import { narrowToWritable } from '../api-auth';
+import { spaceRightsForUser } from '../spaces/visibility';
 import { chosenOrgFromCookieHeader, getActiveMembership, getWorkspaceById } from '../workspace';
 import type { ImportActor } from './service';
 import type { UserIdentity } from '../api-auth';
@@ -92,7 +93,8 @@ export async function authorizeImportRequest(
 
   return {
     ok: true,
-    identity: {
+    // An import only ever writes, so it sees what this person may write to.
+    identity: narrowToWritable({
       type: 'user',
       userId: session.user.id,
       email: session.user.email,
@@ -100,8 +102,9 @@ export async function authorizeImportRequest(
       role: membership.role,
       workspaceId: workspace.id,
       workspace,
-      spaceIds: await visibleSpaceIdsForUser(workspace.id, session.user.id, membership.role),
-    },
+      canCreateSpaces: membership.canCreateSpaces,
+      ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
+    }),
     actor: { type: 'user', id: session.user.id },
     workspaceId: workspace.id,
   };

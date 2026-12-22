@@ -169,6 +169,13 @@
       "when": 1791191172420,
       "tag": "0023_development",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797958728701,
+      "tag": "0024_roles_and_owners",
+      "breakpoints": true
     }
   ]
 }

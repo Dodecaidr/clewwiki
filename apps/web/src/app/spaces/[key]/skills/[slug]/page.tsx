@@ -12,6 +12,7 @@ import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
+import { canManageSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, skillInstallPath } from '@/lib/skills/install';
 import { skillMarkdown } from '@/lib/skills/serialize';
@@ -128,7 +129,7 @@ export default async function SkillPage({ params }: Props) {
         <PageBody html={html} />
       )}
 
-      {session.role === 'admin' ? (
+      {canManageSpace(session, space.id) ? (
         <Card>
           <CardHeader>
             <CardTitle>{t('deleteHeading')}</CardTitle>

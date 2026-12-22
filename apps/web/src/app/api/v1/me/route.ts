@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { authenticateRequest, requireScopes, requireWorkspace } from '@/lib/api-auth';
+import { mayWriteSpace } from '@/lib/pages-api';
+import { mayCreateSpaces } from '@/lib/roles';
 import { listSpaces } from '@/lib/spaces/service';
 import { getWorkspaceById } from '@/lib/workspace';
 
@@ -42,12 +44,16 @@ export async function GET(request: Request) {
     includeArchived: true,
     spaceIds: identity.spaceIds,
   });
+  const mayCreate =
+    identity.type === 'user' ? mayCreateSpaces(identity) : identity.scopes.includes('spaces:create');
   const spaceAccess = {
+    can_create: mayCreate,
     all: identity.spaceIds === null,
     spaces: reachable.map((space) => ({
       key: space.key,
       name: space.name,
       archived: space.archivedAt !== null,
+      can_write: space.archivedAt === null && mayWriteSpace(identity, space.id),
     })),
   };
 

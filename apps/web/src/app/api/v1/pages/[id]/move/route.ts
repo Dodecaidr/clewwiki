@@ -60,7 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const mismatch = requireWorkspace(auth.identity, existing.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const target = await resolveSpaceParam(auth.identity, parsed.data.space);
     if (!target.ok) return target.response;

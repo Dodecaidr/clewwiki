@@ -6,11 +6,12 @@ import type { MembershipRole, Workspace } from '@clewwiki/db';
 
 import { extractBearerToken } from './agent-token-crypto';
 import { lookupAgentToken, touchAgentToken } from './agent-tokens';
+import type { AgentTokenRejection } from './agent-tokens';
 import { auth } from './auth';
 import { recordAudit } from './audit';
 import { getAuditSampler } from './audit-sampler';
 import { checkFileUploadMutation, checkImageUploadMutation, checkSessionMutation } from './csrf';
-import { visibleSpaceIdsForUser } from './spaces/visibility';
+import { spaceRightsForUser } from './spaces/visibility';
 import { getAgentRateLimitMax, getAgentRateLimitWindowSeconds, getAuthBaseUrl } from './env';
 import { TokenBucketRateLimiter } from './rate-limit';
 import { hasAllScopes } from './scopes';
@@ -32,6 +33,13 @@ export interface UserIdentity {
    * checks a resource's space against the caller already enforces it.
    */
   spaceIds: string[] | null;
+  /** Of those, the ones they may change; see `narrowToWritable`. */
+  writableSpaceIds: string[] | null;
+  /** The spaces they run without being an administrator of the workspace. */
+  managedSpaceIds: string[];
+  canCreateSpaces: boolean;
+  /** Set once the identity has been narrowed: everything the caller can see. */
+  readableSpaceIds?: string[] | null;
 }
 
 export interface AgentIdentity {
@@ -48,6 +56,11 @@ export interface AgentIdentity {
    * workspace.
    */
   spaceIds: string[] | null;
+  /** Of those, the ones its owner may change; see `narrowToWritable`. */
+  writableSpaceIds: string[] | null;
+  /** The person the token answers to, or `null` for one from before owners. */
+  ownerId: string | null;
+  readableSpaceIds?: string[] | null;
 }
 
 export type ApiIdentity = UserIdentity | AgentIdentity;
@@ -159,9 +172,24 @@ async function authenticateSession(request: Request, options: AuthenticateOption
       role: membership.role,
       workspaceId: workspace.id,
       workspace,
-      spaceIds: await visibleSpaceIdsForUser(workspace.id, session.user.id, membership.role),
+      canCreateSpaces: membership.canCreateSpaces,
+      ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
     },
   };
+}
+
+/**
+ * Whoever presents the secret of a token whose owner has left is told so: they
+ * hold the token, and "invalid" would send them to check for a typing mistake.
+ */
+function rejectionMessage(reason: AgentTokenRejection): string {
+  if (reason === 'owner_gone') {
+    return 'The person this token belongs to is no longer in the organization. An administrator can take the token over.';
+  }
+  if (reason === 'owner_not_allowed') {
+    return 'The person this token belongs to may no longer connect agents. An administrator can allow it again.';
+  }
+  return 'Invalid or expired token';
 }
 
 async function authenticateAgent(request: Request, presented: string): Promise<AuthResult> {
@@ -189,7 +217,7 @@ async function authenticateAgent(request: Request, presented: string): Promise<A
     }
     return {
       ok: false,
-      response: errorResponse(401, 'invalid_token', 'Invalid or expired token', UNAUTHORIZED_HEADERS),
+      response: errorResponse(401, 'invalid_token', rejectionMessage(lookup.reason), UNAUTHORIZED_HEADERS),
     };
   }
 
@@ -252,6 +280,8 @@ async function authenticateAgent(request: Request, presented: string): Promise<A
       workspaceId: workspace.id,
       workspace,
       spaceIds: lookup.spaceIds,
+      writableSpaceIds: lookup.writableSpaceIds,
+      ownerId: lookup.record.ownerId,
     },
   };
 }
@@ -302,5 +332,28 @@ export function canSeeSpace(identity: ApiIdentity, spaceId: string): boolean {
  */
 export function requireSpace(identity: ApiIdentity, resourceSpaceId: string): NextResponse | null {
   if (canSeeSpace(identity, resourceSpaceId)) return null;
+  if (isReadOnlySpace(identity, resourceSpaceId)) return readOnlySpaceResponse();
   return errorResponse(404, 'not_found', 'Resource not found');
+}
+
+/**
+ * The identity of a caller about to write: it sees only the spaces it may
+ * change. Everything a handler looks up is checked against `spaceIds`, so a
+ * space the caller only reads falls out of every write the way a hidden one
+ * does, and no handler has to ask a second question.
+ */
+export function narrowToWritable<T extends ApiIdentity>(identity: T): T {
+  return { ...identity, spaceIds: identity.writableSpaceIds, readableSpaceIds: identity.spaceIds };
+}
+
+/** True when a narrowed caller can read the space and is only refused the write. */
+export function isReadOnlySpace(identity: ApiIdentity, spaceId: string): boolean {
+  const readable = identity.readableSpaceIds;
+  if (readable === undefined || canSeeSpace(identity, spaceId)) return false;
+  return readable === null || readable.includes(spaceId);
+}
+
+/** They can see the space, so there is nothing to hide: the answer says what is wrong. */
+export function readOnlySpaceResponse(): NextResponse {
+  return errorResponse(403, 'forbidden', 'This space is read-only for you');
 }

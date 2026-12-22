@@ -35,7 +35,7 @@ export async function GET(
     const mismatch = requireWorkspace(auth.identity, page.workspaceId);
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
-    if (hidden) return apiError(404, 'not_found', 'Page not found');
+    if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
     const revision = await getRevision(auth.workspaceId, page.id, parsed.data.version);
     if (!revision) return apiError(404, 'not_found', 'Version not found');

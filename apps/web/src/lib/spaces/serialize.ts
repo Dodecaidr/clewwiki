@@ -20,6 +20,10 @@ export interface SpaceResource {
   archived: boolean;
   /** True when only members and workspace administrators can see the space. */
   restricted: boolean;
+  /** What an open space gives an editor who is not listed in it. */
+  default_role: 'editor' | 'viewer';
+  /** Whether the caller may change anything here; absent where nobody was asked. */
+  can_write?: boolean;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -31,6 +35,7 @@ export interface SpaceResource {
 
 export interface SerializeSpaceOptions {
   includeRepository?: boolean;
+  canWrite?: boolean;
 }
 
 export function toSpaceResource(
@@ -47,11 +52,13 @@ export function toSpaceResource(
     rules_page_id: space.rulesPageId,
     archived: space.archivedAt !== null,
     restricted: space.restricted,
+    default_role: space.defaultRole,
     archived_at: space.archivedAt?.toISOString() ?? null,
     created_at: space.createdAt.toISOString(),
     updated_at: space.updatedAt.toISOString(),
     has_repository: repository !== null,
   };
+  if (options.canWrite !== undefined) resource.can_write = options.canWrite;
   if (options.includeRepository) {
     resource.repository = repository
       ? {

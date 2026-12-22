@@ -8,7 +8,6 @@ import { PageTree } from '@/components/page-tree';
 import type { PageTreeItem } from '@/components/page-tree';
 import { buttonVariants } from '@/components/ui/button';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
 import { getStaleAnchorCounts } from '@/lib/anchors/service';
 import { getActiveClaimsByPage } from '@/lib/claims/service';
 import { countOpenDiscussions } from '@/lib/discussions/service';
@@ -18,6 +17,7 @@ import type { ClaimRecord } from '@/lib/claims/service';
 import { getPageTree } from '@/lib/pages/service';
 import { TREE_KIND_COOKIE, readTreeKind } from '@/lib/pages/tree-filter';
 import type { PageTreeNode } from '@/lib/pages/service';
+import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import {
   newSpacePageHref,
@@ -163,7 +163,7 @@ export default async function SpaceLayout({
           >
             {ts('exportZipWithFiles')}
           </a>
-          {session.role === 'admin' ? (
+          {canManageSpace(session, space.id) ? (
             <Link
               href={spaceSettingsHref(space.key)}
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -250,7 +250,7 @@ export default async function SpaceLayout({
             >
               {t('treeHeading')}
             </Link>
-            {space.archivedAt || !canWrite(session.role) ? null : (
+            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
               <Link
                 href={newSpacePageHref(space.key)}
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}

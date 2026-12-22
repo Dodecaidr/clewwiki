@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { isPageServiceError } from '@/lib/pages/errors';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { createSkill, deleteSkill, updateSkill } from '@/lib/skills/service';
 import { spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
@@ -166,7 +167,7 @@ export async function deleteSkillAction(
   formData: FormData,
 ): Promise<SkillFormState> {
   const session = await getWriterSession();
-  if (!session || session.role !== 'admin') return { error: 'forbidden' };
+  if (!session) return { error: 'forbidden' };
 
   const parsed = z
     .object({ spaceKey: z.string().min(1).max(20), slug: z.string().min(1).max(200) })
@@ -175,6 +176,7 @@ export async function deleteSkillAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
+  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
 
   try {
     await deleteSkill({

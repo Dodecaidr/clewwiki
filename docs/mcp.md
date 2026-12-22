@@ -29,13 +29,17 @@ An agent token belongs to exactly one workspace and carries a scope set:
 |---|---|
 | `pages:read` | `wiki.list_spaces`, `wiki.format_guide`, `wiki.get_rules`, `wiki.list_skills`, `wiki.get_skill`, `wiki.search`, `wiki.get_page`, `wiki.list_pages`, `wiki.get_presence`, `wiki.list_discussions`, `wiki.get_discussion`, `wiki.check_inbox`, `wiki.mark_inbox_read`, `wiki.list_changes`, `wiki.get_review`, `wiki.diff_page`, `wiki.list_comments` |
 | `pages:write` | `wiki.create_page`, `wiki.claim`, `wiki.renew_claim`, `wiki.write_page`, `wiki.release_claim`, `wiki.post_note`, `wiki.open_discussion`, `wiki.post_discussion_message`, `wiki.resolve_discussion`, `wiki.post_comment`, `wiki.resolve_comment`, `wiki.check_anchors`, `wiki.link_docs`. Over REST also `POST`/`PATCH` on a space's skills, and `DELETE /api/v1/discussions/{id}`. |
+| `spaces:create` | `wiki.create_space`. Works only when the token has no space list and its owner may create spaces. |
 | `pages:delete` | No tool. `DELETE /api/v1/pages/{id}`, `DELETE /api/v1/images/{imageId}`, `POST /api/v1/pages/{id}/move` (to another space) and `DELETE /api/v1/spaces/{key}/skills/{slug}` over REST, together with `pages:write`. |
 
-**Restricted spaces and tokens.** A space can be restricted to its members, and
-members are people. A token is not a member of anything: it reaches the spaces on
-its own list, or every space of the workspace — restricted ones included — when
-it has no list. An agent that should not see a restricted space is given a token
-limited to the spaces it works in, which is what `wiki.list_spaces` then shows it.
+**A token and its owner.** A token belongs to a person and can do no more than
+that person can at the moment of the request: its scopes, cut down to what the
+owner's role allows, in the spaces the owner sees, and writing only where the
+owner writes. `can_write` in `wiki.list_spaces` says which those are. When the
+owner leaves the organization or may no longer connect agents, the token is
+answered `401` with the reason. A token issued before tokens had owners is
+limited by its own scopes and list of spaces only, and reaches restricted spaces
+when it has no list; an administrator can take it over on **Agent tokens**.
 
 The discussion tools deliberately introduce **no scope of their own**. A
 discussion is content of the space: it is written by the people and agents who
@@ -151,6 +155,14 @@ read while anchors are being checked. It is the instance's own dependency
 failing rather than anything the caller did, and the MCP boundary reports it
 as `REPOSITORY_UNAVAILABLE` with a fixed message and no git output — there is
 no tool input that could have avoided it and none that would fix it.
+
+### wiki.create_space
+
+Create a space for a project that has none: `key` (2 to 10 letters or digits,
+fixed for good), `name` and an optional `description`. The space is restricted,
+and the person the token belongs to runs it and can open it to others. One
+person's agents can have five such spaces in use; the next is `CONFLICT` until
+one is archived. Without the scope or the owner's permission it is `FORBIDDEN`.
 
 ### wiki.list_spaces
 

@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import { SkillForm } from '../skill-form';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -30,7 +30,7 @@ export default async function NewSkillPage({ params }: { params: Promise<{ key: 
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWrite(session.role)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
 

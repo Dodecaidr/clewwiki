@@ -16,7 +16,6 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { loginHref } from '@/lib/login-href';
-import { canWrite } from '@/lib/roles';
 import { getFallbackShare, listAnchorsForPage } from '@/lib/anchors/service';
 import { imageHref, referencedImageIds } from '@/lib/images/detect';
 import { listImagesForPage } from '@/lib/images/service';
@@ -36,6 +35,7 @@ import { splitParagraphs } from '@clewwiki/content/paragraphs';
 import { CommentableBody } from '@/components/commentable-body';
 import { CommentsPanel } from '@/components/comments-panel';
 import { readRepositorySettings } from '@/lib/repository/settings';
+import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
 import { getIssueSummaries } from '@/lib/trackers/service';
@@ -342,7 +342,7 @@ export default async function PageView({ params }: Props) {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canWrite(session.role) ? (
+            {canWriteSpace(session, space.id) ? (
               <Link
                 href={spacePageEditHref(space.key, page.id)}
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -350,7 +350,7 @@ export default async function PageView({ params }: Props) {
                 {t('edit')}
               </Link>
             ) : null}
-            {space.archivedAt || !canWrite(session.role) ? null : (
+            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
               <Link
                 href={newSpacePageHref(space.key, page.id)}
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -360,7 +360,7 @@ export default async function PageView({ params }: Props) {
             )}
             {/* Prefilled with this page, so a question about it is attached to
                 it rather than to the space in general. */}
-            {space.archivedAt || !canWrite(session.role) ? null : (
+            {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
               <Link
                 href={newSpaceDiscussionHref(space.key, page.id)}
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -416,7 +416,7 @@ export default async function PageView({ params }: Props) {
 
             {/* A link to a screen, not an action: a move asks where to, and
                 says what changes, before anything happens. */}
-            {canWrite(session.role) ? (
+            {canWriteSpace(session, space.id) ? (
               <>
                 <Link
                   href={spacePageMoveHref(space.key, page.id)}
@@ -548,7 +548,7 @@ export default async function PageView({ params }: Props) {
 
       {page.body.trim() === '' ? (
         <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
-      ) : space.archivedAt || !canWrite(session.role) ? (
+      ) : space.archivedAt || !canWriteSpace(session, space.id) ? (
         <PageBody html={html} />
       ) : (
         <CommentableBody
@@ -596,8 +596,8 @@ export default async function PageView({ params }: Props) {
       <FilesPanel
         pageId={page.id}
         files={fileItems}
-        canUpload={filesEnabled() && !space.archivedAt && canWrite(session.role)}
-        canWrite={!space.archivedAt && canWrite(session.role)}
+        canUpload={filesEnabled() && !space.archivedAt && canWriteSpace(session, space.id)}
+        canWrite={!space.archivedAt && canWriteSpace(session, space.id)}
         watching={watchingPage}
         labels={{
           heading: tf('heading'),
@@ -636,12 +636,12 @@ export default async function PageView({ params }: Props) {
         version={page.version}
         open={openThreads}
         resolved={resolvedThreads}
-        viewer={{ userId: session.userId, isAdmin: session.role === 'admin', canWrite: canWrite(session.role) }}
-        canComment={!space.archivedAt && canWrite(session.role)}
+        viewer={{ userId: session.userId, isAdmin: canManageSpace(session, space.id), canWrite: canWriteSpace(session, space.id) }}
+        canComment={!space.archivedAt && canWriteSpace(session, space.id)}
       />
 
       <AnchorPanel
-        readOnly={!canWrite(session.role)}
+        readOnly={!canWriteSpace(session, space.id)}
         pageId={page.id}
         anchors={anchorItems}
         labels={anchorLabels}
@@ -654,7 +654,7 @@ export default async function PageView({ params }: Props) {
       />
 
       <ImagePanel
-        readOnly={!canWrite(session.role)}
+        readOnly={!canWriteSpace(session, space.id)}
         images={pageImages.map((image) => ({
           imageId: image.id,
           url: imageHref(image.id),

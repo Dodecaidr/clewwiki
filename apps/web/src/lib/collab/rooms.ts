@@ -794,6 +794,22 @@ export async function closeRoomsInSpace(spaceId: string): Promise<number> {
 }
 
 /**
+ * Ends one person's part in every live session of a workspace after what they
+ * may do there has narrowed. Their browser reconnects and is authorised again,
+ * which is where somebody who may no longer write is turned away.
+ */
+export async function disconnectUser(workspaceId: string, userId: string): Promise<void> {
+  for (const room of [...rooms().values()]) {
+    if (room.workspaceId !== workspaceId) continue;
+    for (const client of [...room.clients.values()]) {
+      if (client.user.id !== userId) continue;
+      await leaveRoom(room.pageId, client.id);
+      client.close();
+    }
+  }
+}
+
+/**
  * Ends the sessions of particular pages, keeping what was typed — for pages
  * that have gone to another space. A room remembers the space it was opened in
  * and the people it let in there; both are out of date once the page has moved,
