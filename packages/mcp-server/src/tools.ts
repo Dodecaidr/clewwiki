@@ -533,6 +533,11 @@ const writePage = defineTool({
     body: z.string().max(1_000_000).describe('The full new body of the page.'),
     title: z.string().min(1).max(300).optional().describe('Replaces the page title.'),
     summary: z.string().max(2_000).nullish().describe('Replaces the page summary.'),
+    note: z
+      .string()
+      .max(300)
+      .optional()
+      .describe('One line on what you changed and why. People see it in the page history.'),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   async run(client, args) {
@@ -545,6 +550,7 @@ const writePage = defineTool({
         body: args.body,
         ...(args.title !== undefined ? { title: args.title } : {}),
         ...(args.summary !== undefined ? { summary: args.summary } : {}),
+        ...(args.note !== undefined ? { note: args.note } : {}),
       },
     });
   },

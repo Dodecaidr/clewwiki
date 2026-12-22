@@ -374,6 +374,47 @@
 }
 
 /*
+ * Marks of a comparison between two versions. Underlined and struck through as
+ * well as coloured, so the difference does not rest on telling green from red.
+ */
+.diff-ins,
+.diff-del {
+  border-radius: 0.2em;
+  padding-inline: 0.1em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.diff-ins {
+  background-color: color-mix(in oklab, var(--color-success) 20%, transparent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.diff-del {
+  background-color: color-mix(in oklab, var(--color-destructive) 16%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+/* A whole block: the edge says it, underlining every word of it would not help. */
+.diff-block {
+  display: block;
+  border-left: 3px solid var(--color-success);
+  padding: 0.25rem 0.75rem;
+}
+.change-current {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 3px;
+}
+.diff-block.diff-ins {
+  background-color: color-mix(in oklab, var(--color-success) 9%, transparent);
+  text-decoration: none;
+}
+.diff-block.diff-del {
+  border-left-color: var(--color-destructive);
+  background-color: color-mix(in oklab, var(--color-destructive) 8%, transparent);
+}
+
+/*
  * Charts: server-rendered SVG. Every mark carries a class, and these rules
  * map the classes onto the theme, so one SVG reads in light and dark.
  */

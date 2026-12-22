@@ -3,7 +3,8 @@ import 'server-only';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { claims, pageComments, pageRevisions, pageReviews, pages, spaces } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
-import type { ActorKind, PageKind } from '@clewwiki/db';
+import { diffText, splitLines } from '@clewwiki/content/diff';
+import type { ActorKind, PageKind, RevisionOrigin } from '@clewwiki/db';
 
 import { computeContentHash } from './content';
 import { assertValidContentBlocks } from './content-blocks';
@@ -369,6 +370,13 @@ export async function listRevisions(
     contentHash: string;
     authorType: ActorKind;
     authorId: string;
+    path: string | null;
+    movedFrom: string | null;
+    note: string | null;
+    origin: RevisionOrigin | null;
+    restoredFrom: number | null;
+    linesAdded: number | null;
+    linesRemoved: number | null;
     createdAt: Date;
   }>
 > {
@@ -385,12 +393,28 @@ export async function listRevisions(
       contentHash: pageRevisions.contentHash,
       authorType: pageRevisions.authorType,
       authorId: pageRevisions.authorId,
+      path: pageRevisions.path,
+      movedFrom: pageRevisions.movedFrom,
+      note: pageRevisions.note,
+      origin: pageRevisions.origin,
+      restoredFrom: pageRevisions.restoredFrom,
+      linesAdded: pageRevisions.linesAdded,
+      linesRemoved: pageRevisions.linesRemoved,
       createdAt: pageRevisions.createdAt,
     })
     .from(pageRevisions)
     .where(eq(pageRevisions.pageId, pageId))
     .orderBy(desc(pageRevisions.version))
     .limit(limit);
+}
+
+/** Longest description of a change. One line in a list, not a second page. */
+export const MAX_REVISION_NOTE_LENGTH = 300;
+
+/** One line of text, or null. */
+export function normalizeRevisionNote(raw: string | null | undefined): string | null {
+  const note = (raw ?? '').replace(/\s+/g, ' ').trim();
+  return note === '' ? null : note.slice(0, MAX_REVISION_NOTE_LENGTH);
 }
 
 export interface RevisionRecord {
@@ -402,6 +426,9 @@ export interface RevisionRecord {
   contentHash: string;
   authorType: ActorKind;
   authorId: string;
+  path: string | null;
+  movedFrom: string | null;
+  note: string | null;
   createdAt: Date;
 }
 
@@ -427,6 +454,9 @@ export async function getRevision(
       contentHash: pageRevisions.contentHash,
       authorType: pageRevisions.authorType,
       authorId: pageRevisions.authorId,
+      path: pageRevisions.path,
+      movedFrom: pageRevisions.movedFrom,
+      note: pageRevisions.note,
       createdAt: pageRevisions.createdAt,
     })
     .from(pageRevisions)
@@ -468,6 +498,9 @@ export interface CreatePageInput {
    * the transaction that creates it.
    */
   linkToPageId?: string | null;
+  /** Why, in the author's words. Shown in the history. */
+  note?: string | null;
+  origin?: RevisionOrigin;
 }
 
 /** Where a new page goes, before its segment is known to be free. */
@@ -681,6 +714,11 @@ export async function createPage(input: CreatePageInput): Promise<PageRecord> {
         contentHash: inserted.contentHash,
         authorType: input.actor.type,
         authorId: input.actor.id,
+        path: inserted.path,
+        note: normalizeRevisionNote(input.note),
+        origin: input.origin ?? null,
+        linesAdded: splitLines(inserted.body).length,
+        linesRemoved: 0,
       });
 
       await recordAudit(
@@ -794,6 +832,13 @@ export interface UpdatePageInput {
    * claim is checked against the caller.
    */
   claimActor?: PageActor;
+  /** Why, in the author's words. Shown in the history. */
+  note?: string | null;
+  origin?: RevisionOrigin;
+  /** The version whose content this write brings back. */
+  restoredFrom?: number;
+  /** People other than the author who typed what is being saved. */
+  contributors?: string[];
 }
 
 /**
@@ -808,7 +853,12 @@ export interface UpdatePageInput {
 export async function updatePage(input: UpdatePageInput): Promise<PageRecord> {
   try {
     return await runUpdatePage(input);
-  } catch (error) {
+  } catch (caught) {
+    // The database is what keeps two pages off one path: of the page moved here
+    // or of one below it, another page is there already.
+    const error = isUniqueViolation(caught)
+      ? new PageServiceError('conflict', 'Another page is already at this path', { reason: 'path_taken' })
+      : caught;
     if (isPageServiceError(error)) {
       try {
         await recordAudit({
@@ -894,6 +944,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
 
     const version = current.version + 1;
     const now = new Date();
+    const size = diffText(current.body, body, { context: 0 }).stats;
 
     const [updated] = await tx
       .update(pages)
@@ -947,6 +998,14 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       contentHash: updated.contentHash,
       authorType: input.actor.type,
       authorId: input.actor.id,
+      path: updated.path,
+      movedFrom: moved ? current.path : null,
+      note: normalizeRevisionNote(input.note),
+      origin: input.origin ?? null,
+      restoredFrom: input.restoredFrom ?? null,
+      contributors: input.contributors && input.contributors.length > 0 ? input.contributors : null,
+      linesAdded: size.added,
+      linesRemoved: size.removed,
     });
 
     // The holder's own write is not an intervening edit, so the lease moves to

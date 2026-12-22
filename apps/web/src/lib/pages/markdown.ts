@@ -389,6 +389,17 @@ export async function renderMarkdown(
   return String(file);
 }
 
+/** A body as the sanitised tree `renderMarkdown` would write out, for comparing two of them. */
+export async function markdownTree(body: string, labels: RenderLabels = {}): Promise<Root> {
+  const processor = processorFor(labels);
+  return (await processor.run(processor.parse(body))) as Root;
+}
+
+/** Writes out part of such a tree. */
+export function treeToHtml(children: Root['children']): string {
+  return unified().use(rehypeStringify).stringify({ type: 'root', children });
+}
+
 /** True when a body contains at least one Mermaid fence. */
 export function containsMermaid(body: string): boolean {
   return /^[ \t]*```+[ \t]*mermaid\b/m.test(body);

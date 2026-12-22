@@ -54,6 +54,7 @@ const messageSchema = z.discriminatedUnion('kind', [
       state_vector: z.string().min(1).max(100_000),
       title: z.string().trim().min(1).max(300).optional(),
       summary: z.string().max(2_000).nullish(),
+      autosave: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -240,6 +241,7 @@ export async function POST(request: Request, context: RouteContext) {
           stateVector: message.state_vector,
           title: message.title,
           summary: message.summary,
+          autosave: message.autosave,
         });
         const space = await getSpaceById(allowed.workspaceId, result.page.spaceId);
         if (!space) return apiError(404, 'not_found', 'Page not found');

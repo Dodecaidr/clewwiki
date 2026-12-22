@@ -183,6 +183,13 @@
       "when": 1797960545611,
       "tag": "0025_search_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797960885877,
+      "tag": "0026_revision_details",
+      "breakpoints": true
     }
   ]
 }

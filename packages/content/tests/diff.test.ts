@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_EDIT_DISTANCE, diffText, diffWords, splitLines } from '../src/diff';
+import { alignSimilar, MAX_EDIT_DISTANCE, diffText, diffWords, splitLines } from '../src/diff';
 import type { TextDiff } from '../src/diff';
 
 /** Rebuilds both texts from a diff made with unlimited context. */
@@ -172,5 +172,30 @@ describe('diffWords', () => {
     expect(diffWords('The quick brown fox.', '## Deployment')).toBeNull();
     expect(diffWords('', 'text')).toBeNull();
     expect(diffWords('x'.repeat(3_000), `${'x'.repeat(3_000)}y`)).toBeNull();
+  });
+});
+
+describe('pairing rewritten lines', () => {
+  it('pairs a rewritten line with its own and not with the one put in above it', () => {
+    const { hunks } = diffText(
+      'The backup runs every night at two.\n',
+      'Something else entirely, brand new.\nThe backup runs every night at three.\n',
+    );
+    const added = hunks[0]!.lines.filter((line) => line.kind === 'added');
+    expect(added[0]!.segments).toBeUndefined();
+    expect(added[1]!.segments?.filter((part) => part.changed).map((part) => part.text)).toEqual(['three']);
+  });
+
+  it('keeps pairs in order and leaves out what resembles nothing', () => {
+    const same = (a: string, b: string) => (a === b ? 1 : 0);
+    expect(alignSimilar(['a', 'b', 'c'], ['x', 'a', 'c'], same, 0.5)).toEqual([[0, 1], [2, 2]]);
+    expect(alignSimilar(['a', 'b'], ['b', 'a'], same, 0.5)).toHaveLength(1);
+    expect(alignSimilar([], ['a'], same, 0.5)).toEqual([]);
+  });
+
+  it('marks words in a paragraph longer than two thousand characters', () => {
+    const long = 'word '.repeat(600);
+    const { hunks } = diffText(`${long}ten`, `${long}twenty`);
+    expect(hunks[0]!.lines.at(-1)!.segments?.some((part) => part.changed && part.text === 'twenty')).toBe(true);
   });
 });

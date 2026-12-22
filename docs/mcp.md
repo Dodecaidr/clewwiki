@@ -472,12 +472,15 @@ Write a page or a section. Requires a valid claim and the base hash the
 caller last saw.
 
 ```
-input:  { claim_id: string, base_content_hash: string, body: string, title?: string, summary?: string }
+input:  { claim_id: string, base_content_hash: string, body: string, title?: string, summary?: string, note?: string }
 output: { page_id, content_hash, version, updated_at }
 errors: STALE_BASE { current_content_hash, your_base_hash },
         NOT_FOUND (claim expired), FORBIDDEN (claim held by another actor),
         VALIDATION { block_index, line, language, errors, blocks } (invalid chart or mermaid block)
 ```
+
+`note` is one line, up to 300 characters, on what changed and why. People see
+it in the page's version history.
 
 On `STALE_BASE` the caller re-reads the page with `wiki.get_page`, merges,
 and writes again with the new hash. The server never merges on the

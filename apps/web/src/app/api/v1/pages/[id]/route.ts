@@ -12,7 +12,7 @@ import {
 } from '@/lib/pages-api';
 import { getActiveClaimsForPage } from '@/lib/claims/service';
 import { CONTENT_HASH_PATTERN } from '@/lib/pages/content';
-import { deletePage, getPageById, updatePage } from '@/lib/pages/service';
+import { MAX_REVISION_NOTE_LENGTH, deletePage, getPageById, updatePage } from '@/lib/pages/service';
 import { toPageResource } from '@/lib/pages/serialize';
 import { getSpaceById } from '@/lib/spaces/service';
 
@@ -28,6 +28,8 @@ const patchBodySchema = z
     kind: z.enum(['technical', 'human']).optional(),
     parent_id: z.uuid().nullish(),
     path: z.string().min(1).max(512).optional(),
+    /** One line on why, for the page's history. */
+    note: z.string().max(MAX_REVISION_NOTE_LENGTH).nullish(),
     // Both halves of the write protocol. `claim_id` is deliberately not
     // required by the schema: a write with no claim is a protocol violation
     // rather than a malformed request, and the service answers it with the
@@ -137,6 +139,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       path: parsed.data.path,
       claimId: parsed.data.claim_id ?? '',
       baseContentHash: parsed.data.base_content_hash,
+      note: parsed.data.note,
+      origin: 'api',
     });
 
     const [space, linked] = await Promise.all([

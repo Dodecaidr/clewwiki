@@ -571,6 +571,9 @@ export const pages = pgTable(
   ],
 );
 
+/** How a revision came to be written. */
+export type RevisionOrigin = 'editor' | 'autosave' | 'api' | 'import' | 'restored' | 'reverted';
+
 /**
  * Append-only history. One row per write, including the first, so version 1 of
  * a page is recoverable from the same table as every later one.
@@ -589,6 +592,23 @@ export const pageRevisions = pgTable(
     contentHash: text('content_hash').notNull(),
     authorType: actorType('author_type').notNull(),
     authorId: text('author_id').notNull(),
+    /*
+     * What follows is null on revisions written before it was recorded. It is
+     * shown as unknown there, never guessed.
+     */
+    /** Where the page was in the tree as of this version. */
+    path: text('path'),
+    /** Its path before, when this version moved the page itself. */
+    movedFrom: text('moved_from'),
+    /** Why, in the author's words. */
+    note: text('note'),
+    origin: text('origin').$type<RevisionOrigin>(),
+    /** The version whose content was brought back. */
+    restoredFrom: integer('restored_from'),
+    /** People other than the author who typed in the live session it was saved from. */
+    contributors: jsonb('contributors').$type<string[]>(),
+    linesAdded: integer('lines_added'),
+    linesRemoved: integer('lines_removed'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

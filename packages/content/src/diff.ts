@@ -39,7 +39,7 @@ export const MAX_DIFF_LINES = 40_000;
  * and at least this much of the line survived; otherwise marking "what changed"
  * would mark nearly everything and help nobody.
  */
-const MAX_INLINE_LENGTH = 2_000;
+const MAX_INLINE_LENGTH = 10_000;
 const MIN_INLINE_SIMILARITY = 0.4;
 
 export type DiffLineKind = 'context' | 'added' | 'removed';
@@ -97,7 +97,7 @@ export interface DiffOptions {
 
 type EditKind = 'equal' | 'insert' | 'delete';
 
-interface Edit {
+export interface Edit {
   kind: EditKind;
   /** Index into the old sequence; -1 for an insert. */
   oldIndex: number;
@@ -304,9 +304,85 @@ export function diffWords(
   return { removed: removedSegments, added: addedSegments };
 }
 
+/** The edit script of two sequences of strings, for a comparison made elsewhere. */
+export function diffSequence(
+  before: readonly string[],
+  after: readonly string[],
+  limit: number,
+  maxItems: number,
+): { edits: Edit[]; coarse: boolean } {
+  return editScript(before, after, limit, maxItems);
+}
+
+/** A run longer than this on both sides is paired in order rather than by likeness. */
+const MAX_ALIGNED = 80;
+
+/**
+ * Finds which of the removed items each added one replaced: the pairs, in order
+ * on both sides, that are most alike in total. An item that resembles nothing
+ * stays unpaired, so a line inserted above a rewritten one does not take its
+ * place.
+ */
+export function alignSimilar<T>(
+  removed: readonly T[],
+  added: readonly T[],
+  likeness: (a: T, b: T) => number,
+  threshold: number,
+): Array<readonly [number, number]> {
+  const n = removed.length;
+  const m = added.length;
+  if (n === 0 || m === 0) return [];
+  if (n * m > MAX_ALIGNED * MAX_ALIGNED) {
+    return Array.from({ length: Math.min(n, m) }, (_, index) => index)
+      .filter((index) => likeness(removed[index]!, added[index]!) >= threshold)
+      .map((index) => [index, index] as const);
+  }
+  const width = m + 1;
+  const best = new Float64Array((n + 1) * width);
+  const score = new Float64Array(n * m);
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      const alike = likeness(removed[i]!, added[j]!);
+      score[i * m + j] = alike;
+      const paired = alike >= threshold ? alike + best[(i + 1) * width + j + 1]! : -1;
+      best[i * width + j] = Math.max(paired, best[(i + 1) * width + j]!, best[i * width + j + 1]!);
+    }
+  }
+  const pairs: Array<readonly [number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    const alike = score[i * m + j]!;
+    if (alike >= threshold && best[i * width + j] === alike + best[(i + 1) * width + j + 1]!) {
+      pairs.push([i, j]);
+      i += 1;
+      j += 1;
+    } else if (best[i * width + j] === best[(i + 1) * width + j]) i += 1;
+    else j += 1;
+  }
+  return pairs;
+}
+
+/** Shared words over all words: cheap enough to try every pair in a run. */
+function lineLikeness(a: string, b: string): number {
+  const left = tokenize(a).filter((token) => token.trim() !== '');
+  const right = tokenize(b).filter((token) => token.trim() !== '');
+  if (left.length === 0 || right.length === 0) return 0;
+  const counts = new Map<string, number>();
+  for (const token of left) counts.set(token, (counts.get(token) ?? 0) + 1);
+  let shared = 0;
+  for (const token of right) {
+    const count = counts.get(token) ?? 0;
+    if (count === 0) continue;
+    shared += 1;
+    counts.set(token, count - 1);
+  }
+  return (2 * shared) / (left.length + right.length);
+}
+
 /**
  * Pairs each run of removed lines with the run of added lines that follows it,
- * first with first, and marks the words that changed inside each pair.
+ * like with like, and marks the words that changed inside each pair.
  */
 function markRewrittenLines(lines: DiffLine[]): void {
   let index = 0;
@@ -320,10 +396,15 @@ function markRewrittenLines(lines: DiffLine[]): void {
     const addedStart = index;
     while (index < lines.length && lines[index]!.kind === 'added') index += 1;
 
-    const pairs = Math.min(addedStart - removedStart, index - addedStart);
-    for (let pair = 0; pair < pairs; pair += 1) {
-      const removed = lines[removedStart + pair]!;
-      const added = lines[addedStart + pair]!;
+    const pairs = alignSimilar(
+      lines.slice(removedStart, addedStart).map((line) => line.text),
+      lines.slice(addedStart, index).map((line) => line.text),
+      lineLikeness,
+      MIN_INLINE_SIMILARITY,
+    );
+    for (const [from, to] of pairs) {
+      const removed = lines[removedStart + from]!;
+      const added = lines[addedStart + to]!;
       const words = diffWords(removed.text, added.text);
       if (!words) continue;
       removed.segments = words.removed;

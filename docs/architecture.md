@@ -334,7 +334,12 @@ lives in the implementation, not here):
 - `discussion_messages`
 - `agent_write_audit`
 
-`page_revisions` is an append-only version history; ephemeral notes are
+`page_revisions` is an append-only version history. Besides the content it
+records the page's path, the path it was moved from, the author's note, how the
+version came to be written (`origin`), the other people of a live session, and
+the number of lines added and removed. Those columns are null on versions older
+than migration `0026_revision_details` and are shown as unknown. A live session
+saves by a timer; that version belongs to whoever typed last. Ephemeral notes are
 explicitly excluded from it and expire with the claim they are bound to.
 They are called `claim_notes` rather than `agent_notes` because what binds
 them is the claim, and people leave them as well as agents. The write

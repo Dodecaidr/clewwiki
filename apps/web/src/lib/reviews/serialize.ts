@@ -132,6 +132,9 @@ export function toRevisionBodyResource(revision: RevisionRecord) {
     body: revision.body,
     content_hash: revision.contentHash,
     author: { type: revision.authorType, id: revision.authorId },
+    path: revision.path,
+    moved_from: revision.movedFrom,
+    note: revision.note,
     created_at: revision.createdAt.toISOString(),
   };
 }
@@ -168,6 +171,7 @@ export function toVersionDiffResource(result: VersionDiff) {
     to: { version: result.to.version, title: result.to.title, content_hash: result.to.contentHash },
     title_changed: result.titleChanged,
     summary_changed: result.summaryChanged,
+    moved: result.moved,
     ...toDiffResource(result.diff),
   };
 }

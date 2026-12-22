@@ -23,9 +23,26 @@ tagged.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
+- **Two more migrations.** `0025_search_languages` rebuilds the search index and
+  locks the pages table while it does; `0026_revision_details` adds empty columns
+  to the version history.
 
 ### Added
 
+- **A readable version history.** Versions are grouped by day with their author,
+  the number of lines changed and an optional one-line note, and quick saves in a
+  row fold into one line. Pick any two versions to compare, however old.
+- **Three ways to compare versions**: as the page looks, with changed words
+  marked in the text, tables and lists; as Markdown lines; and in two columns.
+  The arrows step from change to change.
+- **Any version can be opened and restored**, not only the last one before an
+  agent's edits. Restoring writes a new version. Over REST:
+  `POST /api/v1/pages/{id}/versions/{version}/restore`, for people only.
+- `note` on a page write, in REST and in `wiki.write_page`: one line on what
+  changed, shown in the history.
+- **A page tree that folds.** It remembers what was open, filters by title, and
+  works from the keyboard. On a phone it opens as a panel.
+- `Ctrl K` or `⌘K` opens search from any screen.
 - **Roles in a space.** A space's **Settings → Access** says what everybody can
   do there (write, only read, or not see it) and names people who get more or
   less, including somebody who runs that one space. Over REST: `default_role` on
@@ -42,6 +59,9 @@ tagged.
 
 ### Changed
 
+- The header is one line. Settings, help and the account are in menus; on a page,
+  everything but editing, adding a subpage and watching is behind `⋯`.
+- Dates are shown in the reader's time zone instead of the server's.
 - *Editor* and *viewer* are called *writer* and *reader* in the interface. The
   API keeps `editor` and `viewer`.
 - Somebody who is not an administrator sees only their own tokens.
@@ -52,6 +72,13 @@ tagged.
 
 ### Fixed
 
+- Search finds Russian words in any form, and treats *е* and *ё* as one letter.
+- Moving a page is part of its history, and reverting an agent's changes moves
+  the page back too, unless the old path is taken.
+- An automatic save in a live session is recorded under the person who typed
+  last and names the others, not under whoever's browser sent it.
+- Moving a page to a path that is taken answers `409` instead of `500`.
+- The history no longer stops at 200 versions.
 - Menus close on a click outside, on Escape and when focus leaves them.
 - Signing in returns to the page that asked for it, and somebody already signed
   in is no longer offered *Sign in*.

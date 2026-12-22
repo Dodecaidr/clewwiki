@@ -173,6 +173,7 @@ export async function POST(request: Request) {
     const { space } = resolved;
 
     const page = await createPage({
+      origin: 'api',
       workspaceId: auth.workspaceId,
       spaceId: space.id,
       actor: auth.actor,

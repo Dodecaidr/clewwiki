@@ -13,6 +13,7 @@ import { DeletePageButton } from './delete-button';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
+import { Alert } from '@/components/ui/card';
 import { CopyItem } from '@/components/copy-item';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
@@ -60,7 +61,10 @@ import { findPage, findSpaceById } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
 
-type Props = { params: Promise<{ key: string; id: string }> };
+type Props = {
+  params: Promise<{ key: string; id: string }>;
+  searchParams: Promise<{ restored?: string }>;
+};
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -132,8 +136,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: loaded?.page.title ?? 'clewwiki' };
 }
 
-export default async function PageView({ params }: Props) {
+export default async function PageView({ params, searchParams }: Props) {
   const { key, id } = await params;
+  const { restored } = await searchParams;
   const session = await getSessionContext();
   if (!session) {
     redirect(await loginHref());
@@ -319,6 +324,9 @@ export default async function PageView({ params }: Props) {
   return (
     <article className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PresenceHeartbeat pageId={page.id} mode="viewing" />
+      {restored && /^[1-9]\d{0,8}$/.test(restored) && Number(restored) < page.version ? (
+        <Alert tone="success">{trev('restored', { from: Number(restored), version: page.version })}</Alert>
+      ) : null}
       <header className="grid grid-cols-[minmax(0,1fr)] gap-3 border-b border-border pb-5">
         <Breadcrumbs
           label={ts('breadcrumbLabel')}
