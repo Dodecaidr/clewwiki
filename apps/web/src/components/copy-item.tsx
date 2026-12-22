@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { menuItem } from '@/components/ui/menu';
 
 /** A menu item that copies something. An address on this site is made whole. */
-export function CopyItem({ label, value }: { label: string; value: string }) {
+export function CopyItem({ label, value, link = value.startsWith('/spaces/') }: { label: string; value: string; link?: boolean }) {
   const t = useTranslations('common');
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -22,7 +22,7 @@ export function CopyItem({ label, value }: { label: string; value: string }) {
   }
 
   return (
-    <button type="button" className={menuItem} onClick={() => void copy(value.startsWith('/spaces/') ? 'link' : 'text')}>
+    <button type="button" className={menuItem} onClick={() => void copy(link ? 'link' : 'text')}>
       {label}
       <span role="status" className="ml-auto text-xs text-muted-foreground">
         {state === 'copied' ? t('copied') : state === 'failed' ? t('copyFailed') : ''}

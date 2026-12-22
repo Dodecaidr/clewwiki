@@ -5,7 +5,7 @@ import { requireWorkspace } from '@/lib/api-auth';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { listPages } from '@/lib/pages/service';
 import { resolveSpaceParam } from '@/lib/spaces/access';
-import { listPageFiles, openFileVersion } from '@/lib/files/service';
+import { listOwnFiles, listPageFiles, openFileVersion } from '@/lib/files/service';
 import { filesEnabled } from '@/lib/files/store';
 import { exportSpaceMarkdown, exportSpaceWithFiles } from '@/lib/spaces/export';
 import { spaceKeyParamSchema } from '@/lib/spaces/keys';
@@ -25,7 +25,8 @@ const MAX_EXPORT_PAGES = 10_000;
  * Exports a whole space as a ZIP of Markdown files whose folders mirror the
  * page tree (`KEY/backend.md`, `KEY/backend/auth.md`). Each file carries the
  * same front matter as the single-page export. `?files=latest` adds the latest
- * version of every file beside its page, streamed. `pages:read`; a space the
+ * version of every file beside its page, and the space's own files under
+ * `KEY/_files/`, streamed. `pages:read`; a space the
  * caller cannot see is `404`.
  */
 export async function GET(request: Request, context: { params: Promise<{ key: string }> }) {
@@ -46,6 +47,8 @@ export async function GET(request: Request, context: { params: Promise<{ key: st
 
     const pages = await listPages(auth.workspaceId, {
       spaceId: resolved.space.id,
+      // An export is the whole space; what is archived is in it.
+      includeArchived: true,
       limit: MAX_EXPORT_PAGES + 1,
     });
     if (pages.length > MAX_EXPORT_PAGES) {
@@ -60,6 +63,7 @@ export async function GET(request: Request, context: { params: Promise<{ key: st
         resolved.space,
         pages,
         (pageId) => listPageFiles(workspaceId, pageId),
+        () => listOwnFiles(workspaceId, resolved.space.id),
         // With files switched off the bytes cannot be read; each file is then
         // listed as left out rather than failing the archive.
         (version) => (filesEnabled() ? openFileVersion(workspaceId, version) : Promise.resolve(null)),

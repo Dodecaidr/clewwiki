@@ -40,7 +40,7 @@ const mutations: Mutation[] = routesUnder(root).flatMap((file) => {
 
 /** The gates that answer "may this caller write here?". */
 const GATES =
-  /authorizePagesRequest\(\s*request,\s*(WRITE_SCOPES|DELETE_SCOPES)|authorizeImportRequest\(|isSpaceManager\(|isWorkspaceAdmin\(|refuseSpaceCreation\(|await gate\(request/;
+  /authorizePagesRequest\(\s*request,\s*(WRITE_SCOPES|DELETE_SCOPES)|authorizeImportRequest\(|isSpaceManager\(|isWorkspaceAdmin\(|mayRestore\(|refuseSpaceCreation\(|await gate\(request/;
 
 /** The checks that answer "and is the thing being changed in such a space?". */
 const SPACE_CHECKS =
@@ -55,7 +55,6 @@ const OPEN_TO_READERS: Record<string, string> = {
 
 const WITHOUT_A_SPACE: Record<string, string> = {
   'POST inbox/read': "one's own inbox",
-  'POST pages/[id]/restore': 'administrators of the workspace only, and they see every space',
   'POST spaces': 'the space does not exist yet',
   'POST sheets/convert': 'turns a spreadsheet into text and stores nothing',
   'PUT sheets/convert': 'the same, for a file',

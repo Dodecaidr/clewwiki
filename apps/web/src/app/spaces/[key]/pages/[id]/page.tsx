@@ -9,9 +9,11 @@ import { FilesPanel } from './files-panel';
 import type { FilesPanelItem } from './files-panel';
 import { ImagePanel } from './image-panel';
 import type { AnchorPanelItem, AnchorPanelLabels } from './anchor-panel';
+import { ArchivePageButton } from './archive-button';
 import { DeletePageButton } from './delete-button';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageBody } from '@/components/page-body';
+import { PutAwayActions } from '@/components/put-away-actions';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { CopyItem } from '@/components/copy-item';
@@ -24,6 +26,7 @@ import { imageHref, referencedImageIds } from '@/lib/images/detect';
 import { listImagesForPage } from '@/lib/images/service';
 import { fileHref, fileVersionHref } from '@/lib/files/api';
 import { listFileVersionsForPage, listPageFiles } from '@/lib/files/service';
+import { readableSize } from '@/lib/files/size';
 import { filesEnabled } from '@/lib/files/store';
 import { isWatching } from '@/lib/files/watches';
 import type { AnchorRecord } from '@/lib/anchors/service';
@@ -157,6 +160,7 @@ export default async function PageView({ params, searchParams }: Props) {
   }
   const t = await getTranslations('pages');
   const ts = await getTranslations('spaces');
+  const taway = await getTranslations('putAway');
   const format = await getFormatter();
 
   const [
@@ -224,11 +228,8 @@ export default async function PageView({ params, searchParams }: Props) {
   const ta = await getTranslations('anchors');
   const ti = await getTranslations('pageImages');
   const tf = await getTranslations('pageFiles');
+  const tfiles = await getTranslations('files');
   const tw = await getTranslations('watch');
-  const sizeOf = (bytes: number) =>
-    bytes < 1024 * 1024
-      ? tf('kilobytes', { value: Math.max(1, Math.round(bytes / 1024)) })
-      : tf('megabytes', { value: Math.round((bytes / (1024 * 1024)) * 10) / 10 });
   const fileItems: FilesPanelItem[] = pageFiles.map((file) => ({
     fileId: file.id,
     name: file.name,
@@ -240,7 +241,7 @@ export default async function PageView({ params, searchParams }: Props) {
         version: version.version,
         url: fileVersionHref(file.id, version.version),
         caption: tf('caption', {
-          size: sizeOf(version.byteSize),
+          size: readableSize(version.byteSize, format, tfiles),
           who: version.createdByLabel,
           date: formatDateTime(format, version.createdAt) ?? '—',
         }),
@@ -319,7 +320,9 @@ export default async function PageView({ params, searchParams }: Props) {
     ...live.agents.filter((agent) => agent.page?.id === page.id).map((agent) => tlive('agentHere', { name: agent.name })),
   ];
 
-  const canChange = !space.archivedAt && canWriteSpace(session, space.id);
+  const mayWrite = !space.archivedAt && canWriteSpace(session, space.id);
+  // An archived page is read; what can be done with it is taking it out.
+  const canChange = mayWrite && page.archivedAt === null;
 
   return (
     <article className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -351,7 +354,7 @@ export default async function PageView({ params, searchParams }: Props) {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canWriteSpace(session, space.id) ? (
+            {page.archivedAt === null && canWriteSpace(session, space.id) ? (
               <Link href={spacePageEditHref(space.key, page.id)} className={cn(buttonVariants({ size: 'sm' }), 'max-lg:h-10')}>
                 {t('edit')}
               </Link>
@@ -415,12 +418,17 @@ export default async function PageView({ params, searchParams }: Props) {
                 ) : null}
                 {/* A move is a screen, not an action: it asks where to, and
                     says what changes, before anything happens. */}
-                {canWriteSpace(session, space.id) ? (
+                {mayWrite ? (
                   <>
                     <div className={menuDivider} />
-                    <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
-                      {t('move')}
-                    </Link>
+                    {canChange ? (
+                      <>
+                        <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
+                          {t('move')}
+                        </Link>
+                        <ArchivePageButton pageId={page.id} />
+                      </>
+                    ) : null}
                     <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
                   </>
                 ) : null}
@@ -459,6 +467,13 @@ export default async function PageView({ params, searchParams }: Props) {
             </>
           ) : null}
         </p>
+
+        {page.archivedAt ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-base) border border-border bg-muted px-3 py-2 text-sm">
+            <p>{taway('pageArchived', { at: formatDateTime(format, page.archivedAt) ?? '—' })}</p>
+            {mayWrite ? <PutAwayActions kind="page" id={page.id} title={page.title} from="archive" canRestore /> : null}
+          </div>
+        ) : null}
 
         {/* Said above the text, not in the margin: a reader should know that
             what follows was changed by an agent and that nobody has read the
@@ -542,7 +557,7 @@ export default async function PageView({ params, searchParams }: Props) {
 
       {page.body.trim() === '' ? (
         <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
-      ) : space.archivedAt || !canWriteSpace(session, space.id) ? (
+      ) : !canChange ? (
         <PageBody html={html} />
       ) : (
         <CommentableBody
@@ -590,8 +605,9 @@ export default async function PageView({ params, searchParams }: Props) {
       <FilesPanel
         pageId={page.id}
         files={fileItems}
-        canUpload={filesEnabled() && !space.archivedAt && canWriteSpace(session, space.id)}
-        canWrite={!space.archivedAt && canWriteSpace(session, space.id)}
+        canUpload={filesEnabled() && canChange}
+        canWrite={canChange}
+        spaceKey={space.key}
         labels={{
           heading: tf('heading'),
           intro: tf('intro'),
@@ -599,8 +615,6 @@ export default async function PageView({ params, searchParams }: Props) {
           choose: tf('choose'),
           note: tf('note'),
           notePlaceholder: tf('notePlaceholder'),
-          upload: tf('upload'),
-          uploading: tf('uploading'),
           history: tf('history'),
           version: tf('version'),
           restoredFrom: tf('restoredFrom', { version: '{version}' }),
@@ -610,10 +624,6 @@ export default async function PageView({ params, searchParams }: Props) {
           removeConfirm: tf('removeConfirm'),
           copyLink: tf('copyLink'),
           copied: tf('copied'),
-          errorTooLarge: tf('errorTooLarge'),
-          errorFull: tf('errorFull'),
-          errorOff: tf('errorOff'),
-          errorName: tf('errorName'),
           errorGeneric: tf('errorGeneric'),
         }}
       />
@@ -623,12 +633,12 @@ export default async function PageView({ params, searchParams }: Props) {
         version={page.version}
         open={openThreads}
         resolved={resolvedThreads}
-        viewer={{ userId: session.userId, isAdmin: canManageSpace(session, space.id), canWrite: canWriteSpace(session, space.id) }}
-        canComment={!space.archivedAt && canWriteSpace(session, space.id)}
+        viewer={{ userId: session.userId, isAdmin: canManageSpace(session, space.id), canWrite: canChange }}
+        canComment={canChange}
       />
 
       <AnchorPanel
-        readOnly={!canWriteSpace(session, space.id)}
+        readOnly={!canChange}
         pageId={page.id}
         anchors={anchorItems}
         labels={anchorLabels}
@@ -641,7 +651,7 @@ export default async function PageView({ params, searchParams }: Props) {
       />
 
       <ImagePanel
-        readOnly={!canWriteSpace(session, space.id)}
+        readOnly={!canChange}
         images={pageImages.map((image) => ({
           imageId: image.id,
           url: imageHref(image.id),

@@ -559,6 +559,19 @@ export const pages = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /** Who deleted it; null on pages deleted before this was recorded. */
+    deletedByType: actorType('deleted_by_type'),
+    deletedById: text('deleted_by_id'),
+    /**
+     * Set together on a page and everything below it. An archived page can be
+     * read and is left out of the tree, of lists and of search.
+     */
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /**
+     * Its place among the pages with the same parent, once somebody arranged
+     * them by hand. Pages without one come after, by path.
+     */
+    position: integer('position'),
   },
   (table) => [
     uniqueIndex('pages_space_path_key')
@@ -1335,18 +1348,33 @@ export const pageFiles = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    pageId: uuid('page_id')
-      .notNull()
-      .references((): AnyPgColumn => pages.id, { onDelete: 'cascade' }),
+    /** The page it is attached to; null for a file that belongs to the space itself. */
+    pageId: uuid('page_id').references((): AnyPgColumn => pages.id, { onDelete: 'cascade' }),
+    /** Set exactly when there is no page: a page's file is wherever its page is. */
+    spaceId: uuid('space_id').references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+    /** `designs/2026`, without outer slashes; empty at the top. Files of a space only. */
+    folder: text('folder').notNull().default(''),
     name: text('name').notNull(),
     latestVersion: integer('latest_version').notNull(),
     createdByType: actorType('created_by_type').notNull(),
     createdById: text('created_by_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** In the trash since; every version is kept until somebody deletes it for good. */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedByType: actorType('deleted_by_type'),
+    deletedById: text('deleted_by_id'),
+    deletedByLabel: text('deleted_by_label'),
   },
   (table) => [
-    uniqueIndex('page_files_page_name_key').on(table.pageId, sql`lower(${table.name})`),
+    uniqueIndex('page_files_page_name_key')
+      .on(table.pageId, sql`lower(${table.name})`)
+      .where(isNull(table.deletedAt)),
+    uniqueIndex('page_files_space_name_key')
+      .on(table.spaceId, sql`lower(${table.folder})`, sql`lower(${table.name})`)
+      .where(isNull(table.deletedAt)),
+    check('page_files_one_home', sql`(${table.pageId} is null) <> (${table.spaceId} is null)`),
+    check('page_files_folder', sql`char_length(${table.folder}) <= 300 and (${table.folder} = '' or ${table.pageId} is null)`),
     index('page_files_workspace_idx').on(table.workspaceId),
     check('page_files_name_length', sql`char_length(${table.name}) between 1 and 200`),
     check('page_files_latest_version', sql`${table.latestVersion} >= 1`),

@@ -89,6 +89,7 @@ describe('exportPageHtml', () => {
     createdAt: new Date('2026-02-03T04:05:06.000Z'),
     updatedAt: new Date('2026-02-03T04:05:06.000Z'),
     deletedAt: null,
+    archivedAt: null,
   };
 
   it('produces a standalone document', async () => {

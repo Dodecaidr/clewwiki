@@ -2,15 +2,16 @@ import 'server-only';
 
 import type { NextResponse } from 'next/server';
 
-import { apiError } from '../api-response';
+import { apiCreated, apiError, apiJson } from '../api-response';
 import { canSeeSpace } from '../api-auth';
 import type { ApiIdentity } from '../api-auth';
 import { actorOf } from '../pages-api';
-import { openFileVersion } from './service';
-import type { FileAccess, FileActor, FileRecord, FileTooLargeError, FileVersionRecord } from './service';
-import { fileHref, fileVersionHref } from './urls';
+import { FileTooLargeError, openFileVersion, uploadFileVersion } from './service';
+import type { FileAccess, FileActor, FileHome, FileRecord, FileVersionRecord } from './service';
+import { fileLimits, filesEnabled } from './store';
+import { fileAddress, fileVersionHref } from './urls';
 
-export { fileHref, fileVersionHref } from './urls';
+export { fileAddress, fileHref, fileVersionHref } from './urls';
 
 /**
  * What the file endpoints share: the resources in the API's snake_case, who a
@@ -44,6 +45,7 @@ export function toFileResource(file: FileRecord): Record<string, unknown> {
   return {
     file_id: file.id,
     page_id: file.pageId,
+    folder: file.pageId === null ? file.folder : null,
     name: file.name,
     latest_version: file.latestVersion,
     bytes: file.latest.byteSize,
@@ -51,13 +53,60 @@ export function toFileResource(file: FileRecord): Record<string, unknown> {
     sha256: file.latest.sha256,
     created_at: file.createdAt.toISOString(),
     updated_at: file.updatedAt.toISOString(),
-    url: fileHref(file.pageId, file.name),
+    url: fileAddress(file),
     latest: toFileVersionResource(file.id, file.latest),
   };
 }
 
 export function fileTooLargeResponse(error: FileTooLargeError): NextResponse {
   return apiError(413, 'validation', error.message, { bytes: error.bytes, limit: error.limit });
+}
+
+/**
+ * Refuses an upload that cannot succeed before a byte of it is read: files are
+ * switched off, the size is not declared, nothing is sent, or it is too large.
+ */
+export function refuseUpload(request: Request): NextResponse | null {
+  if (!filesEnabled()) {
+    return apiError(403, 'forbidden', 'Attached files are switched off on this instance (FILES_DRIVER)');
+  }
+  const limits = fileLimits();
+  const declared = request.headers.get('content-length');
+  if (declared === null || !/^\d+$/.test(declared.trim())) {
+    return apiError(411, 'validation', 'An upload must declare its size (Content-Length)');
+  }
+  if (Number(declared) > limits.uploadBytes) {
+    return fileTooLargeResponse(new FileTooLargeError(Number(declared), limits.uploadBytes));
+  }
+  if (!request.body || Number(declared) === 0) return apiError(400, 'validation', 'The upload is empty');
+  return null;
+}
+
+/** Stores the request body as a version of `name`, once the caller has been allowed to. */
+export async function receiveUpload(
+  request: Request,
+  identity: ApiIdentity,
+  home: FileHome,
+  name: string,
+  headers: Record<string, string>,
+): Promise<NextResponse> {
+  try {
+    const result = await uploadFileVersion({
+      workspaceId: identity.workspaceId,
+      home,
+      name,
+      body: request.body as ReadableStream<Uint8Array>,
+      declaredType: request.headers.get('content-type'),
+      note: new URL(request.url).searchParams.get('note'),
+      actor: fileActorOf(identity),
+      declaredBytes: Number(request.headers.get('content-length')),
+    });
+    const body = { ...toFileResource(result.file), version: toFileVersionResource(result.file.id, result.version) };
+    return result.created ? apiCreated(body, headers) : apiJson(body, headers);
+  } catch (error) {
+    if (error instanceof FileTooLargeError) return fileTooLargeResponse(error);
+    throw error;
+  }
 }
 
 /** `?version=` as a positive integer, `null` when absent, `undefined` when malformed. */

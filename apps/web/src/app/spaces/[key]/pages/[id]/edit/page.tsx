@@ -59,6 +59,8 @@ export default async function EditPage({ params }: Props) {
   if (key !== space.key) {
     redirect(spacePageEditHref(space.key, page.id));
   }
+  // Read, not edited: the page itself says so and offers to take it out.
+  if (page.archivedAt !== null) redirect(spacePageHref(space.key, page.id));
 
   const t = await getTranslations('editor');
   const format = await getFormatter();

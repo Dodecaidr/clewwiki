@@ -73,13 +73,14 @@ export interface PageRecord {
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
+  archivedAt: Date | null;
 }
 
 /**
  * Explicit column list: `search_vector` is maintained by PostgreSQL and is
  * large, and nothing outside the search query has any use for it.
  */
-const pageColumns = {
+export const pageColumns = {
   id: pages.id,
   workspaceId: pages.workspaceId,
   spaceId: pages.spaceId,
@@ -99,6 +100,7 @@ const pageColumns = {
   createdAt: pages.createdAt,
   updatedAt: pages.updatedAt,
   deletedAt: pages.deletedAt,
+  archivedAt: pages.archivedAt,
 } as const;
 
 const UNIQUE_VIOLATION = '23505';
@@ -110,7 +112,7 @@ const UNIQUE_VIOLATION = '23505';
  * on the cause rather than on the error handed to us — checking only the outer
  * error turns "this path is taken" into an opaque 500.
  */
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current !== null && current !== undefined; depth += 1) {
     if (
@@ -126,11 +128,23 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /** Turns a path rejection into the validation error the API answers with. */
-function toServiceError(error: unknown): Error {
+export function toServiceError(error: unknown): Error {
   if (error instanceof InvalidPathError) {
     return new PageServiceError('validation', error.message);
   }
   return error instanceof Error ? error : new Error(String(error));
+}
+
+/** An archived page is read, not written, and nothing is put under it. */
+export function refuseArchived(page: { id: string; archivedAt: Date | null }, role: 'page' | 'parent' = 'page'): void {
+  if (page.archivedAt === null) return;
+  throw new PageServiceError(
+    'conflict',
+    role === 'page'
+      ? 'This page is archived; take it out of the archive to change it'
+      : 'The parent page is archived and takes no new pages',
+    { reason: 'page_archived', page_id: page.id },
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,6 +264,8 @@ export interface ListPagesOptions {
   /** `null` lists the roots; omit to list every page. */
   parentId?: string | null;
   kind?: PageKind;
+  /** Archived pages too; they are left out otherwise. */
+  includeArchived?: boolean;
   limit?: number;
   /** Path order (the default, a parent before its children) or newest first. */
   orderBy?: 'path' | 'updated';
@@ -263,6 +279,7 @@ export async function listPages(
   const db = getDatabase();
   const filters = [eq(pages.workspaceId, workspaceId), isNull(pages.deletedAt)];
 
+  if (!options.includeArchived) filters.push(isNull(pages.archivedAt));
   if (options.spaceId) filters.push(eq(pages.spaceId, options.spaceId));
   if (options.spaceIds) filters.push(inArray(pages.spaceId, [...options.spaceIds]));
   if (options.parentId === null) {
@@ -298,8 +315,8 @@ export interface PageTreeNode {
  *
  * One flat query plus an in-memory assembly, not a recursive CTE: a space holds
  * a few hundred pages at most, and the flat read is also what the sidebar
- * needs. Ordering by path means a parent is always seen before its children, so
- * a single pass builds the nesting.
+ * needs. Pages come in the order somebody gave them, the rest after them by
+ * path. Archived pages are left out.
  */
 export async function getPageTree(
   workspaceId: string,
@@ -329,9 +346,14 @@ export async function getPageTree(
     })
     .from(pages)
     .where(
-      and(eq(pages.workspaceId, workspaceId), eq(pages.spaceId, spaceId), isNull(pages.deletedAt)),
+      and(
+        eq(pages.workspaceId, workspaceId),
+        eq(pages.spaceId, spaceId),
+        isNull(pages.deletedAt),
+        isNull(pages.archivedAt),
+      ),
     )
-    .orderBy(asc(pages.path));
+    .orderBy(sql`${pages.position} asc nulls last`, asc(pages.path));
 
   const byId = new Map<string, PageTreeNode>();
   for (const row of rows) {
@@ -550,6 +572,8 @@ async function resolveCreationTarget(
       }
     }
 
+    if (parent) refuseArchived(parent, 'parent');
+
     if (input.path !== undefined) {
       const normalized = normalizePath(input.path);
       if (parent) {
@@ -570,6 +594,7 @@ async function resolveCreationTarget(
       const implied = parentPath
         ? await getPageByPath(workspaceId, input.spaceId, parentPath)
         : null;
+      if (implied) refuseArchived(implied, 'parent');
       return {
         path: normalized,
         parentId: implied?.id ?? null,
@@ -905,6 +930,8 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       throw new PageServiceError('not_found', 'Page not found');
     }
 
+    refuseArchived(current);
+
     // The lease is checked before the hash, and both before anything is
     // written: a caller with no claim is told that first, rather than being
     // told its content is stale when its real problem is that it never had
@@ -955,6 +982,8 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
         kind,
         path,
         parentId,
+        // Its place was among the pages it has just left.
+        ...(parentId === current.parentId ? {} : { position: null }),
         contentHash,
         version,
         updatedByType: input.actor.type,
@@ -1070,6 +1099,7 @@ async function resolveMoveTarget(
             ),
           )
         : null;
+      if (implied) refuseArchived(implied, 'parent');
       target = { path: normalized, parentId: implied?.id ?? null };
     } else {
       let parentPath: string | null = null;
@@ -1091,6 +1121,7 @@ async function resolveMoveTarget(
         if (!parent) {
           throw new PageServiceError('not_found', 'Parent page not found');
         }
+        refuseArchived(parent, 'parent');
         parentId = parent.id;
         parentPath = parent.path;
       }
@@ -1314,7 +1345,7 @@ export async function movePageToSpace(input: MovePageToSpaceInput): Promise<Move
           throw toServiceError(error);
         }
         const [row] = await tx
-          .select({ id: pages.id, path: pages.path })
+          .select({ id: pages.id, path: pages.path, archivedAt: pages.archivedAt })
           .from(pages)
           .where(
             and(
@@ -1331,6 +1362,7 @@ export async function movePageToSpace(input: MovePageToSpaceInput): Promise<Move
           .limit(1)
           .for('update');
         if (!row) throw new PageServiceError('not_found', 'Parent page not found');
+        refuseArchived(row, 'parent');
         parent = row;
       }
 
@@ -1384,7 +1416,7 @@ export async function movePageToSpace(input: MovePageToSpaceInput): Promise<Move
 
       const [updated] = await tx
         .update(pages)
-        .set({ parentId: parent?.id ?? null })
+        .set({ parentId: parent?.id ?? null, position: null })
         .where(eq(pages.id, current.id))
         .returning(pageColumns);
       if (!updated) throw new PageServiceError('not_found', 'Page not found');
@@ -1597,7 +1629,13 @@ export async function deletePage(input: DeletePageInput): Promise<{ deleted: num
 
       const removed = await tx
         .update(pages)
-        .set({ deletedAt: now, linkedPageId: null, updatedAt: now })
+        .set({
+          deletedAt: now,
+          deletedByType: input.actor.type,
+          deletedById: input.actor.id,
+          linkedPageId: null,
+          updatedAt: now,
+        })
         .where(and(eq(pages.workspaceId, input.workspaceId), isNull(pages.deletedAt), subtree))
         .returning({ id: pages.id });
 
@@ -1667,6 +1705,11 @@ export interface RestorePageInput {
   workspaceId: string;
   pageId: string;
   actor: PageActor;
+  /**
+   * When the old place cannot be had — the path is taken, the parent is gone or
+   * elsewhere — put the page at the top of its space, under a free path.
+   */
+  relocate?: boolean;
 }
 
 /**
@@ -1699,20 +1742,23 @@ export async function restorePage(input: RestorePageInput): Promise<{ restored: 
         throw new PageServiceError('conflict', 'Page is not deleted');
       }
 
-      if (current.parentId !== null) {
+      const placeProblem = async (): Promise<PageServiceError | null> => {
+        if (current.parentId === null) return null;
         const [parent] = await tx
           .select({
             id: pages.id,
             path: pages.path,
             spaceId: pages.spaceId,
             deletedAt: pages.deletedAt,
+            archivedAt: pages.archivedAt,
           })
           .from(pages)
           .where(and(eq(pages.id, current.parentId), eq(pages.workspaceId, input.workspaceId)))
           .limit(1)
           .for('update');
         if (!parent || parent.deletedAt !== null) {
-          throw new PageServiceError('conflict', 'The parent page is deleted; restore it first', {
+          return new PageServiceError('conflict', 'The parent page is deleted; restore it first', {
+            reason: 'parent_deleted',
             parent_id: current.parentId,
           });
         }
@@ -1720,20 +1766,30 @@ export async function restorePage(input: RestorePageInput): Promise<{ restored: 
         // here, so the path comparison alone would restore this page under a
         // page of another tree.
         if (parent.spaceId !== current.spaceId) {
-          throw new PageServiceError(
+          return new PageServiceError(
             'conflict',
             'The parent page has moved to another space since this page was deleted',
-            { parent_id: parent.id, path: current.path },
+            { reason: 'parent_moved', parent_id: parent.id, path: current.path },
           );
         }
         if (parentPathOf(current.path) !== parent.path) {
-          throw new PageServiceError(
-            'conflict',
-            'The parent page has moved since this page was deleted',
-            { parent_id: parent.id, parent_path: parent.path, path: current.path },
-          );
+          return new PageServiceError('conflict', 'The parent page has moved since this page was deleted', {
+            reason: 'parent_moved',
+            parent_id: parent.id,
+            parent_path: parent.path,
+            path: current.path,
+          });
         }
-      }
+        if (parent.archivedAt !== null && current.archivedAt === null) {
+          return new PageServiceError('conflict', 'The parent page has been archived since this page was deleted', {
+            reason: 'parent_archived',
+            parent_id: parent.id,
+          });
+        }
+        return null;
+      };
+      let problem = await placeProblem();
+      if (problem && !input.relocate) throw problem;
 
       const subtree = await tx
         .select({ id: pages.id, path: pages.path })
@@ -1760,15 +1816,46 @@ export async function restorePage(input: RestorePageInput): Promise<{ restored: 
           ),
         );
       if (occupied.length > 0) {
-        throw new PageServiceError('conflict', 'A live page already exists at a path being restored', {
+        problem ??= new PageServiceError('conflict', 'A live page already exists at a path being restored', {
+          reason: 'path_taken',
           paths: occupied.map((row) => row.path),
         });
+      }
+      if (problem && !input.relocate) throw problem;
+
+      // Under the first free name at the top of the space, with everything below.
+      let path = current.path;
+      if (problem) {
+        const segment = lastSegment(current.path);
+        for (let n = 1; ; n += 1) {
+          path = joinPath(null, n === 1 ? segment : `${segment}-${n}`);
+          const [taken] = await tx
+            .select({ id: pages.id })
+            .from(pages)
+            .where(
+              and(
+                eq(pages.workspaceId, input.workspaceId),
+                eq(pages.spaceId, current.spaceId),
+                isNull(pages.deletedAt),
+                sql`(${pages.path} = ${path} or ${pages.path} like ${likePrefixPattern(path)} escape '\\')`,
+              ),
+            )
+            .limit(1);
+          if (!taken) break;
+        }
+        await tx.execute(sql`
+          update pages
+          set path = ${path}::text || substring(path from ${current.path.length + 1}::int)
+          where workspace_id = ${input.workspaceId}::uuid
+            and id in (${sql.join(subtree.map((row) => sql`${row.id}::uuid`), sql`, `)})
+        `);
+        await tx.update(pages).set({ parentId: null, position: null }).where(eq(pages.id, current.id));
       }
 
       const now = new Date();
       const restored = await tx
         .update(pages)
-        .set({ deletedAt: null, updatedAt: now })
+        .set({ deletedAt: null, deletedByType: null, deletedById: null, updatedAt: now })
         .where(
           and(
             eq(pages.workspaceId, input.workspaceId),
@@ -1788,12 +1875,12 @@ export async function restorePage(input: RestorePageInput): Promise<{ restored: 
           actorId: input.actor.id,
           action: 'page.restored',
           target: current.id,
-          metadata: { path: current.path, descendants: restored.length - 1 },
+          metadata: { path, previousPath: path === current.path ? undefined : current.path, descendants: restored.length - 1 },
         },
         tx,
       );
 
-      return { restored: restored.length, path: current.path };
+      return { restored: restored.length, path };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -1949,6 +2036,8 @@ export interface SearchOptions {
   spaceIds: readonly string[];
   limit?: number;
   kind?: PageKind;
+  /** Archived pages too; they are left out otherwise. */
+  includeArchived?: boolean;
 }
 
 export interface SearchHit {
@@ -2045,6 +2134,7 @@ export async function searchPages(
       where p.workspace_id = ${workspaceId}
         and p.space_id in (${spaceFilter})
         and p.deleted_at is null
+        ${options.includeArchived ? sql`` : sql`and p.archived_at is null`}
         and p.search_vector @@ q.query
         ${kindFilter}
       order by ts_rank_cd(p.search_vector, q.query) desc, p.updated_at desc

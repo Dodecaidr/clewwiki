@@ -1,20 +1,11 @@
 import { z } from 'zod';
 
-import { apiCreated, apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
+import { apiError, serviceErrorResponse } from '@/lib/api-response';
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
-import {
-  fileActorOf,
-  fileTooLargeResponse,
-  mayReadFile,
-  serveFileVersion,
-  toFileResource,
-  toFileVersionResource,
-  versionParam,
-} from '@/lib/files/api';
-import { FileTooLargeError, getFileByName, getFileVersion, uploadFileVersion } from '@/lib/files/service';
-import { fileLimits, filesEnabled } from '@/lib/files/store';
+import { mayReadFile, receiveUpload, refuseUpload, serveFileVersion, versionParam } from '@/lib/files/api';
+import { getFileByName, getFileVersion } from '@/lib/files/service';
 import { authorizePagesRequest, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
-import { getPageById } from '@/lib/pages/service';
+import { getPageById, refuseArchived } from '@/lib/pages/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +29,7 @@ export async function GET(request: Request, context: RouteContext) {
   if (wanted === undefined) return apiError(400, 'validation', 'version must be a positive integer or "latest"');
 
   try {
-    const file = await getFileByName(auth.workspaceId, parsed.data.id, parsed.data.name);
+    const file = await getFileByName(auth.workspaceId, { pageId: parsed.data.id }, parsed.data.name);
     if (!file || !mayReadFile(auth.identity, file)) return NOT_FOUND();
 
     const version = wanted === null ? file.latest : await getFileVersion(auth.workspaceId, file.id, wanted);
@@ -69,19 +60,8 @@ export async function PUT(request: Request, context: RouteContext) {
   const parsed = paramsSchema.safeParse(await context.params);
   if (!parsed.success) return apiError(404, 'not_found', 'Page not found');
 
-  if (!filesEnabled()) {
-    return apiError(403, 'forbidden', 'Attached files are switched off on this instance (FILES_DRIVER)');
-  }
-
-  const limits = fileLimits();
-  const declared = request.headers.get('content-length');
-  if (declared === null || !/^\d+$/.test(declared.trim())) {
-    return apiError(411, 'validation', 'An upload must declare its size (Content-Length)');
-  }
-  if (Number(declared) > limits.uploadBytes) {
-    return fileTooLargeResponse(new FileTooLargeError(Number(declared), limits.uploadBytes));
-  }
-  if (!request.body || Number(declared) === 0) return apiError(400, 'validation', 'The upload is empty');
+  const refused = refuseUpload(request);
+  if (refused) return refused;
 
   try {
     const page = await getPageById(auth.workspaceId, parsed.data.id);
@@ -90,20 +70,9 @@ export async function PUT(request: Request, context: RouteContext) {
     if (mismatch) return mismatch;
     if (requireSpace(auth.identity, page.spaceId)) return apiError(404, 'not_found', 'Page not found');
 
-    const result = await uploadFileVersion({
-      workspaceId: auth.workspaceId,
-      pageId: page.id,
-      name: parsed.data.name,
-      body: request.body,
-      declaredType: request.headers.get('content-type'),
-      note: new URL(request.url).searchParams.get('note'),
-      actor: fileActorOf(auth.identity),
-      declaredBytes: Number(declared),
-    });
-    const body = { ...toFileResource(result.file), version: toFileVersionResource(result.file.id, result.version) };
-    return result.created ? apiCreated(body, auth.headers) : apiJson(body, auth.headers);
+    refuseArchived(page);
+    return await receiveUpload(request, auth.identity, { pageId: page.id }, parsed.data.name, auth.headers);
   } catch (error) {
-    if (error instanceof FileTooLargeError) return fileTooLargeResponse(error);
     return serviceErrorResponse(error);
   }
 }

@@ -1,11 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { useCallback, useState } from 'react';
 
+import { DropArea, PickFiles, UploadList, useUploads } from '@/components/files/uploads';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
+import { spaceFileHref } from '@/lib/spaces/urls';
 
 export interface FilesPanelVersion {
   version: number;
@@ -32,8 +36,6 @@ export interface FilesPanelLabels {
   choose: string;
   note: string;
   notePlaceholder: string;
-  upload: string;
-  uploading: string;
   history: string;
   version: string;
   restoredFrom: string;
@@ -43,21 +45,7 @@ export interface FilesPanelLabels {
   removeConfirm: string;
   copyLink: string;
   copied: string;
-  errorTooLarge: string;
-  errorFull: string;
-  errorOff: string;
-  errorName: string;
   errorGeneric: string;
-}
-
-type UploadError = 'tooLarge' | 'full' | 'off' | 'name' | 'generic';
-
-function uploadErrorOf(status: number): UploadError {
-  if (status === 413) return 'tooLarge';
-  if (status === 409) return 'full';
-  if (status === 403) return 'off';
-  if (status === 400) return 'name';
-  return 'generic';
 }
 
 /**
@@ -74,8 +62,10 @@ export function FilesPanel({
   labels,
   canUpload,
   canWrite,
+  spaceKey,
 }: {
   pageId: string;
+  spaceKey: string;
   files: FilesPanelItem[];
   labels: FilesPanelLabels;
   /** False when uploads are switched off on the instance, or the page cannot be written. */
@@ -83,56 +73,25 @@ export function FilesPanel({
   /** True for somebody who may restore and remove. */
   canWrite: boolean;
 }) {
-  const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
+  const t = useTranslations('files');
   const [note, setNote] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ name: string; kind: UploadError } | null>(null);
+  const trimmed = note.trim();
+  const uploads = useUploads(
+    useCallback(
+      (name: string) =>
+        `/api/v1/pages/${pageId}/files/${encodeURIComponent(name)}${trimmed === '' ? '' : `?note=${encodeURIComponent(trimmed)}`}`,
+      [pageId, trimmed],
+    ),
+  );
 
   if (files.length === 0 && !canUpload) return null;
 
-  async function upload(chosen: FileList | null) {
-    if (!chosen || chosen.length === 0) return;
-    setPending(true);
-    setError(null);
-    try {
-      for (const file of [...chosen]) {
-        const query = note.trim() === '' ? '' : `?note=${encodeURIComponent(note.trim())}`;
-        let response: Response;
-        try {
-          response = await fetch(`/api/v1/pages/${pageId}/files/${encodeURIComponent(file.name)}${query}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': file.type || 'application/octet-stream' },
-            body: file,
-            credentials: 'same-origin',
-          });
-        } catch {
-          setError({ name: file.name, kind: 'generic' });
-          return;
-        }
-        if (!response.ok) {
-          setError({ name: file.name, kind: uploadErrorOf(response.status) });
-          return;
-        }
-      }
-      setNote('');
-      router.refresh();
-    } finally {
-      setPending(false);
-      if (input.current) input.current.value = '';
-    }
-  }
+  const take = (chosen: File[]) => {
+    uploads.add(chosen);
+    if (chosen.length > 0) setNote('');
+  };
 
-  const errorText = (kind: UploadError) =>
-    ({
-      tooLarge: labels.errorTooLarge,
-      full: labels.errorFull,
-      off: labels.errorOff,
-      name: labels.errorName,
-      generic: labels.errorGeneric,
-    })[kind];
-
-  return (
+  const card = (
     <Card id="files">
       <CardHeader>
         <CardTitle>{files.length > 0 ? `${labels.heading} (${files.length})` : labels.heading}</CardTitle>
@@ -143,7 +102,7 @@ export function FilesPanel({
         {files.length > 0 ? (
           <ul className="grid gap-3">
             {files.map((file) => (
-              <FileRow key={file.fileId} file={file} labels={labels} canWrite={canWrite} />
+              <FileRow key={file.fileId} file={file} labels={labels} canWrite={canWrite} href={spaceFileHref(spaceKey, file.fileId)} />
             ))}
           </ul>
         ) : null}
@@ -157,36 +116,39 @@ export function FilesPanel({
                 maxLength={1000}
                 placeholder={labels.notePlaceholder}
                 onChange={(event) => setNote(event.target.value)}
-                disabled={pending}
               />
             </label>
-            <div>
-              <input
-                ref={input}
-                type="file"
-                multiple
-                className="sr-only"
-                id={`file-input-${pageId}`}
-                onChange={(event) => void upload(event.target.files)}
-                disabled={pending}
-              />
-              <Button size="md" disabled={pending} onClick={() => input.current?.click()}>
-                {pending ? labels.uploading : labels.choose}
-              </Button>
+            <PickFiles label={labels.choose} onFiles={take} />
+            <div className="sm:col-span-2">
+              <UploadList items={uploads.items} onStop={uploads.stop} />
             </div>
-            {error ? (
-              <p role="alert" className="text-sm text-destructive sm:col-span-2">
-                {`${error.name}: ${errorText(error.kind)}`}
-              </p>
-            ) : null}
           </div>
         ) : null}
       </CardBody>
     </Card>
   );
+  return canUpload ? (
+    <DropArea onFiles={take} hint={t('dropPage')}>
+      {card}
+    </DropArea>
+  ) : (
+    card
+  );
 }
 
-function FileRow({ file, labels, canWrite }: { file: FilesPanelItem; labels: FilesPanelLabels; canWrite: boolean }) {
+function FileRow({
+  file,
+  labels,
+  canWrite,
+  href,
+}: {
+  file: FilesPanelItem;
+  labels: FilesPanelLabels;
+  canWrite: boolean;
+  /** The file's own page, where it is renamed and moved. */
+  href: string;
+}) {
+  const t = useTranslations('files');
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -232,6 +194,9 @@ function FileRow({ file, labels, canWrite }: { file: FilesPanelItem; labels: Fil
         >
           {copied ? labels.copied : labels.copyLink}
         </button>
+        <Link href={href} className="text-xs underline underline-offset-2">
+          {t('details')}
+        </Link>
       </div>
       {/* A note is somebody's words: rendered as text, never as markup. */}
       {latest?.note ? <p className="text-sm text-muted-foreground">{latest.note}</p> : null}

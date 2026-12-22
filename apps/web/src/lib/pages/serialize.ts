@@ -56,6 +56,8 @@ export interface PageResource {
    * The code this page is anchored to, with the state of each anchor as of its
    * last check. Always present; empty when nothing is anchored.
    */
+  /** Since when the page is in the archive, where it can be read and not written. */
+  archived_at: string | null;
   anchors: AnchorResource[];
   /**
    * The lease currently held on this page, when there is one. A reader sees it
@@ -126,6 +128,7 @@ export function toPageResource(
     created_by: { type: page.createdByType, id: page.createdById },
     updated_at: page.updatedAt.toISOString(),
     updated_by: { type: page.updatedByType, id: page.updatedById },
+    archived_at: page.archivedAt?.toISOString() ?? null,
     anchors: (options.anchors ?? []).map(toAnchorResource),
   };
 

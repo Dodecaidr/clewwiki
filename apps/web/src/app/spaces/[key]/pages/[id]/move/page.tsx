@@ -1,10 +1,9 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { buttonVariants } from '@/components/ui/button';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/field';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
@@ -12,12 +11,13 @@ import { lastSegment } from '@/lib/pages/paths';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import { normalizeSpaceKey } from '@/lib/spaces/keys';
-import { flattenTree, subtreeIds } from '@/lib/spaces/tree';
+import { flattenTree, parentsIn, subtreeIds } from '@/lib/spaces/tree';
 import { spaceHref, spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaces } from '@/lib/spaces/visibility';
 import { assertSameWorkspace } from '@/lib/workspace';
 
 import { MovePageForm } from './move-form';
+import { PlacePageForm } from './place-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,9 +34,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Moving a page to another space, in two steps that both work without a script:
- * choosing the space is a GET that comes back to this screen, and only then is
- * that space's tree read and offered as the place to put the page.
+ * Where a page goes: another place in its own space, which is what the screen
+ * opens with, or another space. Choosing the space is a GET that comes back
+ * here, and only then is that space's tree read and offered.
  */
 export default async function MovePage({ params, searchParams }: Props) {
   const session = await getSessionContext();
@@ -56,6 +56,7 @@ export default async function MovePage({ params, searchParams }: Props) {
   if (!canWriteSpace(session, space.id)) {
     redirect(spaceHref(space.key));
   }
+  if (page.archivedAt !== null || space.archivedAt !== null) redirect(spacePageHref(space.key, page.id));
 
   const { to } = await searchParams;
   const wanted = typeof to === 'string' ? normalizeSpaceKey(to) : '';
@@ -63,15 +64,20 @@ export default async function MovePage({ params, searchParams }: Props) {
 
   const t = await getTranslations('movePage');
 
-  // Only spaces this person can see, and only ones that still take pages.
-  const candidates = (await findSpaces(session)).filter((candidate) => candidate.id !== space.id);
-  const target = candidates.find((candidate) => candidate.key === wanted) ?? null;
+  // Only spaces this person can write in, and only ones that still take pages.
+  const others = (await findSpaces(session)).filter(
+    (candidate) => candidate.id !== space.id && candidate.archivedAt === null && canWriteSpace(session, candidate.id),
+  );
+  const candidates = [space, ...others];
+  const target = others.find((candidate) => candidate.key === wanted) ?? null;
 
   const [sourceTree, targetTree] = await Promise.all([
     getPageTree(session.workspace.id, space.id),
     target ? getPageTree(session.workspace.id, target.id) : Promise.resolve([]),
   ]);
-  const below = subtreeIds(sourceTree, page.id).size - 1;
+  const inside = subtreeIds(sourceTree, page.id);
+  const below = inside.size - 1;
+  const parentOf = parentsIn(sourceTree);
   const backHref = spacePageHref(space.key, page.id);
 
   return (
@@ -86,53 +92,46 @@ export default async function MovePage({ params, searchParams }: Props) {
             {t('summary', { space: space.name, path: page.path, below })}
           </p>
 
-          {candidates.length === 0 ? (
-            <>
-              <Alert tone="info">{t('noOtherSpace')}</Alert>
-              <Link href={backHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                {t('cancel')}
-              </Link>
-            </>
-          ) : (
-            <>
-              {/* The hint sits under the row, not inside the field, so the
-                  button lines up with the select rather than with the hint. */}
-              <form method="get" className="grid gap-1.5">
-                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                  <Field label={t('space')} htmlFor="to">
-                    <Select id="to" name="to" defaultValue={target?.key ?? ''} required>
-                      <option value="" disabled>
-                        {t('spacePlaceholder')}
+          {/* The hint sits under the row, not inside the field, so the button
+              lines up with the select rather than with the hint. */}
+          {others.length === 0 ? null : (
+            <form method="get" className="grid gap-1.5">
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                <Field label={t('space')} htmlFor="to">
+                  <Select id="to" name="to" defaultValue={(target ?? space).key}>
+                    {candidates.map((candidate) => (
+                      <option key={candidate.id} value={candidate.key}>
+                        {`${candidate.name} (${candidate.key})`}
                       </option>
-                      {candidates.map((candidate) => (
-                        <option key={candidate.id} value={candidate.key}>
-                          {`${candidate.name} (${candidate.key})`}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <button type="submit" className={buttonVariants({ variant: 'outline' })}>
-                    {target ? t('changeSpace') : t('chooseSpace')}
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground">{t('spaceHint')}</p>
-              </form>
-
-              {target ? (
-                <MovePageForm
-                  pageId={page.id}
-                  spaceKey={target.key}
-                  spaceName={target.name}
-                  segment={lastSegment(page.path)}
-                  parents={flattenTree(targetTree)}
-                  cancelHref={backHref}
-                />
-              ) : (
-                <Link href={backHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                  {t('cancel')}
-                </Link>
-              )}
-            </>
+                    ))}
+                  </Select>
+                </Field>
+                <button type="submit" className={buttonVariants({ variant: 'outline' })}>
+                  {t('chooseSpace')}
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">{t('spaceHint')}</p>
+            </form>
+          )}
+          {target ? (
+            <MovePageForm
+              pageId={page.id}
+              spaceKey={target.key}
+              spaceName={target.name}
+              segment={lastSegment(page.path)}
+              parents={flattenTree(targetTree)}
+              cancelHref={backHref}
+            />
+          ) : (
+            <PlacePageForm
+              pageId={page.id}
+              segment={lastSegment(page.path)}
+              parentId={page.parentId}
+              nodes={flattenTree(sourceTree)
+                .filter((entry) => !inside.has(entry.id) || entry.id === page.id)
+                .map((entry) => ({ ...entry, parentId: parentOf.get(entry.id) ?? null }))}
+              cancelHref={backHref}
+            />
           )}
         </CardBody>
       </Card>

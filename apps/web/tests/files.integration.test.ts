@@ -409,6 +409,13 @@ describe.skipIf(!probe.reachable)('files on pages', () => {
     expect((await download(author, page, 'config.yml')).status).toBe(404);
     expect((await json('files/[fileId]', 'DELETE', deleterToken, target, { fileId })).status).toBe(404);
 
+    // In the trash it keeps its bytes, however long; only a person who runs the space ends that.
+    const inTrash = `/api/v1/trash/files/${fileId}`;
+    expect((await json('trash/files/[fileId]', 'DELETE', deleterToken, inTrash, { fileId })).status).toBe(403);
+    expect((await json('trash/files/[fileId]', 'DELETE', author, inTrash, { fileId })).status).toBe(403);
+    expect((await json('trash/files/[fileId]', 'DELETE', admin, inTrash, { fileId })).status).toBe(200);
+    expect((await json('trash/files/[fileId]', 'DELETE', admin, inTrash, { fileId })).status).toBe(404);
+
     const { sweepFileBlobs } = await import('@/lib/files/sweep');
     const blobPath = (value: Uint8Array) => {
       const hash = sha(value);
@@ -428,7 +435,7 @@ describe.skipIf(!probe.reachable)('files on pages', () => {
 
     const { and, eq } = drizzle;
     const audit = await db.select().from(schema.auditLog).where(and(eq(schema.auditLog.workspaceId, workspaceId), eq(schema.auditLog.target, fileId)));
-    expect(audit.map((row) => row.action).sort()).toEqual(['file.deleted', 'file.version_added', 'file.version_added']);
+    expect(audit.map((row) => row.action).sort()).toEqual(['file.deleted', 'file.purged', 'file.version_added', 'file.version_added']);
   });
 
   it('turns two uploads of one new name at once into two versions', async () => {
