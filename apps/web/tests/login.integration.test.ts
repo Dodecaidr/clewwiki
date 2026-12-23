@@ -88,6 +88,9 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
       headers: headersFrom('203.0.113.10'),
     });
     expect(right.ok).toBe(true);
+    const signedIn = await auditRows('auth.signed_in');
+    expect(signedIn.filter((row) => row.actorId === account.userId)).toHaveLength(1);
+    expect(signedIn.at(-1)?.metadata).toEqual({ method: 'password', client: '203.0.113.10' });
   });
 
   it('locks one account after repeated failures, whichever addresses they come from', async () => {

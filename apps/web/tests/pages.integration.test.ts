@@ -633,8 +633,26 @@ describe.skipIf(!probe.reachable)('pages REST API', () => {
         const found = JSON.stringify(await response.json());
         expect(found.includes(made.json.page_id), q).toBe(true);
       }
-      const none = await searchRoute.GET(request(readOnly, `/api/v1/search?q=${encodeURIComponent('регламент отпусков')}`));
-      expect(JSON.stringify(await none.json())).not.toContain(made.json.page_id);
+    });
+
+    it('falls back to pages with some of the words, a typo or the other layout, and says so', async () => {
+      const made = await createPage(readWrite, {
+        path: `/similar-${randomUUID().slice(0, 8)}`,
+        title: 'Инвентаризация гидрокостюмов',
+        body: 'Считаем [раз в год](/spaces/DOCS/pages/hidden-address).',
+        kind: 'human',
+      });
+      const search = async (q: string) => (await searchRoute.GET(request(readOnly, `/api/v1/search?q=${encodeURIComponent(q)}`))).json();
+      const exact = await search('гидрокостюмы');
+      expect(exact).toMatchObject({ partial: false, results: [{ page_id: made.json.page_id, unreviewed: true }] });
+      expect(JSON.stringify(exact)).toContain('раз в год');
+      expect(JSON.stringify(exact)).not.toContain('hidden-address');
+      for (const q of ['гидрокостюмы парашюты', 'гидракостюмы', 'гидрокотсюмов', 'ublhjrjcn.vjd']) {
+        const found = await search(q);
+        expect(found.partial, q).toBe(true);
+        expect(found.results[0]?.page_id, q).toBe(made.json.page_id);
+      }
+      expect((await search('бессмыслицакакаято')).results).toEqual([]);
     });
 
     it('keeps its index: replacing the column must not leave search scanning every page', async () => {

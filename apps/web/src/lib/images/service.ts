@@ -225,6 +225,26 @@ export async function getImageData(workspaceId: string, imageId: string): Promis
   return row?.data ?? null;
 }
 
+/** Of these images, those that belong to a live page of this space. */
+export async function listSpaceImages(workspaceId: string, spaceId: string, ids: string[]): Promise<ImageRecord[]> {
+  if (ids.length === 0) return [];
+  const rows = await getDatabase()
+    .select(metadataColumns)
+    .from(pageImages)
+    .innerJoin(pages, eq(pages.id, pageImages.pageId))
+    .where(
+      and(
+        eq(pageImages.workspaceId, workspaceId),
+        eq(pages.spaceId, spaceId),
+        isNull(pages.deletedAt),
+        // One parameter however many images a space shows.
+        sql`${pageImages.id} = any(string_to_array(${ids.join(',')}, ',')::uuid[])`,
+      ),
+    )
+    .orderBy(pageImages.id);
+  return rows.map(toRecord);
+}
+
 /** The images of a page, newest first, without their bytes. */
 export async function listImagesForPage(workspaceId: string, pageId: string): Promise<ImageRecord[]> {
   const rows = await getDatabase()

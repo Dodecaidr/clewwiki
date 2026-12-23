@@ -437,11 +437,9 @@ export default async function PageView({ params, searchParams }: Props) {
                     <div className={menuDivider} />
                     {canChange ? (
                       <>
-                        {canDelete ? (
-                          <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
-                            {t('move')}
-                          </Link>
-                        ) : null}
+                        <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
+                          {t('move')}
+                        </Link>
                         <ArchivePageButton pageId={page.id} />
                       </>
                     ) : null}

@@ -757,11 +757,38 @@ Restore into the running stack, replacing what is there:
 
 ```sh
 docker compose stop web
+docker compose exec postgres sh -c \
+  'dropdb -U "$POSTGRES_USER" --maintenance-db=postgres --force "$POSTGRES_DB" &&
+   createdb -U "$POSTGRES_USER" --maintenance-db=postgres "$POSTGRES_DB"'
 docker compose exec -T postgres sh -c \
-  'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
+  'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' \
   < clewwiki-db-2026-01-31.dump
 docker compose start web
 ```
+
+The database is made anew on purpose. Restoring over an existing one with
+`--clean` leaves behind the tables a newer version added, and the next upgrade
+stops on them. Take a fresh dump first if anything in the current database may
+still be needed.
+
+**Both at once, every night.** `scripts/backup.sh` takes the dump and then the
+files, checks that both can be read back, and deletes its own backups older than
+`KEEP_DAYS` (14 when not set). It needs the directory with your
+`docker-compose.yml` and a place to write:
+
+```sh
+./scripts/backup.sh /srv/clewwiki /var/backups/clewwiki
+```
+
+From cron, at three in the morning:
+
+```
+0 3 * * * /srv/clewwiki/scripts/backup.sh /srv/clewwiki /var/backups/clewwiki >> /var/log/clewwiki-backup.log 2>&1
+```
+
+It exits with an error, and deletes nothing, when any step fails. Copy the
+directory to another machine as well: a backup on the disk it protects goes
+with the disk.
 
 **`files-data` — the bytes of attached files.** The database says which file
 and version is which; this volume holds the bytes, one file per distinct
@@ -900,8 +927,9 @@ never after: files written to the container's own filesystem are lost on the
 next update.
 
 **Going back to 0.9.0.** The surest way is the dump made before the upgrade:
-restore it and start the older image. What was written since is lost. To keep it,
-start the older image on the upgraded database, after one command. 0.9.0 does not
+set `CLEWWIKI_VERSION=0.9.0`, [restore the dump into an empty
+database](#backups) and start the older image. What was written since is lost.
+To keep it, start the older image on the upgraded database, after one command. 0.9.0 does not
 know read-only spaces, named roles or the owners of tokens, so without it some
 people and agents could do more than they may now:
 

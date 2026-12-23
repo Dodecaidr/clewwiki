@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { canManageSpace, mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
-import { createSkill, deleteSkill, updateSkill } from '@/lib/skills/service';
+import { createSkill, deleteSkill, restoreSkillRevision, updateSkill } from '@/lib/skills/service';
 import { spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -160,6 +160,39 @@ export async function updateSkillAction(
 
   revalidatePath('/', 'layout');
   redirect(spaceSkillHref(space.key, slug));
+}
+
+/** Puts a skill back to an earlier revision. An edit like any other, so whoever may edit may do it. */
+export async function restoreSkillAction(_previous: SkillFormState, formData: FormData): Promise<SkillFormState> {
+  const session = await requireEditor();
+  if (!session) return { error: 'forbidden' };
+  const parsed = z
+    .object({ spaceKey: z.string().min(1).max(20), slug: z.string().min(1).max(200), number: z.coerce.number().int().min(1) })
+    .safeParse({
+      spaceKey: formText(formData, 'spaceKey'),
+      slug: formText(formData, 'slug'),
+      number: formText(formData, 'number'),
+    });
+  if (!parsed.success) return { error: 'validation' };
+  const space = await findSpaceByKey(session, parsed.data.spaceKey);
+  if (!space) return { error: 'not_found' };
+  if (space.archivedAt !== null) return { error: 'conflict' };
+
+  try {
+    await restoreSkillRevision({
+      workspaceId: session.workspace.id,
+      spaceId: space.id,
+      spaceKey: space.key,
+      slug: parsed.data.slug,
+      number: parsed.data.number,
+      actor: { type: 'user', id: session.userId },
+    });
+  } catch (error) {
+    return toFormState(error);
+  }
+
+  revalidatePath('/', 'layout');
+  redirect(spaceSkillHref(space.key, parsed.data.slug));
 }
 
 export async function deleteSkillAction(

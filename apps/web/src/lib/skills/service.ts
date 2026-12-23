@@ -3,8 +3,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { skillFiles, skills } from '@clewwiki/db';
-import type { ActorKind } from '@clewwiki/db';
+import { skillBlobs, skillFiles, skillRevisions, skills } from '@clewwiki/db';
+import type { ActorKind, SkillRevisionRow } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
@@ -28,6 +28,9 @@ import { assertSkillSlug, normalizeSkillInput } from './validate';
  * Deletion is soft, like a page's: the row stays, `deleted_at` is set, and the
  * partial unique index on `(space_id, slug)` covers live rows only, which is
  * what lets a slug be used again afterwards.
+ *
+ * Every write leaves a revision holding the whole skill, its files included, so
+ * what somebody overwrote can be read and put back.
  */
 
 export interface SkillActor {
@@ -209,6 +212,81 @@ async function replaceFiles(tx: DbExecutor, skillId: string, files: readonly Ski
   return true;
 }
 
+/** Remembers the skill as it now is. Called last in the transaction that wrote it. */
+async function recordRevision(
+  tx: DbExecutor,
+  skill: SkillRecord,
+  actor: SkillActor,
+  restoredFrom: number | null = null,
+): Promise<void> {
+  await tx.execute(sql`
+    insert into ${skillBlobs} (skill_id, sha256, data)
+    select distinct on (sha256) skill_id, sha256, data from ${skillFiles} where skill_id = ${skill.id}
+    on conflict do nothing`);
+  // The skill's row is locked by the caller, so two writers cannot take one number.
+  const [last] = await tx
+    .select({ number: sql<number>`coalesce(max(${skillRevisions.number}), 0)::int` })
+    .from(skillRevisions)
+    .where(eq(skillRevisions.skillId, skill.id));
+  await tx.insert(skillRevisions).values({
+    skillId: skill.id,
+    number: (last?.number ?? 0) + 1,
+    slug: skill.slug,
+    name: skill.name,
+    description: skill.description,
+    body: skill.body,
+    version: skill.version,
+    tags: skill.tags,
+    files: await listSkillFiles(skill.id, tx),
+    restoredFrom,
+    authorType: actor.type,
+    authorId: actor.id,
+  });
+}
+
+/** What a skill has been, newest first. The caller has already found the skill in its space. */
+export async function listSkillRevisions(skillId: string, limit = 100): Promise<SkillRevisionRow[]> {
+  return getDatabase()
+    .select()
+    .from(skillRevisions)
+    .where(eq(skillRevisions.skillId, skillId))
+    .orderBy(desc(skillRevisions.number))
+    .limit(Math.min(Math.max(limit, 1), 500));
+}
+
+export async function getSkillRevision(
+  skillId: string,
+  number: number,
+  executor: DbExecutor = getDatabase(),
+): Promise<SkillRevisionRow | null> {
+  const [row] = await executor
+    .select()
+    .from(skillRevisions)
+    .where(and(eq(skillRevisions.skillId, skillId), eq(skillRevisions.number, number)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The files of a revision with their bytes. */
+export async function readRevisionFiles(revision: SkillRevisionRow): Promise<SkillFile[]> {
+  if (revision.files.length === 0) return [];
+  const rows = await getDatabase()
+    .select({ sha256: skillBlobs.sha256, data: skillBlobs.data })
+    .from(skillBlobs)
+    .where(
+      and(
+        eq(skillBlobs.skillId, revision.skillId),
+        inArray(skillBlobs.sha256, [...new Set(revision.files.map((file) => file.sha256))]),
+      ),
+    );
+  const bytes = new Map(rows.map((row) => [row.sha256, row.data]));
+  return revision.files.map((file) => {
+    const data = bytes.get(file.sha256);
+    if (!data) throw new Error(`Skill ${revision.skillId}: the bytes of ${file.path} are missing`);
+    return { path: file.path, data };
+  });
+}
+
 /** Every tag in use in a space, most used first — what the filter offers. */
 export async function listSkillTags(workspaceId: string, spaceId: string): Promise<string[]> {
   const db = getDatabase();
@@ -306,6 +384,7 @@ export async function createSkill(input: CreateSkillInput): Promise<SkillRecord>
         .returning(skillColumns);
       if (!created) throw new PageServiceError('conflict', 'The skill could not be created');
       if (input.files) await replaceFiles(tx, created.id, input.files);
+      await recordRevision(tx, created, input.actor);
 
       await recordAudit(
         {
@@ -373,6 +452,8 @@ export interface UpdateSkillInput {
   files?: readonly SkillFile[];
   /** A new slug. The old one becomes free at once, like a moved page's path. */
   newSlug?: string;
+  /** The revision this write puts back. */
+  restoredFrom?: number;
 }
 
 export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord> {
@@ -422,7 +503,7 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
       }
       if (
         normalized.tags !== undefined &&
-        normalized.tags.join(' ') !== current.tags.join(' ')
+        normalized.tags.join('\0') !== current.tags.join('\0')
       ) {
         changes.tags = normalized.tags;
         changed.push('tags');
@@ -462,6 +543,7 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
         .where(eq(skills.id, current.id))
         .returning(skillColumns);
       if (!updated) throw new PageServiceError('not_found', 'Skill not found');
+      await recordRevision(tx, updated, input.actor, input.restoredFrom ?? null);
 
       await recordAudit(
         {
@@ -470,7 +552,12 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
           actorId: input.actor.id,
           action: 'skill.updated',
           target: updated.id,
-          metadata: { space: input.spaceKey, slug: updated.slug, fields: changed },
+          metadata: {
+            space: input.spaceKey,
+            slug: updated.slug,
+            fields: changed,
+            ...(input.restoredFrom === undefined ? {} : { restored_from: input.restoredFrom }),
+          },
         },
         tx,
       );
@@ -485,6 +572,37 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
     }
     throw error;
   }
+}
+
+/**
+ * Puts a skill back to an earlier revision, as a new one: nothing in between is
+ * lost. The slug stays what it is now, since links and installs use it.
+ */
+export async function restoreSkillRevision(input: {
+  workspaceId: string;
+  spaceId: string;
+  spaceKey: string;
+  slug: string;
+  number: number;
+  actor: SkillActor;
+}): Promise<SkillRecord> {
+  const skill = await getSkillBySlug(input.workspaceId, input.spaceId, input.slug);
+  const revision = skill ? await getSkillRevision(skill.id, input.number) : null;
+  if (!skill || !revision) throw new PageServiceError('not_found', 'Skill revision not found');
+  return updateSkill({
+    workspaceId: input.workspaceId,
+    spaceId: input.spaceId,
+    spaceKey: input.spaceKey,
+    slug: skill.slug,
+    actor: input.actor,
+    name: revision.name,
+    description: revision.description,
+    version: revision.version,
+    tags: revision.tags,
+    body: revision.body,
+    files: await readRevisionFiles(revision),
+    restoredFrom: revision.number,
+  });
 }
 
 export interface DeleteSkillInput {

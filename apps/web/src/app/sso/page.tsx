@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 
 import { auth } from '@/lib/auth';
+import { auditSignIn } from '@/lib/login';
 import { ensureOidcMembership } from '@/lib/members/sso';
 
 /**
@@ -25,5 +26,6 @@ export default async function SsoLandingPage() {
     await auth.api.signOut({ headers: await headers() });
     redirect('/login?sso=denied');
   }
+  await auditSignIn(session.user.id, 'sso', new Headers(await headers()));
   redirect('/');
 }

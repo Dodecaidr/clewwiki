@@ -2,7 +2,7 @@ import 'server-only';
 
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { agentTokens, claims, customRoles, devStreams, memberships, pages, presenceHeartbeats, spaces, users } from '@clewwiki/db';
+import { agentTokens, claims, customRoles, devStreams, formerMembers, memberships, pages, presenceHeartbeats, spaces, users } from '@clewwiki/db';
 import type { MembershipRole, Workspace } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
@@ -110,6 +110,12 @@ export async function getPerson(workspaceId: string, key: ActorKey, now: Date = 
  * if there is such work: an account of another organization is nobody.
  */
 async function getFormerMember(workspaceId: string, key: ActorKey): Promise<Person | null> {
+  const [former] = await getDatabase()
+    .select({ name: formerMembers.name })
+    .from(formerMembers)
+    .where(and(eq(formerMembers.workspaceId, workspaceId), eq(formerMembers.userId, key.id)))
+    .limit(1);
+  // The name they have now, when the account is still somebody's.
   const [left] = await getDatabase()
     .select({ name: users.name })
     .from(users)
@@ -127,7 +133,8 @@ async function getFormerMember(workspaceId: string, key: ActorKey): Promise<Pers
       ),
     )
     .limit(1);
-  return left ? { ...key, name: left.name, role: null, roleName: null, gone: true, since: null, agents: [], owner: null } : null;
+  const name = left?.name ?? former?.name;
+  return name ? { ...key, name, role: null, roleName: null, gone: true, since: null, agents: [], owner: null } : null;
 }
 
 export type ActivityKind = 'version' | 'comment' | 'message' | 'review' | 'file';

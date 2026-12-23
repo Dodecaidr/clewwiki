@@ -41,7 +41,7 @@ describe('connection snippets', () => {
       expect(code).not.toContain('example.com//');
     }
     expect(primarySnippet('claude-code', enabled).code).toBe(
-      `claude mcp add --transport http clewwiki ${URL_}/mcp --header "Authorization: Bearer $CLEWWIKI_TOKEN"`,
+      `claude mcp add --transport http clewwiki ${URL_}/mcp --header 'Authorization: Bearer \${CLEWWIKI_TOKEN}'`,
     );
     expect(buildTestCommand(enabled)).toBe(
       `curl -H "Authorization: Bearer $CLEWWIKI_TOKEN" ${URL_}/api/v1/me`,
@@ -51,9 +51,10 @@ describe('connection snippets', () => {
   it('uses the stdio commands described in the docs', () => {
     const codes = buildConnectSnippets('claude-code', enabled).map((snippet) => snippet.code);
     expect(codes).toContain(
-      `claude mcp add clewwiki -e CLEWWIKI_URL=${URL_} -e CLEWWIKI_TOKEN=$CLEWWIKI_TOKEN -- npx -y @clewwiki/mcp-server`,
+      `claude mcp add clewwiki -e CLEWWIKI_URL=${URL_} -e 'CLEWWIKI_TOKEN=\${CLEWWIKI_TOKEN}' -- npx -y @clewwiki/mcp-server`,
     );
-    expect(codes.some((code) => code.includes('-- node /path/to/clewwiki/packages/mcp-server/dist/bin.js'))).toBe(true);
+    // In double quotes, or bare, the shell would put the token itself into Claude Code's settings.
+    for (const code of codes) expect(code).not.toMatch(/(?<!')\$CLEWWIKI_TOKEN|"[^']*\$\{CLEWWIKI_TOKEN\}[^']*"/);
 
     const cursor = JSON.parse(primarySnippet('cursor', disabled).code) as {
       mcpServers: { clewwiki: { env: Record<string, string> } };

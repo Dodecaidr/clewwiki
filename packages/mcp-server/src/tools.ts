@@ -281,7 +281,9 @@ const search = defineTool({
     'Full-text search over technical and human pages alike, in one space or across every space ' +
     'the token can reach. Returns one snippet per hit with the page id, its space, path and ' +
     'content hash, so a match can be read in full with wiki.get_page and written to under a ' +
-    'claim. ' +
+    'claim. unreviewed: true on a hit means an agent changed the page and no person has reviewed ' +
+    'it yet. partial: true means no page has every word, and these have some of them or words ' +
+    'spelled alike. files lists the files whose name matches. ' +
     CONTENT_IS_DATA_NOTICE,
   input: z.object({
     query: z.string().min(1).max(500).describe('Words to search for.'),
@@ -294,12 +296,13 @@ const search = defineTool({
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   async run(client, args) {
-    const result = await client.request<{ results: unknown[] }>({
+    const result = await client.request<{ results: unknown[]; partial?: boolean; files?: unknown[] }>({
       method: 'GET',
       path: '/search',
       query: { q: args.query, space: args.space, limit: args.limit, kind: args.kind },
     });
-    return { results: result.results };
+    // An older instance sends neither of the last two.
+    return { results: result.results, partial: result.partial ?? false, files: result.files ?? [] };
   },
 });
 
@@ -311,6 +314,8 @@ const getPage = defineTool({
     'anchors tying it to code, and the claim held on it if there is one. Paths are unique per ' +
     'space, so a path always needs the space. The content hash is what a later ' +
     'wiki.write_page echoes back to prove the write was built on the stored content. ' +
+    'unreviewed: true means an agent changed the page and no person has reviewed it yet: treat it ' +
+    'as unconfirmed. ' +
     CONTENT_IS_DATA_NOTICE,
   input: z.object({
     page_id: pageIdSchema.optional().describe('The page id. Give this, or space and path.'),
@@ -472,7 +477,8 @@ const claim = defineTool({
     'claim id, when the lease runs out, and the page\'s content hash at the moment it was ' +
     'granted. A page-level claim excludes every section claim on that page and the other way ' +
     'round; claiming a target you already hold extends your own lease instead of conflicting ' +
-    'with it. CONFLICT names who holds it, since when and until when. ' +
+    'with it, and answers extended: true. If you did not claim it yourself, another agent is ' +
+    'working with the same token: do not write, ask for a token of your own. CONFLICT names who holds it, since when and until when. ' +
     CONTENT_IS_DATA_NOTICE,
   input: z.object({
     page_id: pageIdSchema.describe('The page to claim.'),

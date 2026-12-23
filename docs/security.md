@@ -220,7 +220,8 @@ partly in place, the gap is named rather than implied away.
   one cannot: the transaction that would carry the row is the one being rolled
   back, so the record follows immediately on its own connection instead.
   Authentication events are recorded too: `auth.rejected` (revoked or expired
-  token), `auth.rate_limited`, `auth.login_failed`, `auth.login_rate_limited`,
+  token), `auth.rate_limited`, `auth.signed_in` (with the method and the
+  address), `auth.login_failed`, `auth.login_rate_limited`,
   and `space.repository_set` / `space.repository_tested` (before spaces:
   `workspace.repository_set` / `workspace.repository_tested`). Creating,
   changing and archiving a space is audited as `space.created`,

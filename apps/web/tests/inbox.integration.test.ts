@@ -256,6 +256,26 @@ describe.skipIf(!probe.reachable)('inbox', () => {
     expect((await inboxOf(asAlice())).items.some((item) => item.kind === 'comment.new')).toBe(false);
   });
 
+  it('brings a comment to whoever made the page, after others have edited it, and to who watches it', async () => {
+    const page = await pagesService.createPage({
+      workspaceId,
+      spaceId: openSpaceId,
+      actor: asAlice(),
+      title: 'Made by Alice',
+      body: 'First.',
+      kind: 'human',
+    });
+    const [row] = await db.select().from(schema.pageRevisions).where(drizzle.eq(schema.pageRevisions.pageId, page.id));
+    await db.insert(schema.pageRevisions).values({ ...row!, id: undefined, version: 2, authorType: 'agent', authorId: agentId });
+    await db.update(schema.pages).set({ version: 2 }).where(drizzle.eq(schema.pages.id, page.id));
+    await comments.openComment({ workspaceId, pageId: page.id, actor: asBob(), body: 'For the maker.' });
+    const seen = async (actor: Parameters<typeof inboxOf>[0]) =>
+      (await inboxOf(actor)).items.some((item) => item.kind === 'comment.new' && item.pageId === page.id);
+    expect(await seen(asAlice())).toBe(true);
+    expect(await seen(asBob())).toBe(false);
+    await db.delete(schema.pages).where(drizzle.eq(schema.pages.id, page.id));
+  });
+
   it('brings a reply to everyone already in the thread', async () => {
     await comments.replyToComment({ workspaceId, threadId, actor: asAgent(), body: 'Shortened to an hour.' });
     const bobInbox = await inboxOf(asBob());

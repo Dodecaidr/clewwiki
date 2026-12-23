@@ -77,6 +77,17 @@ const updateSchema = fieldsSchema.extend({
    * in which case the action takes one for the duration of the save.
    */
   claimId: z.uuid().optional(),
+  /**
+   * The fields this person changed, by name. Only those are written: somebody
+   * else may have renamed the page since the form was opened, and a form that
+   * sends back every field it was rendered with would undo that. Absent without
+   * the browser's script, when everything on the form is taken as meant.
+   */
+  changed: z
+    .string()
+    .max(200)
+    .transform((value) => new Set(value.split(' ')))
+    .optional(),
 });
 
 function formString(formData: FormData, key: string): string | undefined {
@@ -196,6 +207,7 @@ export async function updatePageAction(
     claimId: formString(formData, 'claimId'),
     collabClient: formString(formData, 'collabClient'),
     collabStateVector: formString(formData, 'collabStateVector'),
+    changed: formData.get('changed') ?? undefined,
     note: formString(formData, 'note'),
     title: formData.get('title'),
     segment: formString(formData, 'segment'),
@@ -208,6 +220,15 @@ export async function updatePageAction(
   if (!parsed.success) {
     return { error: 'validation' };
   }
+  const meant = <T,>(field: string, value: T): T | undefined =>
+    parsed.data.changed && !parsed.data.changed.has(field) ? undefined : value;
+  const fields = {
+    title: meant('title', parsed.data.title),
+    summary: meant('summary', parsed.data.summary ?? null),
+    kind: meant('kind', parsed.data.kind),
+    parentId: meant('parent', parsed.data.parentId ?? null),
+    path: meant('segment', parsed.data.segment),
+  };
   // A page in a space this person cannot see is, to them, a page that is not there.
   if (!(await canViewPage(session, parsed.data.pageId))) return { error: 'not_found' };
 
@@ -224,11 +245,7 @@ export async function updatePageAction(
         user: { id: session.userId, name: session.name },
         body: parsed.data.body,
         stateVector: parsed.data.collabStateVector,
-        title: parsed.data.title,
-        summary: parsed.data.summary ?? null,
-        kind: parsed.data.kind,
-        parentId: parsed.data.parentId ?? null,
-        path: parsed.data.segment,
+        ...fields,
         note: parsed.data.note,
       });
       savedSpaceId = result.page.spaceId;
@@ -266,12 +283,8 @@ export async function updatePageAction(
       workspaceId: session.workspace.id,
       pageId: parsed.data.pageId,
       actor: { type: 'user', id: session.userId },
-      title: parsed.data.title,
-      path: parsed.data.segment,
-      parentId: parsed.data.parentId ?? null,
-      kind: parsed.data.kind,
+      ...fields,
       body: parsed.data.body,
-      summary: parsed.data.summary ?? null,
       claimId,
       // The form carries the hash it was rendered from, so a save built on a
       // page someone else has since changed is refused rather than winning.

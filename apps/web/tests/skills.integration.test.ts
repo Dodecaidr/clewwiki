@@ -632,4 +632,36 @@ describe.skipIf(!probe.reachable)('rules and skills', () => {
     expect(names).toEqual(['packed/SKILL.md', 'packed/references/list.md', 'packed/scripts/run.sh']);
     expect((await send(asAgent, new Uint8Array(5 * 1024 * 1024 + 1))).status).toBe(413);
   });
+
+  it('keeps every state of a skill with its files, and puts one back as a new one', async () => {
+    const service = await import('@/lib/skills/service');
+    const list = await import('@/app/api/v1/spaces/[key]/skills/[slug]/revisions/route');
+    const one = await import('@/app/api/v1/spaces/[key]/skills/[slug]/revisions/[number]/route');
+    const person = { type: 'user' as const, id: admin.userId };
+    const bytes = (value: string) => new TextEncoder().encode(value);
+    const base = { workspaceId, spaceId: skaId, spaceKey: 'SKA', actor: person };
+    await service.createSkill({
+      ...base,
+      name: 'Kept',
+      description: 'Keeps its history.',
+      body: 'first\n',
+      files: [{ path: 'references/a.md', data: bytes('one') }],
+    });
+    await service.updateSkill({ ...base, slug: 'kept', body: 'second\n', files: [{ path: 'references/a.md', data: bytes('two') }] });
+    await service.restoreSkillRevision({ ...base, slug: 'kept', number: 1 });
+
+    const skill = (await service.getSkillBySlug(workspaceId, skaId, 'kept'))!;
+    expect(skill.body).toBe('first\n');
+    expect(Buffer.from((await service.readSkillFiles(skill.id))[0]!.data).toString()).toBe('one');
+
+    const history = await json(await list.GET(bearer(readOnly, '/x'), slugParams('SKA', 'kept')));
+    expect(history.body.revisions.map((entry: JsonRecord) => [entry.number, entry.restored_from])).toEqual([[3, 1], [2, null], [1, null]]);
+    const at = (key: string, number: string, token = readOnly) =>
+      one.GET(bearer(token, '/x'), { params: Promise.resolve({ key, slug: 'kept', number }) }).then(json);
+    expect((await at('SKA', '2')).body).toMatchObject({ number: 2, body: 'second\n', files: [{ path: 'references/a.md' }] });
+    expect((await at('SKA', '9')).status).toBe(404);
+    expect((await at('SKA', 'x')).status).toBe(404);
+    // A skill of a space the token cannot see has no history either.
+    expect((await json(await list.GET(bearer(onlyA, '/x'), slugParams('SKB', 'kept')))).status).toBe(404);
+  });
 });

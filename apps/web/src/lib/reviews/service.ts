@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { agentTokens, pageReviews, pageRevisions, pages, users } from '@clewwiki/db';
+import { agentTokens, formerMembers, pageReviews, pageRevisions, pages, users } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import type { ActorKind, ReviewDecisionValue, RevisionOrigin } from '@clewwiki/db';
 import { diffText } from '@clewwiki/content/diff';
@@ -130,6 +130,16 @@ const baselineVersion: SQL<number> = sql<number>`greatest(
  */
 const isPending: SQL = sql`("pages"."updated_by_type" = 'agent' and "pages"."version" > ${baselineVersion})`;
 
+/** Which of these pages carry agent changes no person has looked at. */
+export async function listUnreviewed(workspaceId: string, pageIds: readonly string[]): Promise<Set<string>> {
+  if (pageIds.length === 0) return new Set();
+  const rows = await getDatabase()
+    .select({ id: pages.id })
+    .from(pages)
+    .where(and(eq(pages.workspaceId, workspaceId), inArray(pages.id, [...pageIds]), isPending));
+  return new Set(rows.map((row) => row.id));
+}
+
 /** The status of one revision, given the page's baseline and its review rows. */
 export function revisionStatus(
   revision: { version: number; authorType: ActorKind },
@@ -186,6 +196,14 @@ export async function resolveActors(
       .from(users)
       .where(inArray(users.id, userIds));
     for (const row of rows) names.set(`user:${row.id}`, row.name);
+    const gone = userIds.filter((id) => !names.has(`user:${id}`));
+    if (gone.length > 0) {
+      const former = await executor
+        .select({ id: formerMembers.userId, name: formerMembers.name })
+        .from(formerMembers)
+        .where(and(eq(formerMembers.workspaceId, workspaceId), inArray(formerMembers.userId, gone)));
+      for (const row of former) names.set(`user:${row.id}`, row.name);
+    }
   }
 
   return (actor) => ({

@@ -20,6 +20,7 @@ import { computeContentHash } from '../pages/content';
 import { lastSegment } from '../pages/paths';
 import { requirePage, updatePage } from '../pages/service';
 import type { PageRecord } from '../pages/service';
+import { setAside, setAsideOutdated } from './unsaved';
 
 /**
  * Live editing sessions: several people in one page at once.
@@ -228,7 +229,7 @@ async function holdClaim(room: Room): Promise<boolean> {
         claimId: claim.id,
         actor: sessionActor(room),
       }).catch(() => undefined);
-      resetRoom(room, 'page_changed');
+      await resetRoom(room, 'page_changed');
       return false;
     }
     room.claim = claim;
@@ -364,11 +365,28 @@ function destroyRoom(room: Room): void {
  * Ends a room whose document no longer describes the page — the page was
  * written by somebody else while the room held no claim. Everybody is told to
  * load the page again; there is nothing to merge a CRDT of the old text into.
+ * What they had typed is set aside first, so that it is there when they do.
  */
-function resetRoom(room: Room, reason: string): void {
-  broadcast(room, { event: 'reset', data: { reason } });
-  void forgetPersisted(room.pageId).catch(() => undefined);
+async function resetRoom(room: Room, reason: string): Promise<void> {
+  const unsaved =
+    room.dirty && room.seeded
+      ? {
+          pageId: room.pageId,
+          workspaceId: room.workspaceId,
+          baseVersion: room.base.version,
+          state: Y.encodeStateAsUpdate(room.doc),
+          typedAt: new Date(room.lastEditAt),
+        }
+      : null;
   destroyRoom(room);
+  try {
+    if (unsaved) await setAside(unsaved);
+    else await forgetPersisted(room.pageId);
+  } catch (error) {
+    // The stored state, if there is one, is still there for the next reader.
+    console.error('[collab] unsaved text could not be set aside', error);
+  }
+  broadcast(room, { event: 'reset', data: { reason } });
 }
 
 async function openRoom(page: PageRecord): Promise<Room> {
@@ -397,7 +415,7 @@ async function openRoom(page: PageRecord): Promise<Room> {
       room.seeded = true;
       room.dirty = true;
     } else {
-      await forgetPersisted(page.id);
+      await setAsideOutdated(page);
     }
   }
 

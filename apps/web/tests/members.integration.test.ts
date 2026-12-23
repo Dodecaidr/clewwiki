@@ -197,6 +197,11 @@ describe.skipIf(!probe.reachable)('members and invitations', () => {
     expect(sessions).toEqual([]);
     expect(await code(members.removeMember({ workspaceId, admin: { id: admin.userId }, userId: adaId }))).toBe('notFound');
 
+    // What they wrote keeps their name.
+    const { resolveActors } = await import('@/lib/reviews/service');
+    const nameOf = await resolveActors(workspaceId, [{ type: 'user', id: adaId }]);
+    expect(nameOf({ type: 'user', id: adaId })).toMatchObject({ label: 'Ada Lovelace' });
+
     // The same person can be invited again.
     const again = await invite(address('ada'));
     const rejoined = await members.acceptInvitation({ token: again.token, name: 'Ada', password: 'a-long-enough-password' });

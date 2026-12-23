@@ -138,6 +138,28 @@ async function auditLoginEvent(
   }
 }
 
+/** Records that somebody got in, by what means and from where. Never stands in the way of the sign-in. */
+export async function auditSignIn(
+  userId: string,
+  method: 'password' | 'two_step' | 'sso',
+  requestHeaders: Headers,
+): Promise<void> {
+  try {
+    const workspaceId = (await getMembershipForUser(userId))?.workspaceId ?? (await getDefaultWorkspace())?.id;
+    if (!workspaceId) return;
+    await recordAudit({
+      workspaceId,
+      actorType: 'user',
+      actorId: userId,
+      action: 'auth.signed_in',
+      target: 'login',
+      metadata: { method, client: resolveClientAddress(requestHeaders) },
+    });
+  } catch (error) {
+    console.error('[auth] sign-in event could not be audited', error);
+  }
+}
+
 export interface LoginInput {
   email: string;
   password: string;
@@ -184,8 +206,7 @@ export async function attemptLogin(
     ok = false;
   }
 
-  if (!ok) {
-    await auditLoginEvent('auth.login_failed', account, address);
-  }
+  if (userId) await auditSignIn(userId, 'password', input.headers);
+  else await auditLoginEvent('auth.login_failed', account, address);
   return ok ? { ok, userId } : { ok };
 }

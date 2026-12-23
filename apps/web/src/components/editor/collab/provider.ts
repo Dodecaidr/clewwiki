@@ -1,6 +1,8 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
+import { randomId } from '@/lib/random-id';
+
 /**
  * The browser's end of a live editing session.
  *
@@ -85,7 +87,7 @@ const fromBase64 = (value: string): Uint8Array => {
 export class SessionProvider {
   readonly doc = new Y.Doc();
   readonly awareness = new Awareness(this.doc);
-  readonly clientId = crypto.randomUUID();
+  readonly clientId = randomId();
 
   private readonly url: string;
   private source: EventSource | null = null;

@@ -1,5 +1,7 @@
 import { buildSkillMarkdown } from '@clewwiki/content/skill';
 
+import type { SkillRevisionRow } from '@clewwiki/db';
+
 import type { ActorResource } from '../pages/serialize';
 import {
   buildSkillsInstallCommand,
@@ -61,6 +63,35 @@ export function toSkillListEntry(skill: SkillRecord): SkillListEntryResource {
     version: skill.version,
     tags: skill.tags,
     updated_at: skill.updatedAt.toISOString(),
+  };
+}
+
+export interface SkillRevisionEntryResource {
+  number: number;
+  slug: string;
+  name: string;
+  description: string;
+  version: string | null;
+  tags: string[];
+  files: Array<{ path: string; size: number; sha256: string }>;
+  /** The revision this one put back, when it is a restore. */
+  restored_from: number | null;
+  created_at: string;
+  created_by: ActorResource;
+}
+
+export function toSkillRevisionEntry(revision: SkillRevisionRow): SkillRevisionEntryResource {
+  return {
+    number: revision.number,
+    slug: revision.slug,
+    name: revision.name,
+    description: revision.description,
+    version: revision.version,
+    tags: revision.tags,
+    files: revision.files.map(({ path, size, sha256 }) => ({ path, size, sha256 })),
+    restored_from: revision.restoredFrom,
+    created_at: revision.createdAt.toISOString(),
+    created_by: { type: revision.authorType, id: revision.authorId },
   };
 }
 

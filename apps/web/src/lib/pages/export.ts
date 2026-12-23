@@ -46,6 +46,7 @@ export function exportPageMarkdown(page: PageRecord, space?: { key: string }): E
   const frontMatter = [
     '---',
     `title: ${yamlString(page.title)}`,
+    `page_id: ${page.id}`,
     ...(space ? [`space: ${yamlString(space.key)}`] : []),
     `path: ${yamlString(page.path)}`,
     `kind: ${page.kind}`,
