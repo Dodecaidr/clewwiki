@@ -9,7 +9,16 @@
   "pnpm": {
     "overrides": {
       "lodash-es": "^4.18.0",
-      "@tree-sitter-grammars/tree-sitter-kotlin>npm-check-updates": "-"
+      "@tree-sitter-grammars/tree-sitter-kotlin>npm-check-updates": "-",
+      "source-map-js": "1.2.4",
+      "body-parser@^2": "2.4.0",
+      "cross-spawn@^7": "7.1.2",
+      "dompurify": "3.5.1",
+      "ws@^8": "8.23.2",
+      "parse5": "8.1.1",
+      "vite": "8.3.8",
+      "vite>postcss": "8.5.34",
+      "es-toolkit": "1.53.1"
     },
     "onlyBuiltDependencies": ["@parcel/watcher", "@swc/core", "esbuild", "unrs-resolver"],
     "ignoredBuiltDependencies": ["@tree-sitter-grammars/tree-sitter-kotlin", "tree-sitter-javascript", "tree-sitter-typescript"],
