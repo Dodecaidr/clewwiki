@@ -60,7 +60,7 @@ export function PageBody({ html }: { html: string }) {
   return (
     <div
       ref={container}
-      className="markdown-body"
+      className="markdown-body page-text"
       // Server-rendered through remark/rehype with rehype-sanitize; raw HTML in
       // the source body is never carried into this string.
       dangerouslySetInnerHTML={{ __html: html }}

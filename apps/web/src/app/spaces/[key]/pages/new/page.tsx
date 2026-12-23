@@ -3,7 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { PageForm } from '@/app/pages/page-form';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { getPageTree } from '@/lib/pages/service';
@@ -29,7 +29,7 @@ export default async function NewSpacePage({
   searchParams,
 }: {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ parent?: string; kind?: string }>;
+  searchParams: Promise<{ parent?: string; kind?: string; title?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session) {
@@ -64,29 +64,22 @@ export default async function NewSpacePage({
   const parentId = parents.some((entry) => entry.id === query.parent) ? (query.parent ?? '') : '';
 
   return (
-    <div className="grid gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('newTitle')}</h1>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('newHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody>
-          <PageForm
-            mode="create"
-            spaceKey={space.key}
-            cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
-            parents={parents}
-            initial={{
-              title: '',
-              segment: '',
-              parentId,
-              kind: query.kind === 'human' ? 'human' : 'technical',
-              summary: '',
-              body: '',
-            }}
-          />
-        </CardBody>
-      </Card>
-    </div>
+    <PageForm
+      mode="create"
+      spaceKey={space.key}
+      cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
+      parents={parents}
+      initial={{
+        title: typeof query.title === 'string' ? query.title.slice(0, 300) : '',
+        segment: '',
+        parentId,
+        kind:
+          query.kind === 'human' || query.kind === 'technical'
+            ? query.kind
+            : (parents.find((entry) => entry.id === parentId)?.kind ?? 'human'),
+        summary: '',
+        body: '',
+      }}
+    />
   );
 }

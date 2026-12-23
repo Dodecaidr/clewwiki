@@ -2,19 +2,25 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
+import type { PageKind } from '@clewwiki/db';
 
 import { SpaceFilterSelect } from '@/components/space-filter';
 import { Card, CardBody } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { loginHref } from '@/lib/login-href';
 import { searchPages } from '@/lib/pages/service';
+import type { MarkedText } from '@/lib/pages/service';
+import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { spacePageHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { newSpacePageHref, spacePageHref } from '@/lib/spaces/urls';
+import { cn, formatDateTime } from '@/lib/utils';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
+
+const SHOWN = 25;
+const KINDS: PageKind[] = ['human', 'technical'];
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('search');
@@ -24,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; space?: string }>;
+  searchParams: Promise<{ q?: string; space?: string; kind?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session) {
@@ -46,14 +52,29 @@ export default async function SearchPage({
     ? [selected.id]
     : spaces.filter((space) => space.archivedAt === null).map((space) => space.id);
 
-  const results = query === '' ? [] : await searchPages(session.workspace.id, { query, spaceIds, limit: 25 });
+  const kind = KINDS.find((value) => value === params.kind) ?? null;
+  // One more than is shown, to know whether there is more.
+  const found =
+    query === ''
+      ? []
+      : await searchPages(session.workspace.id, { query, spaceIds, limit: SHOWN + 1, ...(kind ? { kind } : {}) });
+  const results = found.slice(0, SHOWN);
+  const href = (change: { space?: null; kind?: PageKind | null }): string => {
+    const next = new URLSearchParams({ q: query });
+    if (selected && change.space !== null) next.set('space', selected.key);
+    const nextKind = change.kind === undefined ? kind : change.kind;
+    if (nextKind) next.set('kind', nextKind);
+    return `/search?${next.toString()}`;
+  };
+  // Offered where it would go: the space being searched, or the only one there is.
+  const writable = (selected ? [selected] : spaces).filter(
+    (space) => space.archivedAt === null && canWriteSpace(session, space.id),
+  );
+  const createIn = writable.length === 1 ? writable[0] : null;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
 
       <form action="/search" method="get" role="search" className="flex flex-wrap gap-2">
         <label htmlFor="q" className="sr-only">
@@ -66,6 +87,7 @@ export default async function SearchPage({
           defaultValue={query}
           placeholder={t('placeholder')}
           maxLength={200}
+          autoFocus={query === ''}
           className="max-w-md"
         />
         <SpaceFilterSelect
@@ -75,19 +97,53 @@ export default async function SearchPage({
           spaces={spaces.map((space) => ({ key: space.key, name: space.name }))}
           value={selected?.key ?? ''}
         />
+        {kind ? <input type="hidden" name="kind" value={kind} /> : null}
         <Button type="submit">{t('submit')}</Button>
       </form>
 
+      {query === '' ? null : (
+        <nav aria-label={t('kindFilter')} className="flex flex-wrap gap-2 text-sm">
+          {([null, ...KINDS] as const).map((value) => (
+            <Link
+              key={value ?? 'all'}
+              href={href({ kind: value })}
+              aria-current={value === kind ? 'true' : undefined}
+              className={cn(
+                'inline-flex min-h-8 items-center rounded-full border px-3 max-lg:min-h-11',
+                value === kind ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:bg-secondary',
+              )}
+            >
+              {value === null ? t('kindAll') : tp(`kind_${value}`)}
+            </Link>
+          ))}
+        </nav>
+      )}
+
       {query === '' ? null : results.length === 0 ? (
         <Card>
-          <CardBody className="text-sm text-muted-foreground">
-            {t('noResults', { query })}
+          <CardBody className="grid gap-3 text-sm">
+            <p>{t('noResults', { query })}</p>
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {selected || kind ? (
+                <Link href={href({ space: null, kind: null })} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-lg:h-11')}>
+                  {t('searchEverywhere')}
+                </Link>
+              ) : null}
+              {createIn ? (
+                <Link
+                  href={`${newSpacePageHref(createIn.key)}?title=${encodeURIComponent(query)}`}
+                  className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto min-h-8 whitespace-normal py-1.5 max-lg:min-h-11')}
+                >
+                  {t('createPage', { title: query })}
+                </Link>
+              ) : null}
+            </div>
           </CardBody>
         </Card>
       ) : (
         <div className="grid gap-3">
           <p className="text-sm text-muted-foreground">
-            {t('resultCount', { count: results.length })}
+            {found.length > SHOWN ? t('resultsFirst', { count: SHOWN }) : t('resultCount', { count: results.length })}
           </p>
           <ul className="grid gap-4">
             {results.map((hit) => (
@@ -96,14 +152,16 @@ export default async function SearchPage({
                   href={spacePageHref(hit.spaceKey, hit.pageId)}
                   className="font-medium underline-offset-2 hover:underline"
                 >
-                  {hit.title}
+                  <Marked pieces={hit.marked.title} />
                 </Link>
                 <span className="font-mono text-xs text-muted-foreground">
                   {hit.spaceName} · {hit.path}
                 </span>
                 {/* Rendered as text, never as markup: a snippet is a fragment
                     of stored page content, not a piece of the interface. */}
-                <p className="text-sm text-muted-foreground">{hit.snippet}</p>
+                <p className="max-w-2xl text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  <Marked pieces={hit.marked.snippet.map(withoutMarkup)} />
+                </p>
                 <span className="text-xs text-muted-foreground">
                   {tp(`kind_${hit.kind}`)} · {formatDateTime(format, hit.updatedAt)}
                 </span>
@@ -113,5 +171,27 @@ export default async function SearchPage({
         </div>
       )}
     </div>
+  );
+}
+
+/** The signs of headings, bold text and table rules say nothing in an excerpt. */
+function withoutMarkup(piece: MarkedText[number]): MarkedText[number] {
+  const text = piece.text
+    .replace(/\|(?:\s*:?-{3,}:?\s*\|)+/g, ' ')
+    .replace(/(^|\s)#{1,6}(?=\s)/g, '$1')
+    .replaceAll('**', '')
+    .replace(/\s+/g, ' ');
+  return { ...piece, text };
+}
+
+function Marked({ pieces }: { pieces: MarkedText }) {
+  return pieces.map((piece, index) =>
+    piece.hit ? (
+      <mark key={index} className="rounded-xs bg-warning/30 px-0.5 text-foreground">
+        {piece.text}
+      </mark>
+    ) : (
+      piece.text
+    ),
   );
 }

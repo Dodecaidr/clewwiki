@@ -64,7 +64,7 @@ export function toSkillListEntry(skill: SkillRecord): SkillListEntryResource {
   };
 }
 
-export function skillMarkdown(skill: SkillRecord): string {
+export function skillMarkdown(skill: Pick<SkillRecord, 'name' | 'description' | 'version' | 'tags' | 'body'>): string {
   return buildSkillMarkdown({
     name: skill.name,
     description: skill.description,

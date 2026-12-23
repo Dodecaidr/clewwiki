@@ -11,7 +11,9 @@ import { canWriteSpace } from '@/lib/roles';
 import { getAuthBaseUrl } from '@/lib/env';
 import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand } from '@/lib/skills/install';
-import { listSkills, listSkillTags } from '@/lib/skills/service';
+import { inspectSkillFile } from '@/lib/skills/inspect';
+import { skillMarkdown } from '@/lib/skills/serialize';
+import { listSkills, listSkillsWithPrograms, listSkillTags } from '@/lib/skills/service';
 import { newSpaceSkillHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -49,6 +51,15 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
     listSkillTags(session.workspace.id, space.id),
   ]);
 
+  // Of the instructions themselves and of programs beside them. What the check
+  // says about the other files is on the skill's own page.
+  const programs = await listSkillsWithPrograms(entries.map((skill) => skill.id));
+  const toRead = new Set(
+    entries
+      .filter((skill) => programs.has(skill.id) || inspectSkillFile('SKILL.md', skillMarkdown(skill)).length > 0)
+      .map((skill) => skill.slug),
+  );
+
   const installCommand = buildSkillsInstallCommand({
     baseUrl: getAuthBaseUrl(),
     spaceKey: space.key,
@@ -73,23 +84,12 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
         )}
       </div>
 
-      {entries.length > 0 || tag ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('installHeading')}</CardTitle>
-            <CardDescription>{t('installIntro')}</CardDescription>
-          </CardHeader>
-          <CardBody>
-            <CopyBlock code={installCommand} wrap />
-          </CardBody>
-        </Card>
-      ) : null}
-
       {tags.length > 0 ? (
         <nav aria-label={t('tagsLabel')} className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-muted-foreground">{t('tagsLabel')}:</span>
           <Link
             href={spaceSkillsHref(space.key)}
+            aria-current={tag ? undefined : 'true'}
             className={`rounded-(--radius-base) border px-2 py-0.5 ${
               tag ? 'border-border hover:bg-secondary' : 'border-primary bg-primary text-primary-foreground'
             }`}
@@ -100,6 +100,7 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
             <Link
               key={entry}
               href={`${spaceSkillsHref(space.key)}?tag=${encodeURIComponent(entry)}`}
+              aria-current={tag === entry ? 'true' : undefined}
               className={`rounded-(--radius-base) border px-2 py-0.5 font-mono ${
                 tag === entry
                   ? 'border-primary bg-primary text-primary-foreground'
@@ -151,6 +152,9 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
                   </div>
                   <p className="text-sm text-muted-foreground">{skill.description}</p>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {toRead.has(skill.slug) ? (
+                      <span className="rounded-(--radius-base) border border-warning px-2 py-0.5 text-foreground">{t('readFirst')}</span>
+                    ) : null}
                     {skill.tags.map((entry) => (
                       <span
                         key={entry}
@@ -169,6 +173,19 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
           ))}
         </ul>
       )}
+
+      {entries.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('installHeading')}</CardTitle>
+            <CardDescription>{t('installIntro')}</CardDescription>
+          </CardHeader>
+          <CardBody className="grid gap-3">
+            {toRead.size > 0 ? <p className="text-sm">{t('readBeforeAll', { count: toRead.size })}</p> : null}
+            <CopyBlock code={installCommand} wrap />
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

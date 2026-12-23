@@ -58,6 +58,7 @@ export default async function SkillPage({ params }: Props) {
     notFound();
   }
 
+  const canWrite = canWriteSpace(session, space.id) && space.archivedAt === null;
   const t = await getTranslations('skills');
   const tp = await getTranslations('pages');
   const format = await getFormatter();
@@ -97,12 +98,17 @@ export default async function SkillPage({ params }: Props) {
             >
               {t('backToList')}
             </Link>
-            <Link
-              href={spaceSkillEditHref(space.key, skill.slug)}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {tp('edit')}
-            </Link>
+            <a href="#install" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+              {t('toInstall')}
+            </a>
+            {canWrite ? (
+              <Link
+                href={spaceSkillEditHref(space.key, skill.slug)}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {tp('edit')}
+              </Link>
+            ) : null}
           </div>
         </div>
         <p className="max-w-2xl text-sm text-muted-foreground">{skill.description}</p>
@@ -122,34 +128,17 @@ export default async function SkillPage({ params }: Props) {
         </div>
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('installHeading')}</CardTitle>
-          <CardDescription>
-            {t('installOneIntro', { path: skillInstallPath(skill.slug) })}
-          </CardDescription>
-        </CardHeader>
-        <CardBody className="grid gap-4">
-          <CopyBlock code={command} wrap />
-          <CopyBlock code={markdown} label={t('copySkillMd')} wrap />
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={`/api/v1/spaces/${space.key}/skills/${skill.slug}/package`}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {t('download')}
-            </a>
-            {canWriteSpace(session, space.id) && space.archivedAt === null ? (
-              <Link
-                href={`${newSpaceSkillHref(space.key)}/upload?slug=${skill.slug}`}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
-                {t('uploadVersion')}
-              </Link>
-            ) : null}
-          </div>
-        </CardBody>
-      </Card>
+      {findings.length > 0 ? (
+        <Card className="border-warning">
+          <CardHeader>
+            <CardTitle>{t('findingsHeadingCount', { count: findings.length })}</CardTitle>
+            <CardDescription>{t('findingsIntro')}</CardDescription>
+          </CardHeader>
+          <CardBody>
+            <SkillFindings findings={findings} />
+          </CardBody>
+        </Card>
+      ) : null}
 
       {skill.body.trim() === '' ? (
         <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
@@ -180,17 +169,39 @@ export default async function SkillPage({ params }: Props) {
         </Card>
       ) : null}
 
-      {findings.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('findingsHeading')}</CardTitle>
-            <CardDescription>{t('findingsIntro')}</CardDescription>
-          </CardHeader>
-          <CardBody>
-            <SkillFindings findings={findings} />
-          </CardBody>
-        </Card>
-      ) : null}
+      <Card id="install" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>{t('installOneHeading')}</CardTitle>
+          <CardDescription>
+            {t('installOneIntro', { path: skillInstallPath(skill.slug) })}
+          </CardDescription>
+        </CardHeader>
+        <CardBody className="grid gap-4">
+          <CopyBlock code={command} wrap />
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">{t('showSkillMd')}</summary>
+            <div className="mt-2">
+              <CopyBlock code={markdown} label={t('copySkillMd')} wrap />
+            </div>
+          </details>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`/api/v1/spaces/${space.key}/skills/${skill.slug}/package`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              {t('download')}
+            </a>
+            {canWrite ? (
+              <Link
+                href={`${newSpaceSkillHref(space.key)}/upload?slug=${skill.slug}`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('uploadVersion')}
+              </Link>
+            ) : null}
+          </div>
+        </CardBody>
+      </Card>
 
       {canManageSpace(session, space.id) && mayDelete(session) ? (
         <Card>

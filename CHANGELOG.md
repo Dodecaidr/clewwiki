@@ -63,8 +63,8 @@ issue tracker of your own.
   them over REST; agents may write notes, not names or dates.
 - **Skills are uploaded as a ZIP**, with the files they refer to. Before saving,
   the page lists the lines worth reading, such as programs, download-and-run
-  commands and hidden text, and a person confirms them; an agent can upload only
-  an archive with none. A skill is downloaded the same way, `skills install`
+  commands and hidden text, and a person confirms them; an agent can save only a
+  skill with none. A skill is downloaded the same way, `skills install`
   writes its files too, and `wiki.get_skill` reads one with `file`.
 - **A readable version history.** Versions are grouped by day with their author,
   the number of lines changed and an optional one-line note, and quick saves in a
@@ -135,6 +135,23 @@ issue tracker of your own.
 
 ### Changed
 
+- **The home page starts with your work**: what waits for you, the pages you and
+  your agents touched last, your spaces, and recent changes. An administrator of
+  a new organization sees the first steps. The list of REST endpoints moved to
+  the **Guide**.
+- **The page editor starts with the title and the text.** The bar with **Save**
+  stays on screen, `Ctrl S` or `⌘S` saves, and the summary and the address are
+  folded below. In a live session **Cancel** is now **Close**, because text saved
+  automatically stays; a link leads to the version from before.
+- A new page takes its kind from the page above it. With no page above, it is for
+  people.
+- **Agent tokens** are issued as *Read only*, *Read and write*, or right by right,
+  in words. The new token has a copy button, and on a phone the list is cards.
+- **Pages are easier to read**: lines stop at about 75 characters, a page with
+  three headings or more lists them, and every heading has a link.
+- **Search** marks the words it found, filters by whom a page is for, and says
+  when there are more pages than it shows.
+- Revoking a token, taking one over and shipping a release ask first.
 - The header is one line. Settings, help and the account are in menus; on a page,
   everything but editing, adding a subpage and watching is behind `⋯`.
 - Dates are shown in the reader's time zone instead of the server's.
@@ -148,6 +165,10 @@ issue tracker of your own.
 
 ### Fixed
 
+- Opening a page a moment after somebody else no longer leaves the editor on
+  *Joining the editing session…*.
+- The inbox shows mentions as names, without their Markdown brackets.
+- A reader is no longer offered buttons for editing rules and skills.
 - The sign-in page no longer shows a second *Sign in* button in the header. It led to the
   page already open, so a click did nothing.
 - **Agent tokens**, **Search** and **Who is working** are no longer wider than a phone's

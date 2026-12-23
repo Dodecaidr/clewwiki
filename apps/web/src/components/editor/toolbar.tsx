@@ -32,6 +32,7 @@ function ToolButton({
   onClick,
   children,
   wide,
+  extra,
 }: {
   label: string;
   shortcut?: string;
@@ -40,10 +41,13 @@ function ToolButton({
   onClick: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Folded away on a phone until asked for. */
+  extra?: boolean;
 }) {
   return (
     <button
       type="button"
+      data-extra={extra ? '' : undefined}
       aria-label={label}
       title={shortcut ? `${label} (${shortcut})` : label}
       aria-pressed={pressed}
@@ -71,6 +75,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
   const [open, setOpen] = useState(false);
   return (
     <DetailsMenu
+      data-extra=""
       className="relative"
       open={open}
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
@@ -176,12 +181,24 @@ export function Toolbar({
     }),
   });
 
+  const [more, setMore] = useState(false);
   const chain = () => editor.chain().focus();
   const blockType = state.h1 ? 'h1' : state.h2 ? 'h2' : state.h3 ? 'h3' : 'paragraph';
 
   return (
-    <div className="grid gap-1 border-b border-border bg-muted/40 px-2 py-1.5">
-      <div role="toolbar" aria-label={t('toolbarLabel')} className="flex flex-wrap items-center gap-0.5">
+    <div
+      className={cn(
+        // Under the bar with the save button where there is one. Unfolded on a
+        // phone it would cover the text, so there it scrolls away.
+        'sticky top-(--editor-bar,0px) z-20 grid gap-1 border-b border-border bg-card px-2 py-1.5',
+        more && 'max-sm:static',
+      )}
+    >
+      <div
+        role="toolbar"
+        aria-label={t('toolbarLabel')}
+        className={cn('flex flex-wrap items-center gap-0.5', !more && 'max-sm:[&>[data-extra]]:hidden max-sm:[&>span]:hidden')}
+      >
         <label className="sr-only" htmlFor="editor-block-type">
           {t('blockType')}
         </label>
@@ -208,13 +225,13 @@ export function Toolbar({
         <ToolButton label={t('italic')} shortcut={`${MOD}+I`} pressed={state.italic} onClick={() => chain().toggleItalic().run()}>
           <em>I</em>
         </ToolButton>
-        <ToolButton label={t('strike')} shortcut={`${MOD}+Shift+S`} pressed={state.strike} onClick={() => chain().toggleStrike().run()}>
+        <ToolButton extra label={t('strike')} shortcut={`${MOD}+Shift+S`} pressed={state.strike} onClick={() => chain().toggleStrike().run()}>
           <s>S</s>
         </ToolButton>
-        <ToolButton label={t('inlineCode')} shortcut={`${MOD}+E`} pressed={state.code} onClick={() => chain().toggleCode().run()}>
+        <ToolButton extra label={t('inlineCode')} shortcut={`${MOD}+E`} pressed={state.code} onClick={() => chain().toggleCode().run()}>
           <code className="font-mono text-xs">{'</>'}</code>
         </ToolButton>
-        <ToolButton label={t('link')} shortcut={`${MOD}+K`} pressed={state.link} onClick={onLink} wide>
+        <ToolButton extra label={t('link')} shortcut={`${MOD}+K`} pressed={state.link} onClick={onLink} wide>
           {t('linkShort')}
         </ToolButton>
 
@@ -225,10 +242,10 @@ export function Toolbar({
         <ToolButton label={t('orderedList')} shortcut={`${MOD}+Shift+7`} pressed={state.ordered} onClick={() => chain().toggleOrderedList().run()}>
           1≡
         </ToolButton>
-        <ToolButton label={t('taskList')} shortcut={`${MOD}+Shift+9`} pressed={state.task} onClick={() => chain().toggleTaskList().run()}>
+        <ToolButton extra label={t('taskList')} shortcut={`${MOD}+Shift+9`} pressed={state.task} onClick={() => chain().toggleTaskList().run()}>
           ☑
         </ToolButton>
-        <ToolButton label={t('blockquote')} shortcut={`${MOD}+Shift+B`} pressed={state.quote} onClick={() => chain().toggleBlockquote().run()}>
+        <ToolButton extra label={t('blockquote')} shortcut={`${MOD}+Shift+B`} pressed={state.quote} onClick={() => chain().toggleBlockquote().run()}>
           ❝
         </ToolButton>
         <Menu label={t('callout')}>
@@ -259,12 +276,12 @@ export function Toolbar({
             </>
           )}
         </Menu>
-        <ToolButton label={t('horizontalRule')} onClick={() => chain().setHorizontalRule().run()}>
+        <ToolButton extra label={t('horizontalRule')} onClick={() => chain().setHorizontalRule().run()}>
           ―
         </ToolButton>
 
         <Separator />
-        <ToolButton label={t('codeBlock')} shortcut={`${MOD}+${ALT}+C`} pressed={state.codeBlock} onClick={() => chain().toggleCodeBlock().run()} wide>
+        <ToolButton extra label={t('codeBlock')} shortcut={`${MOD}+${ALT}+C`} pressed={state.codeBlock} onClick={() => chain().toggleCodeBlock().run()} wide>
           {'{ }'}
         </ToolButton>
         <Menu label={t('table')}>
@@ -277,13 +294,13 @@ export function Toolbar({
             />
           )}
         </Menu>
-        <ToolButton label={t('image')} onClick={actions.openImage} wide>
+        <ToolButton extra label={t('image')} onClick={actions.openImage} wide>
           {t('image')}
         </ToolButton>
-        <ToolButton label={t('mermaid')} onClick={actions.openMermaid} wide>
+        <ToolButton extra label={t('mermaid')} onClick={actions.openMermaid} wide>
           {t('mermaid')}
         </ToolButton>
-        <ToolButton label={t('chart')} onClick={actions.openChart} wide>
+        <ToolButton extra label={t('chart')} onClick={actions.openChart} wide>
           {t('chart')}
         </ToolButton>
 
@@ -291,9 +308,18 @@ export function Toolbar({
         <ToolButton label={t('undo')} shortcut={`${MOD}+Z`} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
           ↶
         </ToolButton>
-        <ToolButton label={t('redo')} shortcut={`${MOD}+Shift+Z`} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
+        <ToolButton extra label={t('redo')} shortcut={`${MOD}+Shift+Z`} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
           ↷
         </ToolButton>
+        <button
+          type="button"
+          aria-expanded={more}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setMore((value) => !value)}
+          className="ml-auto inline-flex h-8 items-center rounded-(--radius-base) px-2 text-sm hover:bg-secondary sm:hidden"
+        >
+          {t(more ? 'toolsLess' : 'toolsMore')}
+        </button>
         <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">{t('slashHint')}</span>
       </div>
 

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { skillFiles, skills } from '@clewwiki/db';
 import type { ActorKind } from '@clewwiki/db';
 
@@ -11,7 +11,9 @@ import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { generateSegment, withNumericSuffix } from '../pages/slug';
+import { inspectSkillFile, isProgram } from './inspect';
 import type { SkillFile } from './package';
+import { skillMarkdown } from './serialize';
 import { assertSkillSlug, normalizeSkillInput } from './validate';
 
 /**
@@ -160,6 +162,16 @@ export async function listSkillFiles(skillId: string, executor: DbExecutor = get
     .orderBy(asc(skillFiles.path));
 }
 
+/** Which of these skills come with a program. */
+export async function listSkillsWithPrograms(skillIds: readonly string[]): Promise<Set<string>> {
+  if (skillIds.length === 0) return new Set();
+  const rows = await getDatabase()
+    .select({ skillId: skillFiles.skillId, path: skillFiles.path })
+    .from(skillFiles)
+    .where(inArray(skillFiles.skillId, [...skillIds]));
+  return new Set(rows.filter((row) => isProgram(row.path)).map((row) => row.skillId));
+}
+
 export async function readSkillFiles(skillId: string): Promise<SkillFile[]> {
   return getDatabase()
     .select({ path: skillFiles.path, data: skillFiles.data })
@@ -231,6 +243,22 @@ export interface CreateSkillInput {
   slug?: string;
 }
 
+/**
+ * An agent cannot vouch for instructions other agents will follow. What the
+ * check points at has to be read by a person, so an agent's text with any of it
+ * is refused here, whichever way it came.
+ */
+function refuseUnread(actor: SkillActor, text: string): void {
+  if (actor.type !== 'agent') return;
+  const findings = inspectSkillFile('SKILL.md', text);
+  if (findings.length === 0) return;
+  throw new PageServiceError(
+    'validation',
+    'This skill has places a person has to read first. Ask somebody to save it on the Skills page',
+    { reason: 'findings', findings },
+  );
+}
+
 /** How many numbered slugs are tried before a generated one gives up. */
 const MAX_GENERATED_SUFFIX = 200;
 
@@ -247,6 +275,10 @@ export async function createSkill(input: CreateSkillInput): Promise<SkillRecord>
   );
   const name = normalized.name as string;
   const description = normalized.description as string;
+  refuseUnread(
+    input.actor,
+    skillMarkdown({ name, description, body: normalized.body ?? '', version: normalized.version ?? null, tags: normalized.tags ?? [] }),
+  );
 
   const explicitSlug = input.slug !== undefined && input.slug.trim() !== '';
   const base = explicitSlug ? assertSkillSlug(input.slug as string) : generateSegment(name);
@@ -403,6 +435,17 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
         changes.slug = newSlug;
         changed.push('slug');
       }
+
+      // The whole text again, not only what is new in it: a line a person let
+      // through can be made to mean something else by the words around it. A
+      // new number or tag on such a skill changes nothing in it.
+      const next = { ...current, ...changes } as SkillRecord;
+      refuseUnread(
+        input.actor,
+        changed.some((field) => field === 'name' || field === 'description' || field === 'body')
+          ? skillMarkdown(next)
+          : [next.version ?? '', ...next.tags].join('\n'),
+      );
 
       if (input.files && (await replaceFiles(tx, current.id, input.files))) changed.push('files');
 

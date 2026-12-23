@@ -144,7 +144,7 @@ export class SessionProvider {
       });
 
     on('hello', (data) => this.onHello(data));
-    on('update', (data) => Y.applyUpdate(this.doc, fromBase64(String(data.update)), this));
+    on('update', (data) => this.onRemoteUpdate(fromBase64(String(data.update))));
     on('awareness', (data) => applyAwarenessUpdate(this.awareness, fromBase64(String(data.update)), this));
     on('participants', (data) => this.set({ participants: data.participants as Participant[] }));
     on('seed', () => this.seed());
@@ -194,15 +194,28 @@ export class SessionProvider {
       unsaved: Boolean(data.unsaved),
     });
 
-    if (state) {
-      // A reconnect: whatever was typed while the stream was down is in this
-      // document and not in the server's. Send exactly that.
-      const missing = Y.encodeStateAsUpdate(this.doc, Y.encodeStateVectorFromUpdate(state));
-      if (missing.byteLength > 2) this.enqueue(missing);
-    }
+    if (state) this.sendMissingFrom(state);
     if (data.seed === true) this.seed();
     // Let everybody know where this cursor is, again, after a reconnect.
     if (this.awareness.getLocalState() !== null) this.scheduleAwareness();
+  }
+
+  private onRemoteUpdate(update: Uint8Array): void {
+    Y.applyUpdate(this.doc, update, this);
+    // The server passes nothing on before the document exists, so the first
+    // update to reach a browser that was told to wait is the document itself.
+    if (this.snapshot.ready || !this.snapshot.base) return;
+    this.set({ ready: true });
+    this.sendMissingFrom(update);
+  }
+
+  /**
+   * After a reconnect: whatever was typed while the stream was down is in this
+   * document and not in the server's. Sends exactly that.
+   */
+  private sendMissingFrom(state: Uint8Array): void {
+    const missing = Y.encodeStateAsUpdate(this.doc, Y.encodeStateVectorFromUpdate(state));
+    if (missing.byteLength > 2) this.enqueue(missing);
   }
 
   /** Builds the document from the page, or offers the one this browser already has. */
@@ -215,7 +228,10 @@ export class SessionProvider {
     const update = local.byteLength > 2 ? local : this.options.buildInitialState(base.body);
     if (local.byteLength <= 2) Y.applyUpdate(this.doc, update, this);
     void this.post({ kind: 'seed', update: toBase64(update) }).then((response) => {
-      if (response?.ok) this.set({ ready: true });
+      if (!response?.ok) return;
+      this.set({ ready: true });
+      // Typed while the seed was on its way.
+      if (this.outgoing.length > 0) this.scheduleFlush();
     });
   }
 

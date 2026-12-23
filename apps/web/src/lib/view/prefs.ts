@@ -72,3 +72,6 @@ export function isDarkNow(): boolean {
   if (chosen === 'light') return false;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
+
+/** Set once an administrator has put the "where to start" card away. */
+export const FIRST_STEPS_COOKIE = 'clewwiki_first_steps';

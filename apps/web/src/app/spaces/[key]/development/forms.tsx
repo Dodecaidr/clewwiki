@@ -14,6 +14,7 @@ import {
   updateStreamAction,
 } from './actions';
 import type { DevelopmentFormState } from './actions';
+import { ConfirmAction } from '@/components/confirm-action';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -120,21 +121,29 @@ type ReleaseOption = { id: string; name: string };
 
 const TEXTAREA = 'w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm';
 
-/** Every stream is in: one press. */
-export function ShipReleaseForm({ spaceKey, releaseId, primary }: { spaceKey: string; releaseId: string; primary: boolean }) {
+/** Every stream is in. Asked once: only whoever runs the space can take it back. */
+export function ShipReleaseForm({
+  spaceKey,
+  releaseId,
+  name,
+  primary,
+}: {
+  spaceKey: string;
+  releaseId: string;
+  name: string;
+  primary: boolean;
+}) {
   const t = useTranslations('development');
-  const [state, action, pending] = useActionState(shipReleaseAction, initial);
   return (
-    <form action={action} className="grid gap-2">
-      <input type="hidden" name="spaceKey" value={spaceKey} />
-      <input type="hidden" name="releaseId" value={releaseId} />
-      <Feedback state={state} />
-      <div>
-        <Button type="submit" variant={primary ? 'primary' : 'outline'} size="sm" disabled={pending}>
-          {t('ship')}
-        </Button>
-      </div>
-    </form>
+    <ConfirmAction
+      action={shipReleaseAction}
+      fields={{ spaceKey, releaseId }}
+      label={t('ship')}
+      title={t('shipAsk', { name })}
+      description={t('shipWhat')}
+      variant={primary ? 'primary' : 'outline'}
+      problem={(state) => (state.error ? <Feedback state={state} /> : null)}
+    />
   );
 }
 

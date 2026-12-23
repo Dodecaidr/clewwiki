@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -26,8 +26,6 @@ export interface HostSetup {
   /** The onboarding prompt for this host, in each language the page offers. */
   prompts: Record<Locale, string>;
 }
-
-const RECOMMENDED_SCOPES = ['identity:read', 'pages:read', 'pages:write'] as const;
 
 function code(chunks: ReactNode) {
   return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{chunks}</code>;
@@ -106,7 +104,7 @@ export function ConnectWizard({
 }) {
   const t = useTranslations('connect');
   const [host, setHost] = useState<AgentHost>('claude-code');
-  const [promptLocale, setPromptLocale] = useState<Locale>('en');
+  const [promptLocale, setPromptLocale] = useState<Locale>(useLocale() as Locale);
   const [spaceKey, setSpaceKey] = useState<string>(skills.spaceKeys[0] ?? 'KEY');
 
   const setup = hosts.find((entry) => entry.host === host) ?? hosts[0];
@@ -125,7 +123,7 @@ export function ConnectWizard({
         </p>
       </div>
 
-      <Alert tone="error" className="grid gap-1">
+      <Alert className="grid gap-1">
         <p className="font-medium">{t('warningTitle')}</p>
         <p>{t.rich('warningBody', { code })}</p>
       </Alert>
@@ -136,21 +134,14 @@ export function ConnectWizard({
           <p>
             {t.rich(mayConnect ? 'step1Admin' : 'step1Editor', {
               link: (chunks) => (
-                <Link href="/tokens" className="underline underline-offset-2">
+                <Link href="/tokens?preset=write" className="underline underline-offset-2">
                   {chunks}
                 </Link>
               ),
             })}
           </p>
           <div className="grid gap-1">
-            <p className="font-medium">{t('step1Scopes')}</p>
-            <ul className="flex flex-wrap gap-2">
-              {RECOMMENDED_SCOPES.map((scope) => (
-                <li key={scope} className="rounded-(--radius-base) border border-border px-2 py-0.5 font-mono text-xs">
-                  {scope}
-                </li>
-              ))}
-            </ul>
+            <p>{t.rich('step1Scopes', { strong })}</p>
             <p className="text-xs text-muted-foreground">{t('step1ScopesHint')}</p>
           </div>
           <p className="text-muted-foreground">{t.rich('step1Env', { code, strong })}</p>

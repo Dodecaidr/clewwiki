@@ -93,6 +93,18 @@ export function FilesPanel({
     if (chosen.length > 0) setNote('');
   };
 
+  // Nothing attached and nothing on its way: a line, not a card with a form.
+  if (files.length === 0 && uploads.items.length === 0) {
+    return (
+      <DropArea onFiles={take} hint={t('dropPage')}>
+        <section id="files" aria-label={labels.heading} className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>{t('noneOnPage')}</span>
+          <PickFiles label={labels.choose} onFiles={take} variant="outline" />
+        </section>
+      </DropArea>
+    );
+  }
+
   const card = (
     <Card id="files">
       <CardHeader>

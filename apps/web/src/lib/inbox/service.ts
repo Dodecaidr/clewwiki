@@ -219,7 +219,8 @@ function inSpaces(column: typeof spaces.id | typeof discussions.spaceId, scope: 
 
 function excerptOf(text: string | null): string | null {
   if (text === null) return null;
-  const flat = text.replace(/\s+/g, ' ').trim();
+  // The editor writes a space at the end of a line as an entity.
+  const flat = text.replace(/&#x20;|\s+/g, ' ').replace(/ {2,}/g, ' ').trim();
   if (flat === '') return null;
   return flat.length <= EXCERPT_LENGTH ? flat : `${flat.slice(0, EXCERPT_LENGTH - 1).trimEnd()}…`;
 }

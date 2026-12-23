@@ -2,7 +2,7 @@
 
 import { cookies } from 'next/headers';
 
-import { THEME_COOKIE, WIDTH_COOKIE, isTheme, isWidth } from './prefs';
+import { FIRST_STEPS_COOKIE, THEME_COOKIE, WIDTH_COOKIE, isTheme, isWidth } from './prefs';
 
 const cookieOptions = {
   path: '/',
@@ -20,4 +20,8 @@ export async function setThemeAction(theme: string): Promise<void> {
 export async function setWidthAction(width: string): Promise<void> {
   if (!isWidth(width)) return;
   (await cookies()).set(WIDTH_COOKIE, width, cookieOptions);
+}
+
+export async function hideFirstStepsAction(): Promise<void> {
+  (await cookies()).set(FIRST_STEPS_COOKIE, 'hidden', cookieOptions);
 }

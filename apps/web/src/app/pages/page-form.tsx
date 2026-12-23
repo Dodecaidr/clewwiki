@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { createPageAction, renderPreviewAction, updatePageAction } from './actions';
 import type { PageFormState } from './actions';
 import { useEditLease } from './use-edit-lease';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/field';
 import { BodyEditor } from '@/components/editor/body-editor';
@@ -17,6 +17,7 @@ import { useLiveSession } from '@/components/editor/collab/use-session';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { lastSegment, slugifySegment } from '@/lib/pages/paths';
 import { generateSegment } from '@/lib/pages/slug';
+import { spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 
 export interface PageFormParent {
@@ -25,6 +26,7 @@ export interface PageFormParent {
   path: string;
   /** How deep the page sits in the tree, for indenting the picker. */
   depth: number;
+  kind: 'technical' | 'human';
 }
 
 export interface PageFormProps {
@@ -35,6 +37,8 @@ export interface PageFormProps {
   initial: {
     pageId?: string;
     baseContentHash?: string;
+    /** The version being edited, to come back to. */
+    version?: number;
     title: string;
     /** The page's current last path segment when editing; empty when creating. */
     segment: string;
@@ -47,6 +51,15 @@ export interface PageFormProps {
 }
 
 const initialState: PageFormState = {};
+
+/** Room in the bar for the note about the change; without it the note sits under the text. */
+const WIDE = '(min-width: 64rem)';
+const isWide = (): boolean => window.matchMedia(WIDE).matches;
+function watchWide(changed: () => void): () => void {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+}
 
 /**
  * The path a page will get, as the server will build it: the parent's path, then
@@ -145,6 +158,12 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
     mode === 'edit' ? initial.segment : generatedSegment,
   );
   const bodyEditor = useRef<BodyEditorHandle | null>(null);
+  const [kind, setKind] = useState(initial.kind);
+  const kindChosen = useRef(false);
+  const [note, setNote] = useState('');
+  const wide = useSyncExternalStore(watchWide, isWide, () => true);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const problems = useRef<HTMLDivElement>(null);
   const [otherFieldsChanged, setOtherFieldsChanged] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const vectorRef = useRef<HTMLInputElement>(null);
@@ -173,113 +192,102 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
     title !== initial.title ||
     segment !== initial.segment ||
     parentId !== initial.parentId ||
+    kind !== initial.kind ||
     otherFieldsChanged;
-  useUnsavedChangesGuard(dirty && !pending, t('unsavedChanges'));
+  // What was typed in a session outlives the tab; the fields around it do not.
+  const onlyText = shared && title === initial.title && segment === initial.segment && kind === initial.kind && !otherFieldsChanged;
+  useUnsavedChangesGuard(dirty && !pending, t(onlyText ? 'sessionLeave' : 'unsavedChanges'));
+
+  // Ctrl/Cmd+S. In a session the text is saved and the editor stays open; with
+  // anything else to save it is the same as pressing the button.
+  const saveNow = useEffectEvent(() => {
+    const button = saveButton.current;
+    if (!button || button.disabled) return;
+    const provider = live.provider;
+    const markdown = onlyText && note === '' && sessionLive && provider ? bodyEditor.current?.flush() : undefined;
+    if (markdown === undefined || !provider) {
+      button.click();
+      return;
+    }
+    // Refused: the button's way shows the reason.
+    void provider.save(markdown).then((response) => {
+      if (!response?.ok) button.click();
+    });
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.code !== 'KeyS') return;
+      event.preventDefault();
+      if (!event.repeat && !document.querySelector('dialog[open]')) saveNow();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // The save button stays on screen while its answer may be far above.
+  useEffect(() => {
+    if (state.error) problems.current?.scrollIntoView({ block: 'center' });
+  }, [state]);
+
+  const savedMeanwhile =
+    shared && initial.version !== undefined && snapshot?.base != null && snapshot.base.contentHash !== initial.baseContentHash;
+  const status = pending
+    ? tc('loading')
+    : dirty
+      ? t('statusUnsaved')
+      : savedMeanwhile && snapshot?.lastSavedBy
+        ? t('sessionSavedBy', { name: snapshot.lastSavedBy })
+        : mode === 'edit'
+          ? t('statusClean')
+          : '';
+  const noteField =
+    mode === 'edit' ? (
+      <Input
+        id="note"
+        name="note"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        maxLength={300}
+        autoComplete="off"
+        aria-label={t('changeNote')}
+        placeholder={t('changeNotePlaceholder')}
+        title={t('changeNoteHint')}
+        className={wide ? 'h-9 w-64' : undefined}
+      />
+    ) : null;
+  const kindField = (
+    <fieldset className="grid content-start gap-1.5">
+      <legend className="mb-1.5 text-sm font-medium">{t('kind')}</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        {(['human', 'technical'] as const).map((value) => (
+          <label key={value} className="flex min-h-9 items-center gap-2 max-lg:min-h-11">
+            <input
+              type="radio"
+              name="kind"
+              value={value}
+              checked={kind === value}
+              onChange={() => {
+                kindChosen.current = true;
+                setKind(value);
+              }}
+              className="size-4"
+            />
+            {t(value === 'human' ? 'kindHuman' : 'kindTechnical')}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 
   return (
     <div className="grid gap-5">
-      {state.error === 'forbidden' ? <Alert tone="error">{t('errorForbidden')}</Alert> : null}
-      {state.error === 'conflict' ? (
-        <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
-      ) : null}
-      {state.error === 'stale_base' ? <Alert tone="error">{t('errorStaleBase')}</Alert> : null}
-      {state.error === 'validation' && !state.blockIssues ? (
-        <Alert tone="error">{state.message ?? t('errorValidation')}</Alert>
-      ) : null}
-      {state.error === 'validation' && state.blockIssues ? (
-        <Alert tone="error">{t('errorBlocks')}</Alert>
-      ) : null}
-      {state.error === 'not_found' ? <Alert tone="error">{t('errorNotFound')}</Alert> : null}
-      {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
-
-      {solo && lease.status === 'acquiring' ? (
-        <Alert>{t('claimAcquiring')}</Alert>
-      ) : null}
-      {solo && lease.status === 'held' ? (
-        <Alert tone="success">{t('claimHeld')}</Alert>
-      ) : null}
-      {solo && lease.status === 'conflict' ? (
-        <Alert tone="error">
-          {t('claimHeldByOther', {
-            name: lease.heldBy ?? t('claimSomeoneElse'),
-            since: formatDateTime(format, lease.heldSince) ?? '—',
-          })}{' '}
-          <Link href={cancelHref} className="underline underline-offset-2">
-            {t('claimReadOnly')}
-          </Link>
-        </Alert>
-      ) : null}
-      {solo && lease.status === 'lost' ? (
-        <Alert tone="error">{t('claimLost')}</Alert>
-      ) : null}
-      {solo && lease.status === 'error' ? (
-        <Alert tone="error">{t('claimError')}</Alert>
-      ) : null}
-
-      {mode === 'edit' && (live.mode === 'checking' || (shared && !sessionReady && snapshot?.status !== 'reset')) ? (
-        <Alert>{t('sessionJoining')}</Alert>
-      ) : null}
-      {sessionLive ? (
-        <Alert tone="success">
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{others.length === 0 ? t('sessionLiveAlone') : t('sessionLiveWith')}</span>
-            {others.map((entry) => (
-              <span key={entry.client_id} className="inline-flex items-center gap-1.5 text-xs font-medium">
-                <span
-                  aria-hidden
-                  className="size-2.5 rounded-full"
-                  style={{ backgroundColor: entry.colour }}
-                />
-                {entry.name}
-              </span>
-            ))}
-            {snapshot.lastSavedBy ? (
-              <span className="text-xs text-muted-foreground">
-                {snapshot.unsaved
-                  ? t('sessionUnsavedSince', { name: snapshot.lastSavedBy })
-                  : t('sessionSavedBy', { name: snapshot.lastSavedBy })}
-              </span>
-            ) : null}
-          </span>
-        </Alert>
-      ) : null}
-      {sessionReady && snapshot.status === 'paused' ? (
-        <Alert tone={snapshot.heldBy ? 'error' : 'info'}>
-          <span className="flex flex-wrap items-center gap-3">
-            <span>
-              {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}
-            </span>
-            <Button type="button" size="sm" variant="outline" onClick={() => void live.provider?.resume()}>
-              {t('sessionResume')}
-            </Button>
-          </span>
-        </Alert>
-      ) : null}
-      {shared && snapshot?.status === 'paused' && !snapshot.ready ? (
-        <Alert tone="error">
-          {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}{' '}
-          <Link href={cancelHref} className="underline underline-offset-2">
-            {t('claimReadOnly')}
-          </Link>
-        </Alert>
-      ) : null}
-      {shared && snapshot?.status === 'offline' ? <Alert tone="error">{t('sessionOffline')}</Alert> : null}
-      {shared && snapshot?.status === 'reset' ? (
-        <Alert tone="error">
-          {t('sessionReset')}{' '}
-          <a href="" className="underline underline-offset-2">
-            {t('sessionReload')}
-          </a>
-        </Alert>
-      ) : null}
-
       <form
         ref={formRef}
         action={formAction}
-        className="grid gap-5"
+        className="grid gap-5 [--editor-bar:3.5rem]"
         onChange={(event) => {
           const target = event.target as HTMLElement;
-          if (target.id === 'summary' || target.id === 'kind') setOtherFieldsChanged(true);
+          if (target.id === 'summary') setOtherFieldsChanged(true);
         }}
       >
         {mode === 'create' ? <input type="hidden" name="spaceKey" value={spaceKey} /> : null}
@@ -295,73 +303,177 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
         {shared ? <input type="hidden" name="collabClient" value={live.provider?.clientId ?? ''} /> : null}
         {shared ? <input ref={vectorRef} type="hidden" name="collabStateVector" defaultValue="" /> : null}
 
-        <Field label={t('title')} htmlFor="title">
-          <Input
-            id="title"
-            name="title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            required
-            maxLength={300}
-          />
-        </Field>
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t('parent')} htmlFor="parentId" hint={t('parentHint')}>
-            <Select
-              id="parentId"
-              name="parentId"
-              value={parentId}
-              onChange={(event) => setParentId(event.target.value)}
-            >
-              <option value="">{t('parentNone')}</option>
-              {parents.map((parent) => (
-                <option key={parent.id} value={parent.id}>
-                  {/* Indented by depth, so the picker reads as the tree it is. */}
-                  {`${'\u00a0\u00a0'.repeat(parent.depth)}${parent.title} (${lastSegment(parent.path)})`}
-                </option>
+        <div className="editor-bar sticky top-0 z-30 -mx-1 flex h-14 items-center gap-2 border-b border-border bg-background px-1">
+          <h1 className="shrink-0 text-sm font-semibold max-md:sr-only">{t(mode === 'create' ? 'newTitle' : 'editTitle')}</h1>
+          <p role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={status}>
+            {status}
+          </p>
+          {others.length > 0 ? (
+            <ul aria-label={t('sessionLiveWith')} className="flex min-w-0 shrink items-center gap-2 overflow-hidden text-xs">
+              {others.map((entry) => (
+                <li key={entry.client_id} title={entry.name} className="flex min-w-0 items-center gap-1.5 font-medium">
+                  <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: entry.colour }} />
+                  <span className="truncate max-md:sr-only">{entry.name}</span>
+                </li>
               ))}
-            </Select>
-          </Field>
-
-          <Field label={t('kind')} htmlFor="kind" hint={t('kindHint')}>
-            <Select id="kind" name="kind" defaultValue={initial.kind}>
-              <option value="technical">{t('kindTechnical')}</option>
-              <option value="human">{t('kindHuman')}</option>
-            </Select>
-          </Field>
+            </ul>
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {wide ? noteField : null}
+            <Link href={cancelHref} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'max-lg:h-11' })}>
+              {shared ? t('close') : tc('cancel')}
+            </Link>
+            <Button
+              ref={saveButton}
+              type="submit"
+              size="sm"
+              className="max-lg:h-11"
+              title={t('saveShortcut')}
+              disabled={pending || blocked}
+              onClick={(event) => {
+                // The visual editor reports changes after a short pause; the
+                // save must carry what is on screen, so it is read out now.
+                flushSync(() => {
+                  bodyEditor.current?.flush();
+                });
+                const provider = live.provider;
+                if (!shared || !provider) return;
+                // In a session the server has to have every edit the body was
+                // read from before it is told the body is saved, and sending them
+                // takes a moment: the form is submitted once they have gone.
+                event.preventDefault();
+                void provider.drain().then(() => {
+                  if (vectorRef.current) vectorRef.current.value = provider.stateVector();
+                  formRef.current?.requestSubmit();
+                });
+              }}
+            >
+              {pending ? tc('loading') : mode === 'create' ? t('createShort') : t('saveShort')}
+            </Button>
+          </div>
         </div>
 
-        <Field label={t('segment')} htmlFor="segment" hint={t('segmentHint')}>
-          <Input
-            id="segment"
-            name="segment"
-            value={segment}
-            onChange={(event) => setSegment(event.target.value)}
-            maxLength={80}
-            placeholder={generatedSegment || 'auth'}
-            className="font-mono text-xs"
-          />
-        </Field>
+        <div ref={problems} className="grid gap-3 empty:hidden">
+          {state.error === 'forbidden' ? <Alert tone="error">{t('errorForbidden')}</Alert> : null}
+          {state.error === 'conflict' ? (
+            <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
+          ) : null}
+          {state.error === 'stale_base' ? <Alert tone="error">{t('errorStaleBase')}</Alert> : null}
+          {state.error === 'validation' && !state.blockIssues ? (
+            <Alert tone="error">{state.message ?? t('errorValidation')}</Alert>
+          ) : null}
+          {state.error === 'validation' && state.blockIssues ? (
+            <Alert tone="error">{t('errorBlocks')}</Alert>
+          ) : null}
+          {state.error === 'not_found' ? <Alert tone="error">{t('errorNotFound')}</Alert> : null}
+          {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
+          {solo && lease.status === 'acquiring' ? (
+            <Alert>{t('claimAcquiring')}</Alert>
+          ) : null}
+          {solo && lease.status === 'conflict' ? (
+            <Alert tone="error">
+              {t('claimHeldByOther', {
+                name: lease.heldBy ?? t('claimSomeoneElse'),
+                since: formatDateTime(format, lease.heldSince) ?? '—',
+              })}{' '}
+              <Link href={cancelHref} className="underline underline-offset-2">
+                {t('claimReadOnly')}
+              </Link>
+            </Alert>
+          ) : null}
+          {solo && lease.status === 'lost' ? (
+            <Alert tone="error">{t('claimLost')}</Alert>
+          ) : null}
+          {solo && lease.status === 'error' ? (
+            <Alert tone="error">{t('claimError')}</Alert>
+          ) : null}
+          {mode === 'edit' && (live.mode === 'checking' || (shared && !sessionReady && snapshot?.status !== 'reset')) ? (
+            <Alert>{t('sessionJoining')}</Alert>
+          ) : null}
+          {sessionReady && snapshot.status === 'paused' ? (
+            <Alert tone={snapshot.heldBy ? 'error' : 'info'}>
+              <span className="flex flex-wrap items-center gap-3">
+                <span>
+                  {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}
+                </span>
+                <Button type="button" size="sm" variant="outline" onClick={() => void live.provider?.resume()}>
+                  {t('sessionResume')}
+                </Button>
+              </span>
+            </Alert>
+          ) : null}
+          {shared && snapshot?.status === 'paused' && !snapshot.ready ? (
+            <Alert tone="error">
+              {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}{' '}
+              <Link href={cancelHref} className="underline underline-offset-2">
+                {t('claimReadOnly')}
+              </Link>
+            </Alert>
+          ) : null}
+          {shared && snapshot?.status === 'offline' ? <Alert tone="error">{t('sessionOffline')}</Alert> : null}
+          {shared && snapshot?.status === 'reset' ? (
+            <Alert tone="error">
+              {t('sessionReset')}{' '}
+              <a href="" className="underline underline-offset-2">
+                {t('sessionReload')}
+              </a>
+            </Alert>
+          ) : null}
+          {savedMeanwhile && initial.pageId && initial.version !== undefined ? (
+            <Alert>
+              {t('sessionSavedMeanwhile')}{' '}
+              <Link href={spacePageVersionHref(spaceKey, initial.pageId, initial.version)} className="underline underline-offset-2">
+                {t('sessionBefore')}
+              </Link>
+            </Alert>
+          ) : null}
+        </div>
 
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          {resultingPath === 'invalid'
-            ? t('resultingPathUnknown')
-            : resultingPath === null
-              ? null
-              : t.rich('resultingPath', {
-                  space: spaceKey,
-                  path: resultingPath,
-                  code: (chunks) => <code className="font-mono text-foreground">{chunks}</code>,
-                })}
-        </p>
+        <Input
+          id="title"
+          name="title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          // A new page starts with its name; an edit starts wherever the reader was.
+          autoFocus={mode === 'create'}
+          required
+          maxLength={300}
+          aria-label={t('title')}
+          placeholder={t('title')}
+          className="h-auto border-transparent bg-transparent px-1 py-1 text-2xl font-semibold tracking-tight hover:border-input"
+        />
 
-        <Field label={t('summary')} htmlFor="summary" hint={t('summaryHint')}>
-          <Input id="summary" name="summary" defaultValue={initial.summary} maxLength={2000} />
-        </Field>
+        {mode === 'create' ? (
+          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <Field label={t('where')} htmlFor="parentId">
+              <Select
+                id="parentId"
+                name="parentId"
+                value={parentId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setParentId(next);
+                  // A page is usually written for the same readers as the one above it.
+                  const above = parents.find((parent) => parent.id === next);
+                  if (above && !kindChosen.current) setKind(above.kind);
+                }}
+              >
+                <option value="">{t('parentNone')}</option>
+                {parents.map((parent) => (
+                  <option key={parent.id} value={parent.id}>
+                    {/* Indented by depth, so the picker reads as the tree it is. */}
+                    {`${'\u00a0\u00a0'.repeat(parent.depth)}${parent.title} (${lastSegment(parent.path)})`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {kindField}
+          </div>
+        ) : (
+          <input type="hidden" name="parentId" value={initial.parentId} />
+        )}
 
         <div className="grid gap-2">
-          <p className="text-sm font-medium">{t('body')}</p>
           {mode === 'edit' && !solo && !bodySession ? (
             // Nothing to type into until the session says what the page is: an
             // editor opened on the form's copy would be editing a different
@@ -390,43 +502,52 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
           )}
         </div>
 
-        {mode === 'edit' ? (
-          <Field label={t('changeNote')} htmlFor="note" hint={t('changeNoteHint')}>
-            <Input id="note" name="note" maxLength={300} autoComplete="off" />
-          </Field>
-        ) : null}
+        {shared ? <p className="text-xs text-muted-foreground">{t('sessionAutosave')}</p> : null}
+        {wide ? null : noteField}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="submit"
-            disabled={pending || blocked}
-            onClick={(event) => {
-              // The visual editor reports changes after a short pause; the
-              // save must carry what is on screen, so it is read out now.
-              flushSync(() => {
-                bodyEditor.current?.flush();
-              });
-              const provider = live.provider;
-              if (!shared || !provider) return;
-              // In a session the server has to have every edit the body was
-              // read from before it is told the body is saved, and sending them
-              // takes a moment: the form is submitted once they have gone.
-              event.preventDefault();
-              void provider.drain().then(() => {
-                if (vectorRef.current) vectorRef.current.value = provider.stateVector();
-                formRef.current?.requestSubmit();
-              });
-            }}
-          >
-            {pending ? tc('loading') : mode === 'create' ? t('create') : t('save')}
-          </Button>
-          <Link
-            href={cancelHref}
-            className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            {tc('cancel')}
-          </Link>
-        </div>
+        <details className="rounded-(--radius-base) border border-border px-4 py-3" open={resultingPath === 'invalid' || undefined}>
+          <summary className="cursor-pointer text-sm font-medium">{t(mode === 'create' ? 'more' : 'properties')}</summary>
+          <div className="mt-4 grid gap-5">
+            {mode === 'edit' && initial.pageId ? (
+              <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                {kindField}
+                <p className="text-sm">
+                  {t('where')}: {parents.find((parent) => parent.id === initial.parentId)?.title ?? t('parentNone')}.{' '}
+                  <Link href={spacePageMoveHref(spaceKey, initial.pageId)} className="underline underline-offset-2">
+                    {t('moveElsewhere')}
+                  </Link>
+                </p>
+              </div>
+            ) : null}
+            <Field label={t('summary')} htmlFor="summary" hint={t('summaryHint')}>
+              <Input id="summary" name="summary" defaultValue={initial.summary} maxLength={2000} />
+            </Field>
+            <div className="grid gap-1.5">
+              <Field label={t('segment')} htmlFor="segment" hint={t('segmentHint')}>
+                <Input
+                  id="segment"
+                  name="segment"
+                  value={segment}
+                  onChange={(event) => setSegment(event.target.value)}
+                  maxLength={80}
+                  placeholder={generatedSegment || 'auth'}
+                  className="font-mono text-xs"
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground" aria-live="polite">
+                {resultingPath === 'invalid'
+                  ? t('resultingPathUnknown')
+                  : resultingPath === null
+                    ? null
+                    : t.rich('resultingPath', {
+                        space: spaceKey,
+                        path: resultingPath,
+                        code: (chunks) => <code className="font-mono text-foreground">{chunks}</code>,
+                      })}
+              </p>
+            </div>
+          </div>
+        </details>
       </form>
     </div>
   );

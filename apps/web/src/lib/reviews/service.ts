@@ -556,6 +556,27 @@ export async function countPendingPages(
   return row?.value ?? 0;
 }
 
+/** The same count for several spaces at once, by space id; a space with nothing waiting is left out. */
+export async function countPendingBySpace(
+  workspaceId: string,
+  spaceIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (spaceIds.length === 0) return new Map();
+  const rows = await getDatabase()
+    .select({ spaceId: pages.spaceId, value: sql<number>`count(*)`.mapWith(Number) })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.workspaceId, workspaceId),
+        inArray(pages.spaceId, [...spaceIds]),
+        isNull(pages.deletedAt),
+        isPending,
+      ),
+    )
+    .groupBy(pages.spaceId);
+  return new Map(rows.map((row) => [row.spaceId, row.value]));
+}
+
 /** The pages of a space with agent changes nobody has looked at, most recently changed first. */
 export async function listPendingPages(
   workspaceId: string,

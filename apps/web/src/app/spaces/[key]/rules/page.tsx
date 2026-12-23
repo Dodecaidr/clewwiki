@@ -12,7 +12,7 @@ import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
-import { canManageSpace } from '@/lib/roles';
+import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spacePageEditHref, spacePageHref, spaceSettingsHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
@@ -106,12 +106,14 @@ export default async function SpaceRulesPage({ params }: Props) {
             >
               {t('openPage')}
             </Link>
-            <Link
-              href={spacePageEditHref(space.key, page.id)}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {tp('edit')}
-            </Link>
+            {canWriteSpace(session, space.id) && space.archivedAt === null && page.archivedAt === null ? (
+              <Link
+                href={spacePageEditHref(space.key, page.id)}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {tp('edit')}
+              </Link>
+            ) : null}
           </div>
         </div>
         <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>

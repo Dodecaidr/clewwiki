@@ -116,34 +116,27 @@ export default async function EditPage({ params }: Props) {
   const excluded = subtreeIds(tree, page.id);
 
   return (
-    <div className="grid gap-6">
+    <div>
       <PresenceHeartbeat pageId={page.id} mode="editing" />
-      <h1 className="text-2xl font-semibold tracking-tight">{t('editTitle')}</h1>
-      <Card>
-        <CardHeader>
-          <CardTitle>{page.title}</CardTitle>
-        </CardHeader>
-        <CardBody>
-          <PageForm
-            mode="edit"
-            spaceKey={space.key}
-            cancelHref={spacePageHref(space.key, page.id)}
-            parents={flattenTree(tree).filter((entry) => !excluded.has(entry.id))}
-            initial={{
-              pageId: page.id,
-              // Carried through the form so the save is refused if someone
-              // else writes to the page while it is open.
-              baseContentHash: page.contentHash,
-              title: page.title,
-              segment: lastSegment(page.path),
-              parentId: page.parentId ?? '',
-              kind: page.kind,
-              summary: page.summary ?? '',
-              body: page.body,
-            }}
-          />
-        </CardBody>
-      </Card>
+      <PageForm
+        mode="edit"
+        spaceKey={space.key}
+        cancelHref={spacePageHref(space.key, page.id)}
+        parents={flattenTree(tree).filter((entry) => !excluded.has(entry.id))}
+        initial={{
+          pageId: page.id,
+          // Carried through the form so the save is refused if someone
+          // else writes to the page while it is open.
+          baseContentHash: page.contentHash,
+          version: page.version,
+          title: page.title,
+          segment: lastSegment(page.path),
+          parentId: page.parentId ?? '',
+          kind: page.kind,
+          summary: page.summary ?? '',
+          body: page.body,
+        }}
+      />
     </div>
   );
 }
