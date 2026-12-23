@@ -9,6 +9,14 @@ tagged.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
+Roles for each space and for single people, files as a section of their own, a
+readable version history, two-step sign-in, and agents that can ask one another.
+It also has security fixes: upgrade even if none of the rest is wanted. Back up
+the database first, and read *Upgrading* if the wiki talks to a git server or
+issue tracker of your own.
+
 ### Upgrading
 
 - **A git server or tracker of your own needs two settings.** Repository and
@@ -38,7 +46,7 @@ tagged.
 - **Going back to 0.9.0** on the upgraded database needs one command first,
   `clewwiki pre-rollback`, run in the `web` container. It takes away the rights
   the older version would widen; see
-  [Upgrading](docs/deploy.md#upgrading).
+  [Upgrading](https://github.com/Dodecaidr/clewwiki/blob/main/docs/deploy.md#upgrading).
 
 ### Added
 
@@ -1046,7 +1054,8 @@ image are published from this tag; earlier commits were development on
   with an explicit partial result instead of silent truncation, and
   recomputation moved to a `POST` requiring `pages:write`.
 
-[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.6.0...v0.7.0
