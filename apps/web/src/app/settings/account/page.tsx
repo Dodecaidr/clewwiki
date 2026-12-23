@@ -6,7 +6,10 @@ import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@
 import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
+import { getTwoStepState } from '@/lib/members/two-factor';
+
 import { NameForm, PasswordForm } from './account-forms';
+import { TwoStepManage, TwoStepSetup } from './two-step';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +18,15 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('title') };
 }
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ password?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ password?: string; twostep?: string }> }) {
   const session = await getSessionContext();
   if (!session) {
     redirect(await loginHref());
   }
   const t = await getTranslations('account');
   const tm = await getTranslations('members');
+  const twoStep = await getTwoStepState(session.userId);
+  const { twostep } = await searchParams;
 
   return (
     <div className="grid gap-6">
@@ -50,6 +55,22 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
           <PasswordForm email={session.email} />
         </CardBody>
+      </Card>
+
+      <Card id="two-step">
+        <CardHeader>
+          <CardTitle>{t('twoStepHeading')}</CardTitle>
+          <CardDescription>
+            {t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}
+          </CardDescription>
+        </CardHeader>
+        {twoStep.hasPassword ? (
+          <CardBody className="grid gap-4">
+            {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
+            {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
+            {twoStep.enabled ? <TwoStepManage /> : <TwoStepSetup />}
+          </CardBody>
+        ) : null}
       </Card>
     </div>
   );

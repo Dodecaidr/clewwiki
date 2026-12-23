@@ -26,6 +26,7 @@ import {
   requireClaimForWrite,
 } from '../claims/service';
 import { getDatabase } from '../db';
+import { recordMentions } from '../mentions/service';
 import { attachUploadedImages } from '../images/attach';
 import type { DbExecutor, Transaction } from '../db';
 
@@ -758,6 +759,16 @@ export async function createPage(input: CreatePageInput): Promise<PageRecord> {
         tx,
       );
 
+      // An imported text is somebody's archive: the names in it call nobody now.
+      if (input.origin !== 'import') {
+        await recordMentions(tx, {
+          workspaceId: input.workspaceId,
+          source: { pageId: inserted.id, version: 1, before: '' },
+          author: input.actor,
+          body: inserted.body,
+        });
+      }
+
       // Images the author uploaded while writing, before there was a page to
       // upload them to, become this page's — in the transaction that makes it.
       await attachUploadedImages(tx, {
@@ -1036,6 +1047,16 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       linesAdded: size.added,
       linesRemoved: size.removed,
     });
+
+    // Bringing an old text back calls nobody a second time.
+    if (body !== current.body && input.origin !== 'restored' && input.origin !== 'reverted' && input.origin !== 'import') {
+      await recordMentions(tx, {
+        workspaceId: input.workspaceId,
+        source: { pageId: updated.id, version, before: current.body },
+        author: input.actor,
+        body,
+      });
+    }
 
     // The holder's own write is not an intervening edit, so the lease moves to
     // the hash it just produced: a second write under the same claim would

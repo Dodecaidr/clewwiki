@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_MENTIONS_PER_TEXT, mentionKey, mentionSyntax, parseMentions } from '@/lib/mentions/parse';
+import { MAX_MENTIONS_PER_TEXT, mentionKey, mentionSyntax, parseMentions, splitMentions } from '@/lib/mentions/parse';
+import { matchMentionable, mentionBeingTyped } from '@/lib/mentions/suggest';
+import type { Mentionable } from '@/lib/mentions/suggest';
+import { renderMarkdown } from '@/lib/pages/markdown';
 
 describe('finding the names a text addresses', () => {
   it('reads both spellings, in the order they appear', () => {
@@ -47,7 +50,60 @@ describe('finding the names a text addresses', () => {
   it('spells a name the way it has to be written', () => {
     expect(mentionSyntax('backend-agent')).toBe('@backend-agent');
     expect(mentionSyntax('Ada Lovelace')).toBe('@[Ada Lovelace]');
-    expect(mentionSyntax('Илья')).toBe('@[Илья]');
+    expect(mentionSyntax('Илья')).toBe('@Илья');
     expect(parseMentions(mentionSyntax('Илья'))).toEqual(['Илья']);
+  });
+});
+
+describe('names in any alphabet and as the editor saves them', () => {
+  it('reads a one-word name that is not Latin', () => {
+    expect(parseMentions('@Илья, глянь? И @Žofie тоже. почта@пример.рф')).toEqual(['Илья', 'Žofie']);
+  });
+
+  it('reads what the visual editor escapes in Markdown', () => {
+    expect(parseMentions('@\\[Ada Lovelace\\] and @docs\\_bot')).toEqual(['Ada Lovelace', 'docs_bot']);
+  });
+
+  it('loses nothing when it cuts a text up', () => {
+    const text = 'Hi @[Ada Lovelace], ask @ops. a@b.c';
+    const parts = splitMentions(text);
+    expect(parts.map((part) => part.text).join('')).toBe(text);
+    expect(parts.flatMap((part) => part.name ?? [])).toEqual(['Ada Lovelace', 'ops']);
+  });
+});
+
+describe('offering names while one is typed', () => {
+  const people: Mentionable[] = ['Grace Hopper', 'Ada Lovelace', 'docs-ada', 'Canada desk'].map((name) => ({
+    type: 'user',
+    id: name,
+    name,
+    mention: mentionSyntax(name),
+  }));
+
+  it('puts the names that begin that way first', () => {
+    expect(matchMentionable(people, 'ada').map((entry) => entry.name)).toEqual(['Ada Lovelace', 'docs-ada', 'Canada desk']);
+    expect(matchMentionable(people, 'ada l').map((entry) => entry.name)).toEqual(['Ada Lovelace']);
+    expect(matchMentionable(people, '')).toHaveLength(4);
+    expect(matchMentionable(people, 'zz')).toEqual([]);
+  });
+
+  it('knows an unfinished mention from an address and from a finished one', () => {
+    expect(mentionBeingTyped('Ask @ad', 7)).toEqual({ from: 4, query: 'ad' });
+    expect(mentionBeingTyped('Ask @', 5)).toEqual({ from: 4, query: '' });
+    expect(mentionBeingTyped('Ask @[Ada Lo', 12)).toEqual({ from: 4, query: 'Ada Lo' });
+    expect(mentionBeingTyped('ada@example', 11)).toBeNull();
+    expect(mentionBeingTyped('@[Ada Lovelace] ok', 18)).toBeNull();
+    expect(mentionBeingTyped('@ada\nnext', 9)).toBeNull();
+  });
+});
+
+describe('mentions on a rendered page', () => {
+  const linker = (name: string) => (mentionKey(name) === 'ada lovelace' ? '/people/user/a1' : null);
+
+  it('links a name that is somebody’s and leaves the rest as typed', async () => {
+    const html = await renderMarkdown('Ask @[Ada Lovelace] or @\\[Ada Lovelace\\], not @ghost.\n\n`@[Ada Lovelace]`', undefined, undefined, null, linker);
+    expect(html.match(/href="\/people\/user\/a1"/g)).toHaveLength(2);
+    expect(html).toContain('not @ghost.');
+    expect(html).toContain('<code>@[Ada Lovelace]</code>');
   });
 });

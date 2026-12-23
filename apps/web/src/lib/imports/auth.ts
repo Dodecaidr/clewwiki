@@ -103,6 +103,8 @@ export async function authorizeImportRequest(
       workspaceId: workspace.id,
       workspace,
       canCreateSpaces: membership.canCreateSpaces,
+      canComment: membership.canComment,
+      canDelete: membership.canDelete,
       ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
     }),
     actor: { type: 'user', id: session.user.id },

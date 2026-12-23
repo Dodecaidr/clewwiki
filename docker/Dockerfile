@@ -134,6 +134,9 @@ COPY --from=build /app/grammars ./grammars
 # whoever runs or redistributes this image, not only to readers of the source.
 COPY LICENSE LICENSE-ADDITIONAL-TERMS.md NOTICE ./
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+# `docker compose exec web clewwiki …`: commands for whoever runs the server.
+COPY --chmod=0755 docker/clewwiki.mjs ./clewwiki.mjs
+RUN ln -s /app/clewwiki.mjs /usr/local/bin/clewwiki
 RUN mkdir -p /app/apps/web/.next/cache \
  && chown clewwiki:clewwiki /app/apps/web/.next/cache
 

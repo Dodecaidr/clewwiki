@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { canManageSpace, canWriteSpace } from './roles';
+import { canManageSpace, canWriteSpace, mayDelete } from './roles';
 import type { SpaceRights } from './roles';
 import type { MembershipRole } from '@clewwiki/db';
 
@@ -14,6 +14,7 @@ import type { MembershipRole } from '@clewwiki/db';
 export interface TrashHolder extends SpaceRights {
   role: MembershipRole;
   userId: string;
+  canDelete: boolean;
 }
 
 export function mayRestore(
@@ -25,5 +26,5 @@ export function mayRestore(
 }
 
 export function mayPurge(person: TrashHolder, spaceId: string): boolean {
-  return canManageSpace(person, spaceId);
+  return canManageSpace(person, spaceId) && mayDelete(person);
 }

@@ -15,6 +15,10 @@ export async function register(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return;
 
+  // Half-written mail settings stop the start: a reset message that never leaves is found out too late.
+  const { readMailSettings } = await import('./lib/mail/settings');
+  readMailSettings();
+
   if (process.env.RUN_MIGRATIONS_ON_START !== 'false') {
     const { runMigrations } = await import('@clewwiki/db');
     await runMigrations(connectionString);

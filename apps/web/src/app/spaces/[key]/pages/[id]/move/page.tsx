@@ -6,13 +6,13 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/field';
 import { loginHref } from '@/lib/login-href';
-import { canWriteSpace } from '@/lib/roles';
+import { canDeleteInSpace, canWriteSpace } from '@/lib/roles';
 import { lastSegment } from '@/lib/pages/paths';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import { normalizeSpaceKey } from '@/lib/spaces/keys';
 import { flattenTree, parentsIn, subtreeIds } from '@/lib/spaces/tree';
-import { spaceHref, spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
+import { spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaces } from '@/lib/spaces/visibility';
 import { assertSameWorkspace } from '@/lib/workspace';
 
@@ -53,8 +53,8 @@ export default async function MovePage({ params, searchParams }: Props) {
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canWriteSpace(session, space.id)) {
-    redirect(spaceHref(space.key));
+  if (!canDeleteInSpace(session, space.id)) {
+    redirect(spacePageHref(space.key, page.id));
   }
   if (page.archivedAt !== null || space.archivedAt !== null) redirect(spacePageHref(space.key, page.id));
 

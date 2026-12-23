@@ -7,6 +7,8 @@ import {
   ReplyForm,
   ResolveButton,
 } from '@/components/comment-thread-forms';
+import { ActorName } from '@/components/actor-name';
+import { MentionText } from '@/components/mentions/mention-text';
 import { MentionHint } from '@/components/mention-hint';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import type { CommentRecord, CommentThread } from '@/lib/comments/service';
@@ -27,7 +29,9 @@ async function Message({ comment, viewer }: { comment: CommentRecord; viewer: Vi
     <div className="grid gap-1">
       {/* A div, not a paragraph: the delete control is a form, and a form cannot sit inside a <p>. */}
       <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{comment.authorLabel}</span>
+        <ActorName type={comment.authorType} id={comment.authorId} className="font-medium text-foreground">
+          {comment.authorLabel}
+        </ActorName>
         {comment.authorType === 'agent' ? (
           <span className="rounded-(--radius-base) border border-border px-1">{t('agentBadge')}</span>
         ) : null}
@@ -36,7 +40,9 @@ async function Message({ comment, viewer }: { comment: CommentRecord; viewer: Vi
       </div>
       {/* The words of a person or an agent, shown as typed: never rendered as
           Markdown and never treated as part of the page. */}
-      <p className="whitespace-pre-wrap break-words text-sm">{comment.body}</p>
+      <p className="whitespace-pre-wrap break-words text-sm">
+        <MentionText text={comment.body} />
+      </p>
     </div>
   );
 }

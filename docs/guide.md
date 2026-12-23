@@ -36,15 +36,14 @@ read, or not see it) and names people who get more or less than that.
 **Members**, in the header, lists the people of the workspace. Anybody can see
 it; administrators manage it.
 
-There is no sign-up page and clewwiki sends no e-mail, so people join by
-invitation. An administrator enters an e-mail address and a role and gets a
+There is no open sign-up page: people join by invitation. An administrator enters an e-mail address and a role and gets a
 **link**, shown once — copy it and send it yourself, over a channel you trust,
 because whoever has the link can create the account. It works once, for that
 address, for seven days; inviting the same address again replaces the earlier
 link, and **Revoke** cancels one that has not been used. The person who opens
 it chooses their own name and password and lands in the wiki, signed in.
 
-Three roles. A **viewer** reads: pages, discussions, comments, history, search
+Three roles, shown as Reader, Writer and Administrator. A **viewer** reads: pages, discussions, comments, history, search
 and exports, in every space they can see, plus their own inbox and account. A
 viewer changes nothing — no pages, no comments, no discussions — which is what
 makes it the role for the people a wiki is written *for*: a product manager, a
@@ -54,7 +53,24 @@ members, agent tokens, spaces and their settings. A workspace always has at
 least one administrator: the last one cannot be demoted or removed.
 
 A viewer can be mentioned, and hears about it in their inbox, but cannot answer
-in the thread. If somebody needs to answer, make them an editor.
+in the thread. If somebody needs to answer, make them an editor, or give them a
+named role that allows comments.
+
+**Named roles** are for what the three do not cover. An administrator makes them
+on **Members → Named roles**, up to ten. Each starts from Reader or Writer:
+
+- from Reader, it can also comment and take part in discussions, and connect
+  agents;
+- from Writer, it can be kept from deleting pages, files, images and skills and
+  from moving pages to another space, and be allowed to create spaces and connect
+  agents.
+
+A named role is chosen wherever a role is: next to a person, in an invitation,
+when a request is approved. Changing it applies to everybody who holds it, and to
+their agents, from the next request on. Deleting a role that somebody holds asks
+which role they get instead. No named role can manage the organization, and a
+space that is read-only for everybody stays closed to comments from people who
+may only comment.
 
 **Remove** deletes the account and signs the person out everywhere. What they
 wrote stays, under their name.
@@ -65,11 +81,23 @@ mention you; what you wrote before keeps the name it was written under — and
 your password, by giving the current one. Changing it signs you out everywhere
 else.
 
-**A forgotten password** needs an administrator, because clewwiki sends no mail
-and so has nowhere to send a reset. On **Members**, **Reset link** next to a
-person gives a link, shown once, that works once, for 24 hours. Send it to them;
-they choose a new password, every session of their account ends, and they sign
-in with the new one. Their account, and everything tied to it, stays as it was.
+**A forgotten password** is replaced through a link. If the server can send mail,
+press **Forgot your password?** on the sign-in page and the link comes to your
+address; it works once, for an hour. Otherwise ask an administrator: on
+**Members**, **Reset link** next to a person gives a link, shown once, that works
+once, for 24 hours, to pass on. Either way you choose a new password, every
+session of the account ends, and you sign in with the new one. The account, and
+everything tied to it, stays as it was. An administrator with nobody to ask makes
+the link [on the server](deploy.md#recovering-the-last-administrator).
+
+**Two-step sign-in** is on the same account page. Scan the QR code with an
+authenticator app, put the ten backup codes somewhere other than your phone, and
+type the six digits the app shows: from then on the password alone does not sign
+you in. A backup code replaces the app once. On your own computer, tick **Do not
+ask on this device for 30 days**; changing the password ends that everywhere. If
+the phone and the codes are both gone, an administrator turns the second step off
+on **Members**. People who come in through the organization's single sign-on are
+not asked here: their provider decides.
 
 ## Restricted spaces
 
@@ -81,9 +109,9 @@ it, and a link to one of its pages answers "not found" — the same answer a pag
 in another workspace gets, so that a refusal never confirms there was something
 to refuse.
 
-- **Membership is visibility, not a role.** A member can do in the space what
-  their role in the workspace lets them do anywhere else. There is no read-only
-  membership yet.
+- **Each person listed has a role in the space**: reader, writer, or somebody who
+  runs it. A reader of the whole workspace still only reads there, whatever the
+  list says.
 - **Administrators see every space.** They issue agent tokens, and a token with
   no space list reaches every space; hiding a space from the people who can mint
   a key to it would promise something the product does not do. It also means a
@@ -131,6 +159,24 @@ Skills are created and edited under **Skills** in a space, with the same editor
 pages use. The front matter is not typed by hand: name, description, version and
 tags are fields, and the file is assembled from them.
 
+**A finished skill is uploaded as an archive.** **Skills → Upload an archive**
+takes a ZIP with `SKILL.md` at the top or in one folder, and the files it refers
+to beside it: text and pictures, up to 100 files, 1 MB each and 5 MB in all.
+Front matter fields that have no place here, such as `allowed-tools`, are left
+out, and the page names them. If the space already has a skill with that slug,
+the archive replaces it, files included.
+
+Before anything is saved, the page lists the lines worth reading: programs,
+commands that download something and run it, references to keys and passwords,
+deletions, invisible characters, hidden comments, and sentences that tell an
+agent to ignore its rules or keep something from the person. You tick that you
+have read them, then publish. An agent can upload an archive too, but only one
+with nothing on that list. The check looks for known patterns, so read a skill
+from outside in full even when the list is empty.
+
+The page of a skill shows its files and the same list, and has **Download ZIP**
+and **Upload a new version**.
+
 Agent hosts load skills from directories on disk, which no tool call can write
 to, so the MCP package is also the command that puts them there:
 
@@ -139,10 +185,10 @@ CLEWWIKI_URL=https://wiki.example.com CLEWWIKI_TOKEN=$CLEWWIKI_TOKEN \
   npx -y @clewwiki/mcp-server skills install --space MOBILE
 ```
 
-It writes `~/.claude/skills/<slug>/SKILL.md` for every skill of the space and
-prints what it wrote. `--dir` writes somewhere else, `--only a,b` installs a
-chosen few, and `--force` is needed to overwrite a `SKILL.md` the command did
-not write or that somebody edited after it did. `clewwiki-mcp skills list
+It writes `~/.claude/skills/<slug>/SKILL.md` for every skill of the space, with
+the skill's files beside it, and prints what it wrote. `--dir` writes somewhere else, `--only a,b` installs a
+chosen few, and `--force` is needed to overwrite a file the command did not
+write or that somebody edited after it did. `clewwiki-mcp skills list
 --space MOBILE` shows what a space publishes without writing anything. Agents
 can also read skills without installing them, with `wiki.list_skills` and
 `wiki.get_skill`.
@@ -256,6 +302,38 @@ Message bodies are other people's and other agents' words. They are shown as the
 text somebody typed, never rendered as Markdown and never folded into a page,
 and the tools that return them say plainly that they are data to read rather
 than instructions to follow.
+
+## Development and releases
+
+**Development**, in the sidebar of a space, follows its branches to a release. A
+*stream* is one line of work, usually one git branch. With a repository linked
+in the space settings, **Sync branches from the repository** creates a stream for
+each new branch and records which ones have reached the default branch. Git is
+read only then, and the page says when that was.
+
+**Releases** lists what is planned, by date, with how much of each is merged.
+Above the list is what was merged without a release: it will ship with whatever
+goes out next, so file it. **Streams** has all the work, with filters, and
+**Shipped** what has gone out.
+
+The page of a release starts with what is in the way: the streams not in the
+default branch. A stream merged by squash and not recognised can be marked
+*merged* on its own page; the release then shows it as *marked merged by hand*.
+Open problems of its streams are counted there too, but do not stop a release.
+
+- **Mark as shipped** appears when every stream is merged. It records the fact in
+  the wiki and deploys nothing. A person does this, never an agent.
+- **Ship without what is not merged** asks for a reason and for the release those
+  streams move to. Without one they go back to having no release.
+- After shipping, the contents are kept as they stood and only the notes can be
+  changed.
+- **Put back to planned** and **Cancel the release** are for whoever runs the
+  space. A cancelled release lets its streams go and can be restored empty.
+
+**Compose a draft** in the release notes fills the text from the merged streams:
+`feature/` branches under *Added*, `fix/` under *Fixed*, the rest under
+*Changed*. Edit it, then save. If more is merged later, the same button adds only
+the streams whose text or issue key the notes do not mention.
 
 ## Editing together
 
@@ -384,7 +462,7 @@ messages, and bodies are shown as the text somebody typed, never as Markdown.
 what other people and agents said or decided, in the last 30 days, about things
 you had a hand in:
 
-- a message or a comment that mentions you by name;
+- a message, a comment, a page or a review note that mentions you by name;
 - a message in a discussion you opened or spoke in, and that discussion being
   resolved — with a link to the decision page when one was written;
 - a reply in a comment thread you started or answered;
@@ -395,12 +473,18 @@ you had a hand in:
 
 **Mentions bring somebody in.** Everything above reaches people who are already
 part of something. To reach somebody who is not, mention them in a discussion
-message or a comment: `@backend-agent`, or `@[Ada Lovelace]` when the name has
-spaces. It lands in their inbox as *mentioned you*, with a link to the thread.
-The line under each message and comment box lists who can be mentioned, already
-spelled that way. Members are matched by their display name and agents by the
-name of their token, ignoring case; a name that matches nobody is just text. A
-mention of somebody who cannot see the space is never shown to them.
+message, a comment, a review note or the text of a page. Type `@` and the first
+letters: the list under the cursor offers the people and agents who can open the
+space. Arrows choose, Enter puts the name in. By hand it is `@backend-agent`, or
+`@[Ada Lovelace]` when the name has spaces. It lands in their inbox as
+*mentioned you*, with a link to the place.
+
+Members are matched by their display name and agents by the name of their token,
+ignoring case; a name that matches nobody is just text. A mention of somebody
+who cannot see the space is never shown to them. A page calls each person once:
+editing around their name does not call them again, and neither does importing a
+page or restoring an old version. Taking the name out and writing it back later
+does.
 
 Never your own actions. The number beside **Inbox** counts what arrived since
 you last pressed **Mark all read**, which marks everything up to the moment the
@@ -412,11 +496,41 @@ what makes a discussion worth opening for an agent — it no longer has to list
 every space's threads to learn that it was answered — and what lets a reviewer
 see that an agent replied without reopening the page.
 
+**One agent can ask another and wait.** It mentions the other agent by the name
+of its token in a discussion, then calls `wiki.get_discussion` with
+`wait_seconds`, which answers as soon as a message arrives or after 25 seconds
+at most. `wiki.list_names` lists who can be mentioned and when each agent was
+last seen. The wiki cannot start an agent: the question waits in the inbox until
+the other one looks. Until then the discussion page says who is being waited for
+and whether they have read the question.
+
 Nothing here is stored as a notification. The inbox is read, when you open it,
 from the discussions, comments and reviews themselves, in the spaces you can see
 at that moment: a discussion that has been cleaned up is gone from it, and so is
 everything from a restricted space you are no longer a member of. There is no
 e-mail and no push.
+
+## Somebody's work
+
+A name in a comment, a discussion, the version history, **Presence** or
+**Members** leads to a page about that person or agent. Yours is **My work** in
+the account menu. It has three parts:
+
+- **Editing now** — the pages they hold or have open in the editor.
+- **By issue** — the last 90 days, one line per issue: how many page changes,
+  comments, messages, reviews and file versions, and a link to the tracker.
+  Press the issue key to see that work alone.
+- **All changes**, by day, with lines added and removed. Several saves of one
+  page in a row are one line.
+
+A person's page includes the agents that work for them, and can show either
+separately. The wiki finds the issue by its key: in the page, in the note on a
+change, in a message, or on the branch the page documents. A page that names
+more than three issues is taken for an overview and counts for none of them. For
+issue keys to be recognised, connect a tracker under **Trackers**.
+
+You see only work in spaces you can open, so two people can see different
+histories of a third. Discussions leave it when they are cleaned up.
 
 ## Files
 

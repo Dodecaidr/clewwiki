@@ -10,7 +10,7 @@ import {
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { toCommentResource } from '@/lib/comments/serialize';
 import { deleteComment, getComment, setCommentResolved } from '@/lib/comments/service';
-import { authorizePagesRequest, isSpaceManager, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest, isSpaceManager } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +26,7 @@ const patchBodySchema = z.object({ resolved: z.boolean() }).strict();
  * question was answered; it cannot mean the agent under review says so.
  */
 export async function PATCH(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);
@@ -72,7 +72,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 /** Deletes a comment: its author, or a workspace administrator. A thread goes with its replies. */
 export async function DELETE(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);

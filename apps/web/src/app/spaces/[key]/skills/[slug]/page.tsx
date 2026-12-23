@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { SkillFindings } from '../skill-findings';
 import { DeleteSkillButton } from './delete-skill-button';
 import { CopyBlock } from '@/components/copy-block';
 import { PageBody } from '@/components/page-body';
@@ -12,12 +13,14 @@ import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
-import { canManageSpace } from '@/lib/roles';
+import { canManageSpace, canWriteSpace, mayDelete } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, skillInstallPath } from '@/lib/skills/install';
+import { inspectSkill } from '@/lib/skills/inspect';
+import { textOf } from '@/lib/skills/package';
 import { skillMarkdown } from '@/lib/skills/serialize';
-import { getSkillBySlug } from '@/lib/skills/service';
-import { spaceSkillEditHref, spaceSkillsHref } from '@/lib/spaces/urls';
+import { getSkillBySlug, readSkillFiles } from '@/lib/skills/service';
+import { newSpaceSkillHref, spaceSkillEditHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -61,6 +64,15 @@ export default async function SkillPage({ params }: Props) {
 
   const html = await renderMarkdown(skill.body, await renderLabels());
   const markdown = skillMarkdown(skill);
+  const files = (await readSkillFiles(skill.id)).map((file) => ({
+    path: file.path,
+    size: file.data.length,
+    text: textOf(file.data),
+  }));
+  const findings = inspectSkill([
+    { path: 'SKILL.md', text: markdown },
+    ...files.flatMap((file) => (file.text === null ? [] : [{ path: file.path, text: file.text }])),
+  ]);
   const command = buildSkillsInstallCommand({
     baseUrl: getAuthBaseUrl(),
     spaceKey: space.key,
@@ -120,6 +132,22 @@ export default async function SkillPage({ params }: Props) {
         <CardBody className="grid gap-4">
           <CopyBlock code={command} wrap />
           <CopyBlock code={markdown} label={t('copySkillMd')} wrap />
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`/api/v1/spaces/${space.key}/skills/${skill.slug}/package`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              {t('download')}
+            </a>
+            {canWriteSpace(session, space.id) && space.archivedAt === null ? (
+              <Link
+                href={`${newSpaceSkillHref(space.key)}/upload?slug=${skill.slug}`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('uploadVersion')}
+              </Link>
+            ) : null}
+          </div>
         </CardBody>
       </Card>
 
@@ -129,7 +157,42 @@ export default async function SkillPage({ params }: Props) {
         <PageBody html={html} />
       )}
 
-      {canManageSpace(session, space.id) ? (
+      {files.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('filesHeading')}</CardTitle>
+            <CardDescription>{t('filesCount', { count: files.length })}</CardDescription>
+          </CardHeader>
+          <CardBody className="grid gap-2">
+            {files.map((file) =>
+              file.text === null ? (
+                <span key={file.path} className="break-all px-3 font-mono text-xs text-muted-foreground">
+                  {file.path}
+                </span>
+              ) : (
+                <details key={file.path} className="rounded-(--radius-base) border border-border px-3 py-2">
+                  <summary className="cursor-pointer break-all font-mono text-xs">{file.path}</summary>
+                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{file.text}</pre>
+                </details>
+              ),
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {findings.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('findingsHeading')}</CardTitle>
+            <CardDescription>{t('findingsIntro')}</CardDescription>
+          </CardHeader>
+          <CardBody>
+            <SkillFindings findings={findings} />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {canManageSpace(session, space.id) && mayDelete(session) ? (
         <Card>
           <CardHeader>
             <CardTitle>{t('deleteHeading')}</CardTitle>

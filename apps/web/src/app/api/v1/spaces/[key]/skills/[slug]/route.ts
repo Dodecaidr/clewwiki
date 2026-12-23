@@ -10,7 +10,8 @@ import {
 import { requireWorkspace } from '@/lib/api-auth';
 import { getAuthBaseUrl } from '@/lib/env';
 import { authorizePagesRequest, DELETE_SCOPES, READ_SCOPES, WRITE_SCOPES, isSpaceManager } from '@/lib/pages-api';
-import { deleteSkill, getSkillBySlug, updateSkill } from '@/lib/skills/service';
+import { textOf } from '@/lib/skills/package';
+import { deleteSkill, getSkillBySlug, listSkillFiles, readSkillFile, updateSkill } from '@/lib/skills/service';
 import { toSkillResource } from '@/lib/skills/serialize';
 import { resolveSpaceParam } from '@/lib/spaces/access';
 import { spaceKeyParamSchema } from '@/lib/spaces/keys';
@@ -55,8 +56,26 @@ export async function GET(request: Request, context: RouteContext) {
     const skill = await getSkillBySlug(auth.workspaceId, resolved.space.id, slug);
     if (!skill) return apiError(404, 'not_found', 'Skill not found');
 
+    // One file beside SKILL.md: text as it is, a picture in base64.
+    const wanted = new URL(request.url).searchParams.get('file');
+    if (wanted !== null) {
+      const file = await readSkillFile(skill.id, wanted);
+      if (!file) return apiError(404, 'not_found', 'This skill has no such file');
+      const text = textOf(file.data);
+      return apiJson(
+        {
+          slug: skill.slug,
+          path: file.path,
+          size: file.data.length,
+          encoding: text === null ? 'base64' : 'utf-8',
+          content: text ?? Buffer.from(file.data).toString('base64'),
+        },
+        auth.headers,
+      );
+    }
+
     return apiJson(
-      toSkillResource(skill, resolved.space, { baseUrl: getAuthBaseUrl() }),
+      toSkillResource(skill, resolved.space, { baseUrl: getAuthBaseUrl(), files: await listSkillFiles(skill.id) }),
       auth.headers,
     );
   } catch (error) {
@@ -103,7 +122,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       newSlug: parsed.data.slug,
     });
     return apiJson(
-      toSkillResource(updated, resolved.space, { baseUrl: getAuthBaseUrl() }),
+      toSkillResource(updated, resolved.space, { baseUrl: getAuthBaseUrl(), files: await listSkillFiles(updated.id) }),
       auth.headers,
     );
   } catch (error) {

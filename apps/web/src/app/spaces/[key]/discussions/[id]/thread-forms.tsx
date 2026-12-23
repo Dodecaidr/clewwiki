@@ -8,6 +8,7 @@ import {
   postDiscussionMessageAction,
   resolveDiscussionAction,
 } from '@/app/spaces/discussion-actions';
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import type { DiscussionFormState } from '@/app/spaces/discussion-actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,7 @@ export function ComposeMessage({ discussionId }: { discussionId: string }) {
         <Alert tone="error">{errorText(state, t('errorGeneric'))}</Alert>
       ) : null}
       <Field label={t('replyLabel')} htmlFor="discussion-reply" hint={t('replyHint')}>
-        <textarea
+        <MentionTextarea
           id="discussion-reply"
           name="body"
           required

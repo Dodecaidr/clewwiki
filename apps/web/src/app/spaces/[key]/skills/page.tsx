@@ -62,9 +62,14 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
           <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
         </div>
         {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
-          <Link href={newSpaceSkillHref(space.key)} className={buttonVariants({ size: 'sm' })}>
-            {t('new')}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`${newSpaceSkillHref(space.key)}/upload`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('upload')}
+            </Link>
+            <Link href={newSpaceSkillHref(space.key)} className={buttonVariants({ size: 'sm' })}>
+              {t('new')}
+            </Link>
+          </div>
         )}
       </div>
 

@@ -12,7 +12,7 @@ import { readableSize } from '@/lib/files/size';
 import { filesEnabled } from '@/lib/files/store';
 import { fileAddress } from '@/lib/files/urls';
 import { loginHref } from '@/lib/login-href';
-import { canWriteSpace } from '@/lib/roles';
+import { canWriteSpace, mayDelete } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceFileHref, spaceFilesHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import type { FilesView } from '@/lib/spaces/urls';
@@ -157,6 +157,7 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
         folders={folders.map((entry) => entry.folder).filter((entry) => entry !== '')}
         canUpload={canUpload}
         canWrite={canWrite}
+        canDelete={canWrite && mayDelete(session)}
         rows={files.map((file) => ({
           id: file.id,
           name: file.name,

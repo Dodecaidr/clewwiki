@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { AccessError, decideAccessRequest, setRegistrationMode } from '@/lib/orgs/access';
+import { MemberError } from '@/lib/members/errors';
 import { getSessionContext } from '@/lib/session';
 
 /** Re-checked here: the page hides these forms from non-administrators, this refuses them. */
@@ -24,7 +25,7 @@ export async function setRegistrationAction(formData: FormData): Promise<void> {
 const decisionSchema = z.object({
   requestId: z.uuid(),
   decision: z.enum(['approve', 'reject']),
-  role: z.enum(['admin', 'editor', 'viewer']).optional(),
+  role: z.union([z.enum(['admin', 'editor', 'viewer']), z.uuid()]).optional(),
 });
 
 export async function decideAccessAction(formData: FormData): Promise<void> {
@@ -48,7 +49,7 @@ export async function decideAccessAction(formData: FormData): Promise<void> {
     });
   } catch (error) {
     // Already decided by another administrator: the list below shows the result.
-    if (!(error instanceof AccessError)) throw error;
+    if (!(error instanceof AccessError) && !(error instanceof MemberError)) throw error;
   }
   revalidatePath('/settings/members');
 }

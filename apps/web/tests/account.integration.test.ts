@@ -219,4 +219,65 @@ describe.skipIf(!probe.reachable)('own account and password resets', () => {
     }
     expect(JSON.stringify(rows)).not.toContain('chosen-after-the-reset');
   });
+
+  describe('a link nobody has to hand over', () => {
+    const tokenFrom = (text: string): string => /cwr_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.exec(text)?.[0] ?? '';
+
+    it('is made for the address of an account, and for no other', async () => {
+      const made = await account.createMailedReset(`  ${editor.email.toUpperCase()} `);
+      expect(made?.email).toBe(editor.email);
+      expect((await account.findOpenPasswordReset(made!.token))?.userId).toBe(editor.userId);
+      expect(await account.createMailedReset('nobody@example.test')).toBeNull();
+      // An hour, not a day.
+      expect(await account.findOpenPasswordReset(made!.token, new Date(Date.now() + 61 * 60 * 1000))).toBeNull();
+    });
+
+    it('leaves an administrator’s link alone, and all of them stop once one is used', async () => {
+      const { token: handed } = await account.createPasswordReset({ workspaceId, admin: { id: admin.userId }, userId: editor.userId });
+      const mailed = await account.createMailedReset(editor.email);
+      expect(await account.findOpenPasswordReset(handed)).not.toBeNull();
+      await account.completePasswordReset({ token: mailed!.token, password: 'chosen-through-the-mail' });
+      expect(await canSignIn(editor.email, 'chosen-through-the-mail')).toBe(true);
+      expect(await account.findOpenPasswordReset(handed)).toBeNull();
+      expect(await account.findOpenPasswordReset(mailed!.token)).toBeNull();
+    });
+
+    it('is not mailed to somebody who has no password, and an administrator’s link gives them one', async () => {
+      await db.delete(schema.accounts).where(drizzle.eq(schema.accounts.userId, editor.userId));
+      expect(await account.createMailedReset(editor.email)).toBeNull();
+      const { token } = await account.createPasswordReset({ workspaceId, admin: { id: admin.userId }, userId: editor.userId });
+      await account.completePasswordReset({ token, password: 'a-first-password-of-mine' });
+      expect(await canSignIn(editor.email, 'a-first-password-of-mine')).toBe(true);
+    });
+
+    it('is asked for a few times an hour', () => {
+      account.resetResetRequestLimits();
+      const asked = Array.from({ length: 4 }, () => account.consumeResetRequest('ada@example.test', 'client-1'));
+      expect(asked).toEqual([true, true, true, false]);
+      const spread = Array.from({ length: 8 }, (_value, index) => account.consumeResetRequest(`p${index}@example.test`, 'client-1'));
+      expect(spread.filter(Boolean)).toHaveLength(6);
+      account.resetResetRequestLimits();
+    });
+
+    it('comes from the server command too, for the last administrator', async () => {
+      const { execFile } = await import('node:child_process');
+      const { promisify } = await import('node:util');
+      const run = (...args: string[]) =>
+        promisify(execFile)(process.execPath, ['../../docker/clewwiki.mjs', ...args], {
+          env: { ...process.env, DATABASE_URL: databaseUrl, BETTER_AUTH_URL: 'https://wiki.example.com/' },
+        });
+      const { stdout } = await run('reset-password', admin.email.toUpperCase());
+      expect(stdout).toContain('https://wiki.example.com/reset/cwr_');
+      const token = tokenFrom(stdout);
+      expect((await account.findOpenPasswordReset(token))?.userId).toBe(admin.userId);
+      await account.completePasswordReset({ token, password: 'back-in-from-the-server' });
+      expect(await canSignIn(admin.email, 'back-in-from-the-server')).toBe(true);
+
+      await expect(run('reset-password', 'nobody@example.test')).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining('There is no account'),
+      });
+      await expect(run('drop-everything')).rejects.toMatchObject({ code: 2 });
+    });
+  });
 });

@@ -153,7 +153,7 @@ describe.skipIf(!probe.reachable)('development streams and releases', () => {
     const streams = await dev.listStreams(workspaceId, spaceId);
     for (const stream of streams) await dev.updateStream(workspaceId, stream.id, actor(), { releaseId: release.id });
 
-    await expect(dev.shipRelease(workspaceId, release.id, actor(), false)).rejects.toMatchObject({
+    await expect(dev.shipRelease(workspaceId, release.id, actor())).rejects.toMatchObject({
       code: 'conflict',
       details: { missing: ['feature/APP-42-login'] },
     });
@@ -164,11 +164,89 @@ describe.skipIf(!probe.reachable)('development streams and releases', () => {
     expect(second.merged).toEqual(['feature/APP-42-login']);
     expect(second.gone).toEqual(['hotfix/APP-7']);
 
-    const shipped = await dev.shipRelease(workspaceId, release.id, actor(), false);
+    const shipped = await dev.shipRelease(workspaceId, release.id, actor());
     expect(shipped.release.state).toBe('shipped');
     expect(shipped.missing).toEqual([]);
     // Shipped once: a second time would move the date it went out.
-    await expect(dev.shipRelease(workspaceId, release.id, actor(), true)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(dev.shipRelease(workspaceId, release.id, actor(), { force: true })).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('keeps what went out, lets go of what did not, and can be put back', async () => {
+    const release = await dev.createRelease(workspaceId, spaceId, actor(), { name: '3.0.0' });
+    const next = await dev.createRelease(workspaceId, spaceId, actor(), { name: '3.1.0' });
+    const done = await dev.createStream(workspaceId, spaceId, actor(), { title: 'Done', state: 'merged', releaseId: release.id });
+    const late = await dev.createStream(workspaceId, spaceId, actor(), { title: 'Late', state: 'active', releaseId: release.id });
+    const at = async (id: string) => (await dev.getStream(workspaceId, id))?.releaseId;
+
+    await expect(
+      dev.shipRelease(workspaceId, release.id, actor(), { force: true, carryTo: release.id }),
+    ).rejects.toMatchObject({ code: 'validation' });
+    const shipped = await dev.shipRelease(workspaceId, release.id, actor(), { force: true, reason: ' goes  next ', carryTo: next.id });
+    expect(shipped.missing).toEqual(['Late']);
+    expect(shipped.release).toMatchObject({ shippedBy: person.userId, shipReason: 'goes next' });
+    expect(shipped.release.shippedItems?.map((item) => [item.title, item.included])).toEqual([['Done', true], ['Late', false]]);
+    expect(await at(late.id)).toBe(next.id);
+
+    // What went out is closed: nothing comes in, nothing is taken away, only the notes change.
+    const closed = { code: 'conflict', details: { reason: 'release_shipped' } };
+    await expect(dev.updateStream(workspaceId, done.id, actor(), { releaseId: null })).rejects.toMatchObject(closed);
+    await expect(dev.updateStream(workspaceId, late.id, actor(), { releaseId: release.id })).rejects.toMatchObject(closed);
+    await expect(dev.updateRelease(workspaceId, release.id, actor(), { name: '3.0.1' })).rejects.toMatchObject(closed);
+    expect((await dev.updateRelease(workspaceId, release.id, actor(), { notes: 'Out.' })).notes).toBe('Out.');
+    // The other fields of a stream that shipped are still editable from a form that sends its release along.
+    expect((await dev.updateStream(workspaceId, done.id, actor(), { goal: 'x', releaseId: release.id })).goal).toBe('x');
+
+    await expect(dev.reopenRelease(workspaceId, release.id, actor(), ' ')).rejects.toMatchObject({ details: { reason: 'reason_needed' } });
+    const reopened = await dev.reopenRelease(workspaceId, release.id, actor(), 'wrong release');
+    expect(reopened).toMatchObject({ state: 'planned', shippedAt: null, shippedItems: null, notes: 'Out.' });
+    // Filed elsewhere since, so it stays there.
+    expect(await at(late.id)).toBe(next.id);
+    await dev.updateStream(workspaceId, late.id, actor(), { releaseId: release.id });
+    await dev.shipRelease(workspaceId, release.id, actor(), { force: true });
+    expect(await at(late.id)).toBeNull();
+    await dev.reopenRelease(workspaceId, release.id, actor(), 'again');
+    expect(await at(late.id)).toBe(release.id);
+
+    // Cancelling loses no work: the streams are seen as having no release.
+    const cancelled = await dev.cancelRelease(workspaceId, release.id, actor(), true);
+    expect(cancelled.cancelledAt).not.toBeNull();
+    expect([await at(done.id), await at(late.id)]).toEqual([null, null]);
+    await expect(dev.updateStream(workspaceId, late.id, actor(), { releaseId: release.id })).rejects.toMatchObject({
+      details: { reason: 'release_cancelled' },
+    });
+    await expect(dev.shipRelease(workspaceId, release.id, actor())).rejects.toMatchObject({ details: { reason: 'release_cancelled' } });
+    expect((await dev.cancelRelease(workspaceId, release.id, actor(), false)).cancelledAt).toBeNull();
+  });
+
+  it('shows work an earlier version left in a shipped release', async () => {
+    const release = await dev.createRelease(workspaceId, spaceId, actor(), { name: 'old-ship' });
+    const stuck = await dev.createStream(workspaceId, spaceId, actor(), { title: 'Stuck', state: 'active', releaseId: release.id });
+    await db.update(schema.devReleases).set({ state: 'shipped', shippedAt: new Date() }).where(drizzle.eq(schema.devReleases.id, release.id));
+    const overview = dev.buildOverview(await dev.listStreams(workspaceId, spaceId), await dev.listReleases(workspaceId, spaceId));
+    expect(overview.unplanned.map((stream) => stream.id)).toContain(stuck.id);
+    expect((await dev.updateStream(workspaceId, stuck.id, actor(), { releaseId: null })).releaseId).toBeNull();
+  });
+
+  it('lets an agent write the notes of a release, and nothing else about it', async () => {
+    const release = await dev.createRelease(workspaceId, spaceId, actor(), { name: 'agent-notes' });
+    const { issueAgentToken } = await import('@/lib/agent-tokens');
+    const { token } = await issueAgentToken({ workspaceId, name: 'writer', scopes: ['pages:read', 'pages:write'], createdBy: person.userId });
+    const { PATCH } = await import('@/app/api/v1/releases/[id]/route');
+    const send = (id: string, body: unknown) =>
+      PATCH(
+        new Request(`http://localhost:3000/api/v1/releases/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+    const ok = await send(release.id, { notes: '- New sign-in' });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).release).toMatchObject({ notes: '- New sign-in', state: 'planned' });
+    expect((await send(release.id, { due_on: '2027-01-01' })).status).toBe(403);
+    expect((await send(randomUUID(), { notes: 'x' })).status).toBe(404);
+    expect((await send(release.id, { notes: 'x'.repeat(20_001) })).status).toBe(400);
   });
 
   it('leaves shipping to people: an agent token is refused, even with force', async () => {
@@ -231,7 +309,8 @@ describe.skipIf(!probe.reachable)('development streams and releases', () => {
     expect(result.gone).toEqual([]);
     const streams = await dev.listStreams(workspaceId, spaceId);
     expect(streams.find((stream) => stream.ref === 'feature/empty')?.branch?.present).toBe(true);
-  });
+    // Two hundred and ten branches through git: more than the usual five seconds on a busy machine.
+  }, 20_000);
 
   it('writes the decision of a stream’s problem into the stream’s documentation', async () => {
     const stream = await dev.createStream(workspaceId, spaceId, actor(), { title: 'Payments', goal: 'Card payments via APP-99' });

@@ -119,7 +119,7 @@ export async function POST(request: Request, context: RouteContext) {
       slug: parsed.data.slug,
     });
     return apiCreated(
-      toSkillResource(created, resolved.space, { baseUrl: getAuthBaseUrl() }),
+      toSkillResource(created, resolved.space, { baseUrl: getAuthBaseUrl(), files: [] }),
       auth.headers,
     );
   } catch (error) {

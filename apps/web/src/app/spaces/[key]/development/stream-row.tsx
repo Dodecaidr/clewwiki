@@ -11,6 +11,8 @@ export interface StreamRowData {
   state: string;
   stateLabel: string;
   merged: boolean;
+  /** A person says merged, the repository does not. */
+  mergedByHand: boolean;
   ahead: number | null;
   behind: number | null;
   branchGone: boolean;
@@ -23,6 +25,7 @@ export interface StreamRowData {
 export interface StreamRowLabels {
   merged: string;
   notMerged: string;
+  mergedByHand: string;
   ahead: (count: number) => string;
   behind: (count: number) => string;
   branchGone: string;
@@ -44,7 +47,7 @@ export function StreamRow({ row, labels, trailing }: { row: StreamRowData; label
         </Link>
         {row.ref && row.ref !== row.title ? <span className="font-mono text-xs text-muted-foreground">{row.ref}</span> : null}
         <span className="rounded-(--radius-base) border border-border px-1.5 text-xs text-muted-foreground">{row.stateLabel}</span>
-        <span className={cn('text-xs', row.merged ? 'text-success' : 'text-warning')}>{row.merged ? labels.merged : labels.notMerged}</span>
+        <span className={cn('text-xs', row.merged ? 'text-success' : 'text-warning')}>{row.mergedByHand ? labels.mergedByHand : row.merged ? labels.merged : labels.notMerged}</span>
         {row.releaseName ? <span className="text-xs text-muted-foreground">→ {row.releaseName}</span> : null}
         {trailing ? <span className="ml-auto">{trailing}</span> : null}
       </div>

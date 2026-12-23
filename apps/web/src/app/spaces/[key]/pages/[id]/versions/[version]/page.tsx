@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { RestoreVersion } from './restore-version';
+import { ActorName } from '@/components/actor-name';
 import { PageBody } from '@/components/page-body';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
@@ -102,7 +103,11 @@ export default async function PageVersionPage({ params }: Props) {
         <header className="grid gap-1">
           <h1 className="break-words text-2xl font-semibold tracking-tight">{revision.title}</h1>
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {author ? <span>{author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label}</span> : null}
+            {author ? (
+              <ActorName type={author.type} id={author.id}>
+                {author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label}
+              </ActorName>
+            ) : null}
             <span>{formatDateTime(format, revision.createdAt)}</span>
             {revision.path ? <span className="break-all font-mono">{revision.path}</span> : null}
           </p>

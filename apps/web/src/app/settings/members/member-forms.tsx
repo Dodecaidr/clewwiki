@@ -8,6 +8,7 @@ import {
   createResetLinkAction,
   inviteMemberAction,
   removeMemberAction,
+  removeTwoStepAction,
   revokeInvitationAction,
 } from './actions';
 import type { MembersFormState } from './actions';
@@ -23,7 +24,33 @@ function ErrorLine({ state }: { state: MembersFormState }) {
   return state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null;
 }
 
-export function InviteForm() {
+/** The roles somebody can be given: the built-in three, then the ones the organization named. */
+export interface NamedRole {
+  id: string;
+  name: string;
+}
+
+export function RoleOptions({ named }: { named: NamedRole[] }) {
+  const t = useTranslations('members');
+  return (
+    <>
+      <option value="viewer">{t('role_viewer')}</option>
+      <option value="editor">{t('role_editor')}</option>
+      <option value="admin">{t('role_admin')}</option>
+      {named.length > 0 ? (
+        <optgroup label={t('rolesTitle')}>
+          {named.map((role) => (
+            <option key={role.id} value={role.id}>
+              {role.name}
+            </option>
+          ))}
+        </optgroup>
+      ) : null}
+    </>
+  );
+}
+
+export function InviteForm({ named }: { named: NamedRole[] }) {
   const t = useTranslations('members');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(inviteMemberAction, initialState);
@@ -48,9 +75,7 @@ export function InviteForm() {
         </Field>
         <Field label={t('role')} htmlFor="invite-role">
           <Select id="invite-role" name="role" defaultValue="editor">
-            <option value="viewer">{t('role_viewer')}</option>
-            <option value="editor">{t('role_editor')}</option>
-            <option value="admin">{t('role_admin')}</option>
+            <RoleOptions named={named} />
           </Select>
         </Field>
         <div>
@@ -80,7 +105,9 @@ export function RevokeInvitationButton({ invitationId, email }: { invitationId: 
 export interface RoleFormProps {
   userId: string;
   name: string;
-  role: 'admin' | 'editor' | 'viewer';
+  /** A built-in role, or the id of a named one. */
+  role: string;
+  named: NamedRole[];
   canCreateSpaces: boolean;
   canConnectAgents: boolean;
 }
@@ -88,9 +115,9 @@ export interface RoleFormProps {
 /**
  * A person's role and the two things that can be allowed on top of it. The
  * boxes follow the role being picked: an administrator may do both whatever they
- * say, and a reader creates nothing, so neither is offered as a choice there.
+ * say, a reader creates nothing, and a named role has its own answer to both.
  */
-export function RoleForm({ userId, name, role, canCreateSpaces, canConnectAgents }: RoleFormProps) {
+export function RoleForm({ userId, name, role, named, canCreateSpaces, canConnectAgents }: RoleFormProps) {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(changeRoleAction, initialState);
   const [picked, setPicked] = useState(role);
@@ -101,19 +128,17 @@ export function RoleForm({ userId, name, role, canCreateSpaces, canConnectAgents
         <Select
           name="role"
           value={picked}
-          onChange={(event) => setPicked(event.target.value as typeof role)}
+          onChange={(event) => setPicked(event.target.value)}
           aria-label={`${t('role')} — ${name}`}
           className="h-8 w-44 text-sm"
         >
-          <option value="viewer">{t('role_viewer')}</option>
-          <option value="editor">{t('role_editor')}</option>
-          <option value="admin">{t('role_admin')}</option>
+          <RoleOptions named={named} />
         </Select>
         <Button type="submit" variant="outline" size="sm" disabled={pending}>
           {t('saveRole')}
         </Button>
       </div>
-      {picked === 'admin' ? null : (
+      {picked !== 'editor' && picked !== 'viewer' ? null : (
         <fieldset className="grid gap-1 text-xs">
           <legend className="sr-only">{t('permissionsLegend', { name })}</legend>
           {picked === 'editor' ? (
@@ -151,6 +176,35 @@ export function ResetLinkButton({ userId, name }: { userId: string; name: string
           <p className="text-xs text-muted-foreground">{t('resetLinkHint')}</p>
         </div>
       ) : null}
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+/** Two clicks: from then on the password alone opens the account. */
+export function RemoveTwoStepButton({ userId, name }: { userId: string; name: string }) {
+  const t = useTranslations('members');
+  const [state, action, pending] = useActionState(removeTwoStepAction, initialState);
+  const [armed, setArmed] = useState(false);
+  if (!armed) {
+    return (
+      <Button type="button" variant="outline" size="sm" onClick={() => setArmed(true)} aria-label={`${t('twoStepRemove')} — ${name}`}>
+        {t('twoStepRemove')}
+      </Button>
+    );
+  }
+  return (
+    <form action={action} className="grid gap-1">
+      <input type="hidden" name="userId" value={userId} />
+      <p className="max-w-56 text-xs text-muted-foreground">{t('twoStepRemoveConfirm', { name })}</p>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending}>
+          {t('twoStepRemoveYes')}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => setArmed(false)}>
+          {t('removeNo')}
+        </Button>
+      </div>
       <ErrorLine state={state} />
     </form>
   );

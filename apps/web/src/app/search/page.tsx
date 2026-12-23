@@ -49,7 +49,7 @@ export default async function SearchPage({
   const results = query === '' ? [] : await searchPages(session.workspace.id, { query, spaceIds, limit: 25 });
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="grid gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
         <p className="text-sm text-muted-foreground">{t('intro')}</p>

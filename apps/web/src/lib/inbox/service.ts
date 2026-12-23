@@ -12,12 +12,16 @@ import {
   pageFiles,
   pageFileVersions,
   pageReviews,
+  pageRevisions,
   pages,
   spaces,
+  agentTokens,
+  users,
 } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
 import { fileSpace } from '../files/service';
+import { mentionKey, splitMentions } from '../mentions/parse';
 
 /**
  * The inbox: what happened, since you last looked, to things you had a hand in.
@@ -27,7 +31,7 @@ import { fileSpace } from '../files/service';
  * is written when a message is posted or a page is reviewed; the inbox is a
  * query over the tables those things already live in:
  *
- * - a message or a comment that addresses you by name (`@[Name]`), wherever it is;
+ * - a message, a comment, a page or a review note that addresses you by name (`@[Name]`);
  * - a message in a discussion you opened or spoke in;
  * - a discussion you took part in being resolved;
  * - a reply in a comment thread you started or replied in;
@@ -168,6 +172,8 @@ export async function getInbox(query: InboxQuery): Promise<Inbox> {
   const found = await Promise.all([
     messageMentionItems(scope),
     commentMentionItems(scope),
+    pageMentionItems(scope),
+    reviewMentionItems(scope),
     discussionMessageItems(scope),
     discussionResolvedItems(scope),
     commentItems(scope),
@@ -324,6 +330,140 @@ async function commentMentionItems(scope: Scope): Promise<Draft[]> {
     discussionId: null,
     pageId: row.pageId,
     threadId: row.parentId ?? row.id,
+    decision: null,
+    file: null,
+    changes: null,
+  }));
+}
+
+/** The line of a page that names one of `labels`: what they were called for. */
+function lineNaming(body: string, label: string | null): string | null {
+  if (label === null) return null;
+  const wanted = mentionKey(label);
+  return (
+    body
+      .split('\n')
+      .map((line) => line.replace(/\\([[\]_.*~-])/g, '$1'))
+      .find((line) => splitMentions(line).some((part) => part.name !== null && mentionKey(part.name) === wanted)) ?? null
+  );
+}
+
+async function pageMentionItems(scope: Scope): Promise<Draft[]> {
+  const { actor } = scope;
+  const db = getDatabase();
+  const author = alias(users, 'author');
+  const authorToken = alias(agentTokens, 'author_token');
+  const [rows, [self]] = await Promise.all([
+    db
+      .select({
+        id: mentions.id,
+        at: mentions.createdAt,
+        body: pageRevisions.body,
+        authorType: pageRevisions.authorType,
+        authorName: author.name,
+        tokenName: authorToken.name,
+        pageId: pages.id,
+        title: pages.title,
+        spaceId: spaces.id,
+        spaceKey: spaces.key,
+      })
+      .from(mentions)
+      .innerJoin(pages, eq(pages.id, mentions.pageId))
+      .innerJoin(pageRevisions, and(eq(pageRevisions.pageId, pages.id), eq(pageRevisions.version, mentions.pageVersion)))
+      .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+      .leftJoin(author, and(eq(pageRevisions.authorType, 'user'), eq(author.id, pageRevisions.authorId)))
+      .leftJoin(
+        authorToken,
+        and(eq(pageRevisions.authorType, 'agent'), sql`${authorToken.id}::text = ${pageRevisions.authorId}`),
+      )
+      .where(
+        and(
+          eq(mentions.workspaceId, scope.workspaceId),
+          eq(mentions.actorType, actor.type),
+          eq(mentions.actorId, actor.id),
+          gt(mentions.createdAt, scope.since),
+          isNull(pages.deletedAt),
+          inSpaces(spaces.id, scope),
+        ),
+      )
+      .orderBy(desc(mentions.createdAt))
+      .limit(scope.limit),
+    actor.type === 'user'
+      ? db.select({ name: users.name }).from(users).where(eq(users.id, actor.id)).limit(1)
+      : db.select({ name: agentTokens.name }).from(agentTokens).where(eq(agentTokens.id, actor.id)).limit(1),
+  ]);
+
+  return rows.map((row) => ({
+    kind: 'mention',
+    id: row.id,
+    at: row.at,
+    space: { id: row.spaceId, key: row.spaceKey },
+    by: {
+      type: row.authorType,
+      label: row.authorName ?? row.tokenName ?? (row.authorType === 'agent' ? 'an agent' : 'someone'),
+    },
+    title: row.title,
+    excerpt: excerptOf(lineNaming(row.body, self?.name ?? null)),
+    discussionId: null,
+    pageId: row.pageId,
+    threadId: null,
+    decision: null,
+    file: null,
+    changes: null,
+  }));
+}
+
+/** Somebody named in a review note who did not write what was reviewed. */
+async function reviewMentionItems(scope: Scope): Promise<Draft[]> {
+  const { actor } = scope;
+  const rows = await getDatabase()
+    .select({
+      id: pageReviews.id,
+      at: pageReviews.createdAt,
+      reviewerLabel: pageReviews.reviewerLabel,
+      note: pageReviews.note,
+      pageId: pages.id,
+      title: pages.title,
+      spaceId: spaces.id,
+      spaceKey: spaces.key,
+    })
+    .from(mentions)
+    .innerJoin(pageReviews, eq(pageReviews.id, mentions.reviewId))
+    .innerJoin(pages, eq(pages.id, pageReviews.pageId))
+    .innerJoin(spaces, eq(spaces.id, pages.spaceId))
+    .where(
+      and(
+        eq(mentions.workspaceId, scope.workspaceId),
+        eq(mentions.actorType, actor.type),
+        eq(mentions.actorId, actor.id),
+        gt(mentions.createdAt, scope.since),
+        isNull(pages.deletedAt),
+        inSpaces(spaces.id, scope),
+        // The author of the reviewed changes is told of the decision itself.
+        sql`not exists (
+          select 1 from page_revisions mine
+          where mine.page_id = ${pageReviews.pageId}
+            and mine.version > ${pageReviews.fromVersion}
+            and mine.version <= ${pageReviews.toVersion}
+            and mine.author_type = ${actor.type}
+            and mine.author_id = ${actor.id}
+        )`,
+      ),
+    )
+    .orderBy(desc(mentions.createdAt))
+    .limit(scope.limit);
+
+  return rows.map((row) => ({
+    kind: 'mention',
+    id: row.id,
+    at: row.at,
+    space: { id: row.spaceId, key: row.spaceKey },
+    by: { type: 'user', label: row.reviewerLabel },
+    title: row.title,
+    excerpt: excerptOf(row.note),
+    discussionId: null,
+    pageId: row.pageId,
+    threadId: null,
     decision: null,
     file: null,
     changes: null,

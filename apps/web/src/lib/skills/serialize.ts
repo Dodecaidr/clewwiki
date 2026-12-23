@@ -7,7 +7,7 @@ import {
   skillInstallPath,
   skillsInstallInvocation,
 } from './install';
-import type { SkillRecord } from './service';
+import type { SkillFileInfo, SkillRecord } from './service';
 
 /**
  * Wire shapes for skills, in the snake_case of the rest of the API.
@@ -45,6 +45,8 @@ export interface SkillResource extends SkillListEntryResource {
   body: string;
   /** Front matter rebuilt from the fields above, then the body: the file itself. */
   skill_md: string;
+  /** What lies beside `SKILL.md`; read one with `?file=`. */
+  files: Array<{ path: string; size: number; sha256: string }>;
   created_at: string;
   created_by: ActorResource;
   updated_by: ActorResource;
@@ -75,13 +77,14 @@ export function skillMarkdown(skill: SkillRecord): string {
 export function toSkillResource(
   skill: SkillRecord,
   space: { key: string; name: string },
-  options: { baseUrl: string },
+  options: { baseUrl: string; files: readonly SkillFileInfo[] },
 ): SkillResource {
   return {
     ...toSkillListEntry(skill),
     space: { key: space.key, name: space.name },
     body: skill.body,
     skill_md: skillMarkdown(skill),
+    files: options.files.map(({ path, size, sha256 }) => ({ path, size, sha256 })),
     created_at: skill.createdAt.toISOString(),
     created_by: { type: skill.createdByType, id: skill.createdById },
     updated_by: { type: skill.updatedByType, id: skill.updatedById },

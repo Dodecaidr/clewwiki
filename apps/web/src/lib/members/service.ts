@@ -3,14 +3,18 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 
 import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { agentTokens, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
+import { agentTokens, customRoles, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
 import type { MembershipRole } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
 import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
+import type { DbExecutor } from '../db';
 import { getMembership } from '../workspace';
+import { resolveRole } from './custom-roles';
+import type { HeldRole } from './custom-roles';
+import { MemberError } from './errors';
 import { markEmailVerified } from './verified';
 
 /**
@@ -41,30 +45,8 @@ export const MAX_OPEN_INVITATIONS = 50;
 const TOKEN_LABEL = 'cwi';
 const TOKEN_PATTERN = /^cwi_([A-Za-z0-9_-]{6,32})\.([A-Za-z0-9_-]{16,128})$/;
 
-export type MemberErrorCode =
-  | 'forbidden'
-  | 'email'
-  | 'alreadyMember'
-  | 'tooMany'
-  | 'notFound'
-  | 'lastAdmin'
-  | 'self'
-  | 'invalidInvitation'
-  | 'emailTaken'
-  | 'password'
-  | 'name'
-  | 'currentPassword'
-  | 'rateLimited'
-  | 'invalidReset'
-  | 'sharedAccount'
-  | 'generic';
-
-export class MemberError extends Error {
-  constructor(readonly code: MemberErrorCode) {
-    super(code);
-    this.name = 'MemberError';
-  }
-}
+export { MemberError } from './errors';
+export type { MemberErrorCode } from './errors';
 
 export interface MemberRecord {
   userId: string;
@@ -74,6 +56,10 @@ export interface MemberRecord {
   joinedAt: Date;
   canCreateSpaces: boolean;
   canConnectAgents: boolean;
+  /** The role the organization named, when they hold one. */
+  customRole: { id: string; name: string } | null;
+  /** Signing in with a password asks them for a code too. */
+  twoStep: boolean;
   /** Working tokens that answer to this person, and stop when they are removed. */
   agents: number;
 }
@@ -82,6 +68,7 @@ export interface InvitationRecord {
   id: string;
   email: string;
   role: MembershipRole;
+  customRoleName: string | null;
   createdAt: Date;
   expiresAt: Date;
   state: 'open' | 'expired';
@@ -114,6 +101,8 @@ export async function listMembers(workspaceId: string): Promise<MemberRecord[]> 
       joinedAt: memberships.createdAt,
       canCreateSpaces: memberships.canCreateSpaces,
       canConnectAgents: memberships.canConnectAgents,
+      customRole: { id: customRoles.id, name: customRoles.name },
+      twoStep: users.twoFactorEnabled,
       agents: sql<number>`(
         select count(*)::int from ${agentTokens}
         where ${agentTokens.workspaceId} = ${memberships.workspaceId}
@@ -124,6 +113,7 @@ export async function listMembers(workspaceId: string): Promise<MemberRecord[]> 
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
+    .leftJoin(customRoles, eq(customRoles.id, memberships.customRoleId))
     .where(eq(memberships.workspaceId, workspaceId))
     .orderBy(asc(memberships.createdAt));
 }
@@ -135,10 +125,12 @@ export async function listInvitations(workspaceId: string, now: Date = new Date(
       id: invitations.id,
       email: invitations.email,
       role: invitations.role,
+      customRoleName: customRoles.name,
       createdAt: invitations.createdAt,
       expiresAt: invitations.expiresAt,
     })
     .from(invitations)
+    .leftJoin(customRoles, eq(customRoles.id, invitations.customRoleId))
     .where(
       and(eq(invitations.workspaceId, workspaceId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)),
     )
@@ -154,7 +146,8 @@ export interface CreateInvitationInput {
   workspaceId: string;
   admin: Admin;
   email: string;
-  role: MembershipRole;
+  /** A built-in role, or the id of one the organization named. */
+  role: string;
 }
 
 /** Makes an invitation and returns its token — the only time the token exists in readable form. */
@@ -167,6 +160,7 @@ export async function createInvitation(
   const secret = randomBytes(32).toString('base64url');
 
   const invitation = await getDatabase().transaction(async (tx) => {
+    const held = await resolveRole(tx, input.workspaceId, input.role);
     const [member] = await tx
       .select({ id: users.id })
       .from(memberships)
@@ -207,7 +201,8 @@ export async function createInvitation(
       .values({
         workspaceId: input.workspaceId,
         email,
-        role: input.role,
+        role: held.role,
+        customRoleId: held.customRoleId,
         prefix,
         tokenHash: hashTokenSecret(secret),
         createdBy: input.admin.id,
@@ -229,14 +224,19 @@ export async function createInvitation(
         actorId: input.admin.id,
         action: 'invitation.created',
         target: created.id,
-        metadata: { email, role: input.role, expires_at: created.expiresAt.toISOString() },
+        metadata: {
+          email,
+          role: held.role,
+          ...(held.customRoleId === null ? {} : { custom_role: held.customRoleId }),
+          expires_at: created.expiresAt.toISOString(),
+        },
       },
       tx,
     );
     return created;
   });
 
-  return { invitation: { ...invitation, state: 'open' }, token: `${TOKEN_LABEL}_${prefix}.${secret}` };
+  return { invitation: { ...invitation, customRoleName: null, state: 'open' }, token: `${TOKEN_LABEL}_${prefix}.${secret}` };
 }
 
 export async function revokeInvitation(input: {
@@ -282,6 +282,7 @@ export interface OpenInvitation {
   workspaceId: string;
   email: string;
   role: MembershipRole;
+  customRoleId: string | null;
   expiresAt: Date;
 }
 
@@ -302,6 +303,7 @@ export async function findOpenInvitation(token: string, now: Date = new Date()):
       workspaceId: invitations.workspaceId,
       email: invitations.email,
       role: invitations.role,
+      customRoleId: invitations.customRoleId,
       expiresAt: invitations.expiresAt,
       createdBy: invitations.createdBy,
       tokenHash: invitations.tokenHash,
@@ -320,13 +322,29 @@ export async function findOpenInvitation(token: string, now: Date = new Date()):
   // An invitation is only as good as its maker's right to invite: it stops
   // working when they leave or are no longer an administrator.
   if (row.createdBy === null || (await getMembership(row.createdBy, row.workspaceId))?.role !== 'admin') return null;
-  return { id: row.id, workspaceId: row.workspaceId, email: row.email, role: row.role, expiresAt: row.expiresAt };
+  const { id, workspaceId, email, role, customRoleId, expiresAt } = row;
+  return { id, workspaceId, email, role, customRoleId, expiresAt };
 }
 
 export interface AcceptInvitationInput {
   token: string;
   name: string;
   password: string;
+}
+
+/**
+ * The role an invitation gives now. Read again inside the transaction that joins
+ * them: the role may have been changed, or replaced by another, since the link
+ * was opened.
+ */
+async function invitedRole(tx: DbExecutor, open: OpenInvitation): Promise<HeldRole> {
+  const [now] = await tx
+    .select({ role: invitations.role, customRoleId: invitations.customRoleId })
+    .from(invitations)
+    .where(eq(invitations.id, open.id))
+    .limit(1);
+  if (!now) throw new MemberError('invalidInvitation');
+  return resolveRole(tx, open.workspaceId, now.customRoleId ?? now.role);
 }
 
 /**
@@ -380,7 +398,8 @@ export async function acceptInvitation(input: AcceptInvitationInput): Promise<{ 
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(memberships).values({ workspaceId: open.workspaceId, userId, role: open.role });
+      const held = await invitedRole(tx, open);
+      await tx.insert(memberships).values({ workspaceId: open.workspaceId, userId, ...held });
       await tx.update(invitations).set({ acceptedUserId: userId }).where(eq(invitations.id, open.id));
       await recordAudit(
         {
@@ -424,9 +443,10 @@ export async function acceptInvitationAsMember(input: {
       .where(and(eq(invitations.id, open.id), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)))
       .returning({ id: invitations.id });
     if (!claimed) throw new MemberError('invalidInvitation');
+    const held = await invitedRole(tx, open);
     const [joined] = await tx
       .insert(memberships)
-      .values({ workspaceId: open.workspaceId, userId: input.userId, role: open.role })
+      .values({ workspaceId: open.workspaceId, userId: input.userId, ...held })
       .onConflictDoNothing()
       .returning({ id: memberships.id });
     if (!joined) throw new MemberError('alreadyMember');
@@ -476,12 +496,15 @@ export interface MemberPermissions {
  * An administrator who steps down keeps the right to have agents if any answer
  * to them: those agents are held to the smaller role from the next request on,
  * and cutting them off as well would be a second decision nobody was asked for.
+ * A role the organization named has made that decision, and is taken at its word.
  */
 export async function changeMemberRole(input: {
   workspaceId: string;
   admin: Admin;
   userId: string;
-  role: MembershipRole;
+  /** A built-in role, or the id of one the organization named. */
+  role: string;
+  /** For a built-in role; a named one says what it allows itself. */
   permissions?: MemberPermissions;
 }): Promise<void> {
   const changed = await getDatabase().transaction(async (tx) => {
@@ -491,19 +514,26 @@ export async function changeMemberRole(input: {
         role: memberships.role,
         canCreateSpaces: memberships.canCreateSpaces,
         canConnectAgents: memberships.canConnectAgents,
+        customRoleId: memberships.customRoleId,
       })
       .from(memberships)
       .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.userId)))
       .limit(1);
     if (!current) throw new MemberError('notFound');
-    if (current.role === 'admin' && input.role !== 'admin' && admins <= 1) throw new MemberError('lastAdmin');
+    const held = await resolveRole(tx, input.workspaceId, input.role);
+    if (current.role === 'admin' && held.role !== 'admin' && admins <= 1) throw new MemberError('lastAdmin');
 
-    const next = {
-      role: input.role,
-      canCreateSpaces: input.permissions?.canCreateSpaces ?? current.canCreateSpaces,
-      canConnectAgents: input.permissions?.canConnectAgents ?? current.canConnectAgents,
-    };
-    if (current.role === 'admin' && next.role !== 'admin') {
+    // Permissions that came with a named role leave with it.
+    const kept = current.customRoleId === null ? current : { canCreateSpaces: false, canConnectAgents: false };
+    const next =
+      held.customRoleId === null
+        ? {
+            ...held,
+            canCreateSpaces: input.permissions?.canCreateSpaces ?? kept.canCreateSpaces,
+            canConnectAgents: input.permissions?.canConnectAgents ?? kept.canConnectAgents,
+          }
+        : held;
+    if (current.role === 'admin' && next.role !== 'admin' && next.customRoleId === null) {
       const [token] = await tx
         .select({ id: agentTokens.id })
         .from(agentTokens)
@@ -518,7 +548,7 @@ export async function changeMemberRole(input: {
       if (token) next.canConnectAgents = true;
     }
 
-    const roleChanged = next.role !== current.role;
+    const roleChanged = next.role !== current.role || next.customRoleId !== current.customRoleId;
     const permissionsChanged =
       next.canCreateSpaces !== current.canCreateSpaces || next.canConnectAgents !== current.canConnectAgents;
     if (!roleChanged && !permissionsChanged) return false;
@@ -535,7 +565,12 @@ export async function changeMemberRole(input: {
           actorId: input.admin.id,
           action: 'member.role_changed',
           target: input.userId,
-          metadata: { from: current.role, to: input.role },
+          metadata: {
+            from: current.role,
+            to: next.role,
+            ...(current.customRoleId === null ? {} : { from_custom_role: current.customRoleId }),
+            ...(next.customRoleId === null ? {} : { to_custom_role: next.customRoleId }),
+          },
         },
         tx,
       );

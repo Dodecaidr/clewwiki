@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
+import { mentionLinker } from '@/lib/mentions/service';
 import { acquireClaim, releaseClaim } from '@/lib/claims/service';
 import { saveRoom } from '@/lib/collab/rooms';
 import { blockIssuesFromDetails } from '@/lib/pages/content-blocks';
@@ -13,7 +14,7 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { createPage, deletePage, linkPages, movePageToSpace, updatePage } from '@/lib/pages/service';
-import { canManageSpace } from '@/lib/roles';
+import { canManageSpace, mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaceByKey } from '@/lib/spaces/visibility';
@@ -327,6 +328,8 @@ export async function deletePageAction(
   const parsed = z.object({ pageId: z.uuid() }).safeParse({ pageId: formData.get('pageId') });
   if (!parsed.success) return { error: 'validation' };
 
+  if (!mayDelete(session)) return { error: 'forbidden' };
+
   const page = await findPage(session, parsed.data.pageId);
   if (!page) return { error: 'not_found' };
   const space = await findSpaceById(session, page.spaceId);
@@ -381,6 +384,8 @@ export async function movePageAction(
       parentId: formString(formData, 'parentId'),
     });
   if (!parsed.success) return { error: 'validation' };
+
+  if (!mayDelete(session)) return { error: 'forbidden' };
 
   const page = await findPage(session, parsed.data.pageId);
   if (!page) return { error: 'not_found' };
@@ -471,6 +476,6 @@ export async function renderPreviewAction(markdown: string): Promise<string> {
   const session = await getWriterSession();
   if (!session) return '';
   if (typeof markdown !== 'string' || markdown.length > PAGE_BODY_MAX_LENGTH) return '';
-  return renderMarkdown(markdown, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)));
+  return renderMarkdown(markdown, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)), await mentionLinker(session.workspace.id));
 }
 

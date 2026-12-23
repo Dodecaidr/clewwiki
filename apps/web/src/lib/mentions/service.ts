@@ -1,11 +1,13 @@
 import 'server-only';
 
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
-import { agentTokens, memberships, mentions, users } from '@clewwiki/db';
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { agentTokens, memberships, mentions, spaceMembers, spaces, users } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
-import { mentionKey, mentionSyntax, parseMentions } from './parse';
+import { roleInSpace } from '../roles';
+import { personHref } from '../people/urls';
+import { mentionKey, parseMentions } from './parse';
 
 /**
  * Turning the names in a text into the people and agents they name.
@@ -30,6 +32,8 @@ export interface MentionedActor {
   type: 'user' | 'agent';
   id: string;
   label: string;
+  /** When an agent last called the API; null if it never did. Not kept for people. */
+  lastSeenAt?: Date | null;
 }
 
 /** Everybody who can be addressed in this workspace: its members and its live tokens. */
@@ -61,9 +65,69 @@ export async function listMentionable(
   ].sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/**
+ * Those of them who can open one space. Offering a name whose owner will never
+ * be shown the mention would be a promise the inbox does not keep.
+ */
+export async function listMentionableInSpace(
+  workspaceId: string,
+  spaceId: string,
+  now: Date = new Date(),
+): Promise<MentionedActor[]> {
+  const db = getDatabase();
+  const [space] = await db
+    .select({ restricted: spaces.restricted, defaultRole: spaces.defaultRole })
+    .from(spaces)
+    .where(and(eq(spaces.id, spaceId), eq(spaces.workspaceId, workspaceId)))
+    .limit(1);
+  if (!space) return [];
+  const people = await db
+    .select({ id: users.id, label: users.name, role: memberships.role, memberRole: spaceMembers.role })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .leftJoin(spaceMembers, and(eq(spaceMembers.userId, users.id), eq(spaceMembers.spaceId, spaceId)))
+    .where(eq(memberships.workspaceId, workspaceId));
+  const seeing = people.filter((person) => roleInSpace(person.role, { ...space, memberRole: person.memberRole }) !== null);
+  const ids = new Set(seeing.map((person) => person.id));
+  const agents = await db
+    .select({
+      id: agentTokens.id,
+      label: agentTokens.name,
+      lastSeenAt: agentTokens.lastUsedAt,
+      spaceIds: agentTokens.spaceIds,
+      binding: agentTokens.binding,
+      ownerId: agentTokens.ownerId,
+    })
+    .from(agentTokens)
+    .where(
+      and(
+        eq(agentTokens.workspaceId, workspaceId),
+        isNull(agentTokens.revokedAt),
+        or(isNull(agentTokens.expiresAt), gt(agentTokens.expiresAt, now)),
+      ),
+    );
+  return [
+    ...seeing.map(({ id, label }) => ({ type: 'user' as const, id, label })),
+    ...agents
+      .filter(
+        (token) =>
+          (token.spaceIds === null || token.spaceIds.includes(spaceId)) &&
+          (token.binding !== 'owner' || (token.ownerId !== null && ids.has(token.ownerId))),
+      )
+      .map(({ id, label, lastSeenAt }) => ({ type: 'agent' as const, id, label, lastSeenAt })),
+  ].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export type MentionSource =
+  | { messageId: string }
+  | { commentId: string }
+  | { reviewId: string }
+  /** `before` is the text it replaces: a name that was already there is not news. */
+  | { pageId: string; version: number; before: string };
+
 export interface RecordMentionsInput {
   workspaceId: string;
-  source: { messageId: string } | { commentId: string };
+  source: MentionSource;
   /** Whoever wrote the text. Nobody is told that they mentioned themselves. */
   author: MentionActor;
   body: string;
@@ -71,39 +135,46 @@ export interface RecordMentionsInput {
 
 /** Stores who `body` addresses, and returns them. Call it inside the transaction that wrote the text. */
 export async function recordMentions(executor: DbExecutor, input: RecordMentionsInput): Promise<MentionedActor[]> {
-  const names = parseMentions(input.body);
-  if (names.length === 0) return [];
+  const { source } = input;
+  const wanted = new Set(parseMentions(input.body).map(mentionKey));
+  if ('before' in source) for (const name of parseMentions(source.before)) wanted.delete(mentionKey(name));
+  if (wanted.size === 0) return [];
 
-  const wanted = new Set(names.map(mentionKey));
   const resolved = (await listMentionable(input.workspaceId, executor)).filter(
     (actor) =>
       wanted.has(mentionKey(actor.label)) && !(actor.type === input.author.type && actor.id === input.author.id),
   );
   if (resolved.length === 0) return [];
 
-  await executor
-    .insert(mentions)
-    .values(
-      resolved.map((actor) => ({
-        workspaceId: input.workspaceId,
-        messageId: 'messageId' in input.source ? input.source.messageId : null,
-        commentId: 'commentId' in input.source ? input.source.commentId : null,
-        actorType: actor.type,
-        actorId: actor.id,
-      })),
-    )
-    .onConflictDoNothing();
+  const rows = resolved.map((actor) => ({
+    workspaceId: input.workspaceId,
+    ...('before' in source ? { pageId: source.pageId, pageVersion: source.version } : source),
+    actorType: actor.type,
+    actorId: actor.id,
+  }));
+  if ('before' in source) {
+    // Written, taken out and written again is being called twice.
+    await executor
+      .insert(mentions)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [mentions.pageId, mentions.actorType, mentions.actorId],
+        set: { pageVersion: sql`excluded.page_version`, createdAt: sql`now()` },
+      });
+  } else {
+    await executor.insert(mentions).values(rows).onConflictDoNothing();
+  }
   return resolved;
 }
 
-/** The names a form can offer, already spelled the way a mention is written. */
-export async function listMentionSyntax(workspaceId: string, except?: MentionActor): Promise<string[]> {
-  const all = await listMentionable(workspaceId);
-  return [
-    ...new Set(
-      all
-        .filter((actor) => !(except && actor.type === except.type && actor.id === except.id))
-        .map((actor) => mentionSyntax(actor.label)),
-    ),
-  ];
+/** Finds whom a written name means, for showing it as a link. Null for a name that is nobody's. */
+export type MentionLinker = (name: string) => string | null;
+
+export async function mentionLinker(workspaceId: string): Promise<MentionLinker> {
+  const hrefs = new Map<string, string>();
+  for (const actor of await listMentionable(workspaceId)) {
+    const key = mentionKey(actor.label);
+    if (!hrefs.has(key)) hrefs.set(key, personHref(actor));
+  }
+  return (name) => hrefs.get(mentionKey(name)) ?? null;
 }

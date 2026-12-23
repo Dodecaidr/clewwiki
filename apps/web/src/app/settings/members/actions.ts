@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { getAuthBaseUrl } from '@/lib/env';
 import { createPasswordReset } from '@/lib/members/account';
+import { removeTwoStep } from '@/lib/members/two-factor';
 import { MemberError, changeMemberRole, createInvitation, removeMember, revokeInvitation } from '@/lib/members/service';
 import type { MemberErrorCode } from '@/lib/members/service';
 import { getSessionContext } from '@/lib/session';
@@ -18,8 +19,10 @@ export interface MembersFormState {
   resetLink?: string;
 }
 
-const inviteSchema = z.object({ email: z.string().trim().min(3).max(254), role: z.enum(['admin', 'editor', 'viewer']) });
-const roleSchema = z.object({ userId: z.string().min(1).max(200), role: z.enum(['admin', 'editor', 'viewer']) });
+/** A built-in role, or the id of one the organization named; the service says whether it exists. */
+const roleChoice = z.union([z.enum(['admin', 'editor', 'viewer']), z.uuid()]);
+const inviteSchema = z.object({ email: z.string().trim().min(3).max(254), role: roleChoice });
+const roleSchema = z.object({ userId: z.string().min(1).max(200), role: roleChoice });
 
 /**
  * Authorisation is re-checked in every action. The page hides these forms from
@@ -88,14 +91,15 @@ export async function changeRoleAction(_previous: MembersFormState, formData: Fo
       workspaceId: session.workspace.id,
       admin: { id: session.userId },
       ...parsed.data,
-      // An administrator may do both already, so the form has nothing to send.
+      // An administrator may do both already, and a named role says so itself:
+      // for either the form has nothing to send.
       permissions:
-        parsed.data.role === 'admin'
-          ? undefined
-          : {
+        parsed.data.role === 'editor' || parsed.data.role === 'viewer'
+          ? {
               canCreateSpaces: formData.get('canCreateSpaces') === 'on',
               canConnectAgents: formData.get('canConnectAgents') === 'on',
-            },
+            }
+          : undefined,
     });
     revalidatePath('/', 'layout');
     return {};
@@ -132,6 +136,22 @@ export async function createResetLinkAction(_previous: MembersFormState, formDat
       userId: userId.data,
     });
     return { resetLink: `${getAuthBaseUrl().replace(/\/+$/, '')}/reset/${token}` };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** For somebody who lost the phone and the backup codes. */
+export async function removeTwoStepAction(_previous: MembersFormState, formData: FormData): Promise<MembersFormState> {
+  const session = await requireAdmin();
+  if (!session) return { error: 'forbidden' };
+
+  const userId = z.string().min(1).max(200).safeParse(formData.get('userId'));
+  if (!userId.success) return { error: 'notFound' };
+  try {
+    await removeTwoStep({ workspaceId: session.workspace.id, admin: { id: session.userId }, userId: userId.data });
+    revalidatePath('/settings/members');
+    return {};
   } catch (error) {
     return failure(error);
   }

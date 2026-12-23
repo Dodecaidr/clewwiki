@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 
 import { PresenceAutoRefresh } from './auto-refresh';
 import { ForceReleaseButton } from './force-release-button';
+import { ActorName } from '@/components/actor-name';
 import { SpaceFilterSelect } from '@/components/space-filter';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
@@ -75,7 +76,7 @@ export default async function PresencePage({
     );
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PresenceAutoRefresh />
 
       <div className="grid gap-2">
@@ -83,7 +84,7 @@ export default async function PresencePage({
         <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
       </div>
 
-      <form action="/presence" method="get" className="flex flex-wrap items-center gap-2">
+      <form action="/presence" method="get" className="flex flex-wrap items-center gap-2 [&_select]:max-w-full">
         <SpaceFilterSelect
           id="presence-space"
           label={t('spaceFilter')}
@@ -191,7 +192,9 @@ export default async function PresencePage({
                       </div>
                     </td>
                     <td className="py-3 pr-4">
-                      <div className="font-medium">{entry.claim.holderLabel}</div>
+                      <ActorName type={entry.claim.holderType} id={entry.claim.holderId} className="font-medium">
+                        {entry.claim.holderLabel}
+                      </ActorName>
                       <div className="text-xs text-muted-foreground">
                         {entry.claim.holderType === 'agent' ? t('holderAgent') : t('holderUser')}
                       </div>

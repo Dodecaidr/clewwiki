@@ -53,7 +53,7 @@ export default async function JoinPage({
       {invitation && workspace ? (
         <Card>
           <CardHeader>
-            <CardTitle>{t('heading', { workspace: workspace.name })}</CardTitle>
+            <CardTitle as="h1">{t('heading', { workspace: workspace.name })}</CardTitle>
             <CardDescription>{t(`intro_${invitation.role}`)}</CardDescription>
           </CardHeader>
           <CardBody className="grid gap-4 text-sm">

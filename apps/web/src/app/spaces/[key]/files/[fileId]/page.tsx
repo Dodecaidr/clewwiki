@@ -14,7 +14,7 @@ import { filesEnabled } from '@/lib/files/store';
 import { fileAddress, fileHref, fileVersionHref } from '@/lib/files/urls';
 import { loginHref } from '@/lib/login-href';
 import { getPageTree } from '@/lib/pages/service';
-import { canWriteSpace } from '@/lib/roles';
+import { canWriteSpace, mayDelete } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { flattenTree } from '@/lib/spaces/tree';
 import { spaceFileHref, spaceFilesHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
@@ -103,7 +103,7 @@ export default async function SpaceFilePage({ params }: Props) {
           <span className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'px-1 max-lg:h-11')}>
             <CopyItem label={tf('copyLink')} value={address} link />
           </span>
-          {canWrite ? <TrashFile fileId={file.id} name={file.name} backHref={back} /> : null}
+          {canWrite && mayDelete(session) ? <TrashFile fileId={file.id} name={file.name} backHref={back} /> : null}
         </div>
       </header>
 

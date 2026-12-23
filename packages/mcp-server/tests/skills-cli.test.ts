@@ -207,6 +207,58 @@ describe('clewwiki-mcp skills', () => {
     await expect(readFile(file, 'utf8')).resolves.toBe('edited by a person\n');
   });
 
+  it('installs the files of a skill, follows its changes, and leaves edited ones alone', async () => {
+    const skill = rest.skills.find((entry) => entry.slug === 'release-checks')!;
+    const target = path.join(home, 'with-files');
+    const at = (file: string) => path.join(target, 'release-checks', file);
+    const install = async (...more: string[]) => {
+      const io = recorder(home);
+      const status = await runSkillsCommand(
+        ['install', '--space', 'MAIN', '--dir', target, '--only', 'release-checks', ...more],
+        env(),
+        io.io,
+      );
+      return { status, stdout: io.stdout, stderr: io.stderr };
+    };
+    try {
+      skill.files = { 'references/list.md': 'one\n', 'scripts/run.sh': 'echo hi\n' };
+      expect((await install()).status).toBe(0);
+      expect(await readFile(at('references/list.md'), 'utf8')).toBe('one\n');
+      expect((await install()).stdout).toContain('unchanged');
+
+      // One changed, one gone.
+      skill.files = { 'references/list.md': 'two\n' };
+      expect((await install()).stdout).toContain('1 written');
+      expect(await readFile(at('references/list.md'), 'utf8')).toBe('two\n');
+      await expect(readFile(at('scripts/run.sh'), 'utf8')).rejects.toThrow();
+
+      await writeFile(at('references/list.md'), 'mine\n', 'utf8');
+      skill.files = { 'references/list.md': 'three\n' };
+      expect(await install()).toMatchObject({ status: 2, stderr: expect.stringContaining('edited afterwards') });
+      expect(await readFile(at('references/list.md'), 'utf8')).toBe('mine\n');
+      expect((await install('--force')).status).toBe(0);
+
+      // An instance that lies about paths writes nothing, SKILL.md included.
+      const before = await readFile(at('SKILL.md'), 'utf8');
+      for (const evil of ['../../evil.sh', '/tmp/evil.sh', 'a/../../../evil.sh', 'skill.md', '.clewwiki-skill.json', 'a\\b']) {
+        skill.files = { [evil]: 'x' };
+        skill.body = `# ${evil}\n`;
+        expect(await install('--force'), evil).toMatchObject({ status: 2, stderr: expect.stringContaining('outside its folder') });
+      }
+      expect(await readFile(at('SKILL.md'), 'utf8')).toBe(before);
+
+      const elsewhere = path.join(home, 'elsewhere-files');
+      await mkdir(elsewhere, { recursive: true });
+      await symlink(elsewhere, at('linked'), 'dir');
+      skill.files = { 'linked/x.md': 'x' };
+      expect(await install('--force')).toMatchObject({ status: 2, stderr: expect.stringContaining('symbolic link') });
+      await expect(readFile(path.join(elsewhere, 'x.md'), 'utf8')).rejects.toThrow();
+    } finally {
+      delete skill.files;
+      skill.body = '# Release checks\n\nRun the suite, then tag.\n';
+    }
+  });
+
   it('refuses to follow a symbolic link out of the target directory', async () => {
     const target = path.join(home, 'linked');
     const elsewhere = path.join(home, 'elsewhere');

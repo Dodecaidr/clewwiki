@@ -18,8 +18,9 @@ export function CardHeader({ className, ...props }: ComponentProps<'header'>) {
   return <header className={cn('grid gap-1 border-b border-border p-5', className)} {...props} />;
 }
 
-export function CardTitle({ className, ...props }: ComponentProps<'h2'>) {
-  return <h2 className={cn('text-base font-semibold', className)} {...props} />;
+/** `as="h1"` where the card is the whole screen, as it is when signing in. */
+export function CardTitle({ as: Heading = 'h2', className, ...props }: ComponentProps<'h2'> & { as?: 'h1' | 'h2' }) {
+  return <Heading className={cn('text-base font-semibold', className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: ComponentProps<'p'>) {

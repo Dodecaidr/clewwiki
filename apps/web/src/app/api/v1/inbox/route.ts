@@ -2,14 +2,17 @@ import { z } from 'zod';
 
 import { apiJson, serviceErrorResponse, validationError } from '@/lib/api-response';
 import { toInboxResource } from '@/lib/inbox/serialize';
-import { INBOX_MAX_LIMIT, getInbox } from '@/lib/inbox/service';
+import { INBOX_MAX_LIMIT, countUnread, getInbox } from '@/lib/inbox/service';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
+import { MAX_WAIT_SECONDS, waitUntil } from '@/lib/wait';
 
 export const dynamic = 'force-dynamic';
 
 const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(INBOX_MAX_LIMIT).optional(),
   unread: z.enum(['true', 'false']).optional(),
+  /** Hold the answer until something is unread, for at most this many seconds. */
+  wait: z.coerce.number().int().min(0).max(MAX_WAIT_SECONDS).optional(),
 });
 
 /**
@@ -30,10 +33,15 @@ export async function GET(request: Request) {
   if (!parsed.success) return validationError(parsed.error);
 
   try {
+    const caller = { workspaceId: auth.workspaceId, actor: auth.actor, spaceIds: auth.identity.spaceIds };
+    await waitUntil({
+      caller: `${auth.actor.type}:${auth.actor.id}`,
+      seconds: parsed.data.wait ?? 0,
+      signal: request.signal,
+      ready: async () => (await countUnread(caller, 1)) > 0,
+    });
     const inbox = await getInbox({
-      workspaceId: auth.workspaceId,
-      actor: auth.actor,
-      spaceIds: auth.identity.spaceIds,
+      ...caller,
       limit: parsed.data.limit,
       unreadOnly: parsed.data.unread === 'true',
     });

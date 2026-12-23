@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTimeZone, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { ActorName } from '@/components/actor-name';
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { Button } from '@/components/ui/button';
 import { loginHref } from '@/lib/login-href';
@@ -152,7 +153,9 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
           <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-medium tabular-nums">{t('versionShort', { version: entry.version })}</span>
             <span className="min-w-0 break-words">
-              {authorOf(entry)}
+              <ActorName type={entry.author.type} id={entry.author.id}>
+                {authorOf(entry)}
+              </ActorName>
               {entry.contributors.length > 0 ? (
                 <span className="text-muted-foreground"> {t('withOthers', { names: entry.contributors.join(', ') })}</span>
               ) : null}

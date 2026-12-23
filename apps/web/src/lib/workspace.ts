@@ -37,6 +37,8 @@ export interface MembershipRecord {
   role: MembershipRole;
   canCreateSpaces: boolean;
   canConnectAgents: boolean;
+  canComment: boolean;
+  canDelete: boolean;
 }
 
 const membershipColumns = {
@@ -44,6 +46,8 @@ const membershipColumns = {
   role: memberships.role,
   canCreateSpaces: memberships.canCreateSpaces,
   canConnectAgents: memberships.canConnectAgents,
+  canComment: memberships.canComment,
+  canDelete: memberships.canDelete,
 };
 
 /**

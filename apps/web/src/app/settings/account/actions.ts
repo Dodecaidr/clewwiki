@@ -5,7 +5,10 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { changeOwnName, changeOwnPassword } from '@/lib/members/account';
+import { confirmTwoStep, renewBackupCodes, startTwoStep, stopTwoStep } from '@/lib/members/two-factor';
+import type { TwoStepSetup } from '@/lib/members/two-factor';
 import { MemberError } from '@/lib/members/service';
+import { qrPath } from '@/lib/qr';
 import type { MemberErrorCode } from '@/lib/members/service';
 import { getSessionContext } from '@/lib/session';
 
@@ -55,4 +58,70 @@ export async function changePasswordAction(_previous: AccountFormState, formData
   // on the *response*: a page re-rendered inside this request would still be
   // read with the old one and look signed out. A redirect is a new request.
   redirect('/settings/account?password=changed');
+}
+
+export interface TwoStepFormState extends AccountFormState {
+  /** Shown while setting it up, and never again. */
+  setup?: TwoStepSetup & { qr: { path: string; size: number } };
+  backupCodes?: string[];
+}
+
+export async function startTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
+  const session = await getSessionContext();
+  if (!session) return { error: 'forbidden' };
+  const password = formData.get('password');
+  if (typeof password !== 'string') return { error: 'currentPassword' };
+  try {
+    const setup = await startTwoStep(
+      { workspaceId: session.workspace.id, userId: session.userId, headers: await headers() },
+      password,
+    );
+    return { setup: { ...setup, qr: qrPath(setup.uri) } };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function confirmTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
+  const session = await getSessionContext();
+  if (!session) return { error: 'forbidden' };
+  const code = formData.get('code');
+  if (typeof code !== 'string') return { error: 'code' };
+  try {
+    await confirmTwoStep({ workspaceId: session.workspace.id, userId: session.userId, headers: await headers() }, code);
+  } catch (error) {
+    return failure(error);
+  }
+  // The session was replaced; a redirect reads it with the new cookie, as above.
+  redirect('/settings/account?twostep=on');
+}
+
+export async function stopTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
+  const session = await getSessionContext();
+  if (!session) return { error: 'forbidden' };
+  const password = formData.get('password');
+  if (typeof password !== 'string') return { error: 'currentPassword' };
+  try {
+    await stopTwoStep({ workspaceId: session.workspace.id, userId: session.userId, headers: await headers() }, password);
+  } catch (error) {
+    return failure(error);
+  }
+  redirect('/settings/account?twostep=off');
+}
+
+export async function renewCodesAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
+  const session = await getSessionContext();
+  if (!session) return { error: 'forbidden' };
+  const password = formData.get('password');
+  if (typeof password !== 'string') return { error: 'currentPassword' };
+  try {
+    return {
+      backupCodes: await renewBackupCodes(
+        { workspaceId: session.workspace.id, userId: session.userId, headers: await headers() },
+        password,
+      ),
+    };
+  } catch (error) {
+    return failure(error);
+  }
 }

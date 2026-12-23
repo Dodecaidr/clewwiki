@@ -2,11 +2,11 @@ import 'server-only';
 
 import type { NextResponse } from 'next/server';
 
-import { authenticateRequest, narrowToWritable, requireScopes } from './api-auth';
+import { authenticateRequest, narrowToCommentable, narrowToWritable, requireScopes } from './api-auth';
 import type { ApiIdentity, AuthenticateOptions } from './api-auth';
 import type { ClaimActor } from './claims/service';
 import type { PageActor } from './pages/service';
-import { canManageSpace } from './roles';
+import { canManageSpace, mayComment } from './roles';
 
 /**
  * The gate every page endpoint passes through: resolve the caller, then check
@@ -48,6 +48,28 @@ export async function authorizePagesRequest(
     ok: true,
     // Any scope but reading means the handler is about to change something.
     identity: scopes.some((scope) => !scope.endsWith(':read')) ? narrowToWritable(auth.identity) : auth.identity,
+    actor: actorOf(auth.identity),
+    workspaceId: auth.identity.workspaceId,
+    headers: auth.headers ?? {},
+  };
+}
+
+/**
+ * The gate of the endpoints that write a comment, a thread or a message. For
+ * an agent it is `pages:write`, as everywhere; a person may be a viewer whose
+ * role lets them comment, and then sees the spaces they may comment in.
+ */
+export async function authorizeCommentRequest(request: Request): Promise<PagesAuthResult> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) return { ok: false, response: auth.response };
+
+  if (auth.identity.type === 'agent' || !mayComment(auth.identity)) {
+    const scopeError = requireScopes(auth.identity, WRITE_SCOPES);
+    if (scopeError) return { ok: false, response: scopeError };
+  }
+  return {
+    ok: true,
+    identity: narrowToCommentable(auth.identity),
     actor: actorOf(auth.identity),
     workspaceId: auth.identity.workspaceId,
     headers: auth.headers ?? {},

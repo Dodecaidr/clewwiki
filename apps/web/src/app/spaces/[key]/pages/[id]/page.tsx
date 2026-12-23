@@ -11,6 +11,7 @@ import { ImagePanel } from './image-panel';
 import type { AnchorPanelItem, AnchorPanelLabels } from './anchor-panel';
 import { ArchivePageButton } from './archive-button';
 import { DeletePageButton } from './delete-button';
+import { mentionLinker } from '@/lib/mentions/service';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageBody } from '@/components/page-body';
 import { PutAwayActions } from '@/components/put-away-actions';
@@ -35,13 +36,14 @@ import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
-import { getPageReviewState } from '@/lib/reviews/service';
+import { getPageReviewState, resolveActors } from '@/lib/reviews/service';
 import { listPageComments } from '@/lib/comments/service';
 import { splitParagraphs } from '@clewwiki/content/paragraphs';
+import { ActorName } from '@/components/actor-name';
 import { CommentableBody } from '@/components/commentable-body';
 import { CommentsPanel } from '@/components/comments-panel';
 import { readRepositorySettings } from '@/lib/repository/settings';
-import { canManageSpace, canWriteSpace } from '@/lib/roles';
+import { canCommentSpace, canDeleteInSpace, canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
 import { getIssueSummaries } from '@/lib/trackers/service';
@@ -177,6 +179,7 @@ export default async function PageView({ params, searchParams }: Props) {
     pageFiles,
     pageFileVersions,
     watchingPage,
+    nameOf,
   ] = await Promise.all([
       listPageComments(session.workspace.id, page.id, 'all'),
       page.linkedPageId
@@ -196,7 +199,9 @@ export default async function PageView({ params, searchParams }: Props) {
       listPageFiles(session.workspace.id, page.id),
       listFileVersionsForPage(session.workspace.id, page.id),
       isWatching(session.workspace.id, { type: 'user', id: session.userId }, { kind: 'page', id: page.id }),
+      resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]),
     ]);
+  const editedBy = nameOf({ type: page.updatedByType, id: page.updatedById });
 
   // The body is rendered once the comments are known, so that a paragraph with
   // unresolved comments is marked in the HTML itself and looks the same before
@@ -219,6 +224,7 @@ export default async function PageView({ params, searchParams }: Props) {
       ),
     },
     issueLinker(trackers),
+    await mentionLinker(session.workspace.id),
   );
   // The issues this page mentions, with their state where the tracker can be read.
   const issueKeys = findIssueKeys(page.body, trackers);
@@ -323,6 +329,8 @@ export default async function PageView({ params, searchParams }: Props) {
   const mayWrite = !space.archivedAt && canWriteSpace(session, space.id);
   // An archived page is read; what can be done with it is taking it out.
   const canChange = mayWrite && page.archivedAt === null;
+  const canDelete = mayWrite && canDeleteInSpace(session, space.id);
+  const canComment = !space.archivedAt && page.archivedAt === null && canCommentSpace(session, space.id);
 
   return (
     <article className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -390,7 +398,7 @@ export default async function PageView({ params, searchParams }: Props) {
                 </Link>
                 {/* Prefilled with this page, so a question about it is attached
                     to it rather than to the space in general. */}
-                {canChange ? (
+                {canComment ? (
                   <Link href={newSpaceDiscussionHref(space.key, page.id)} className={menuItem}>
                     {tdis('openAbout')}
                   </Link>
@@ -423,13 +431,17 @@ export default async function PageView({ params, searchParams }: Props) {
                     <div className={menuDivider} />
                     {canChange ? (
                       <>
-                        <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
-                          {t('move')}
-                        </Link>
+                        {canDelete ? (
+                          <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
+                            {t('move')}
+                          </Link>
+                        ) : null}
                         <ArchivePageButton pageId={page.id} />
                       </>
                     ) : null}
-                    <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
+                    {canDelete ? (
+                      <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
+                    ) : null}
                   </>
                 ) : null}
               </div>
@@ -442,7 +454,9 @@ export default async function PageView({ params, searchParams }: Props) {
             {t('updatedLabel')} {formatDateTime(format, page.updatedAt)}
           </span>
           <span aria-hidden>·</span>
-          <span>{page.updatedByType === 'agent' ? t('actorAgent') : t('actorUser')}</span>
+          <ActorName type={page.updatedByType} id={page.updatedById}>
+            {editedBy.label}
+          </ActorName>
           <span aria-hidden>·</span>
           <Link
             href={spacePageHistoryHref(space.key, page.id)}
@@ -607,6 +621,7 @@ export default async function PageView({ params, searchParams }: Props) {
         files={fileItems}
         canUpload={filesEnabled() && canChange}
         canWrite={canChange}
+        canDelete={canDelete}
         spaceKey={space.key}
         labels={{
           heading: tf('heading'),
@@ -633,8 +648,8 @@ export default async function PageView({ params, searchParams }: Props) {
         version={page.version}
         open={openThreads}
         resolved={resolvedThreads}
-        viewer={{ userId: session.userId, isAdmin: canManageSpace(session, space.id), canWrite: canChange }}
-        canComment={canChange}
+        viewer={{ userId: session.userId, isAdmin: canManageSpace(session, space.id), canWrite: canComment }}
+        canComment={canComment}
       />
 
       <AnchorPanel
@@ -651,7 +666,7 @@ export default async function PageView({ params, searchParams }: Props) {
       />
 
       <ImagePanel
-        readOnly={!canChange}
+        readOnly={!canChange || !canDelete}
         images={pageImages.map((image) => ({
           imageId: image.id,
           url: imageHref(image.id),

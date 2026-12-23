@@ -62,7 +62,7 @@ export async function spaceRightsForUser(
   role: MembershipRole,
   executor: DbExecutor = getDatabase(),
 ): Promise<SpaceRights> {
-  if (role === 'admin') return { spaceIds: null, writableSpaceIds: null, managedSpaceIds: [] };
+  if (role === 'admin') return { spaceIds: null, writableSpaceIds: null, commentableSpaceIds: null, managedSpaceIds: [] };
 
   const rows = await executor
     .select({
@@ -80,10 +80,16 @@ export async function spaceRightsForUser(
     held.filter((space) => wanted(space.role)).map((space) => space.id);
   const visible = idsWhere((space) => space !== null);
   const writable = idsWhere((space) => space === 'admin' || space === 'editor');
+  // What an editor in the same place could change. A space that is read-only for
+  // everybody is not opened to comments by a role that allows commenting.
+  const commentable = rows
+    .filter((row) => ['admin', 'editor'].includes(roleInSpace('editor', row) ?? ''))
+    .map((row) => row.id);
   return {
     spaceIds: visible.length === held.length ? null : visible,
     // A viewer is given an empty list even in a workspace with no spaces yet.
     writableSpaceIds: role !== 'viewer' && writable.length === held.length ? null : writable,
+    commentableSpaceIds: commentable.length === held.length ? null : commentable,
     managedSpaceIds: idsWhere((space) => space === 'admin'),
   };
 }

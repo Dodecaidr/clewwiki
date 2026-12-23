@@ -2,14 +2,14 @@ import { z } from 'zod';
 
 import { apiCreated, apiError, readJsonBody, serviceErrorResponse, validationError } from '@/lib/api-response';
 import { releaseResource } from '@/lib/development/api';
-import { createRelease } from '@/lib/development/service';
+import { createRelease, MAX_RELEASE_NOTES } from '@/lib/development/service';
 import { spaceFromRoute } from '@/lib/development/space-route';
 import { actorOf, authorizePagesRequest, WRITE_SCOPES } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
 const bodySchema = z
-  .object({ name: z.string().min(1).max(80), due_on: z.string().max(20).nullish(), notes: z.string().max(10_000).optional() })
+  .object({ name: z.string().min(1).max(80), due_on: z.string().max(20).nullish(), notes: z.string().max(MAX_RELEASE_NOTES * 2).optional() })
   .strict();
 
 /** Plans a release; streams are then filed under it. */

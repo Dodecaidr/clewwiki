@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { mentionLinker } from '@/lib/mentions/service';
 import { CopyBlock } from '@/components/copy-block';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
@@ -86,7 +87,7 @@ export default async function SpaceRulesPage({ params }: Props) {
     );
   }
 
-  const html = await renderMarkdown(page.body, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)));
+  const html = await renderMarkdown(page.body, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)), await mentionLinker(session.workspace.id));
 
   return (
     <article className="grid gap-5">

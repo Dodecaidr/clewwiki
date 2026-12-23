@@ -7,16 +7,21 @@ import { z } from 'zod';
 
 import {
   STREAM_STATES,
+  cancelRelease,
   createRelease,
   createStream,
   ensureDocsPage,
+  getRelease,
+  reopenRelease,
   shipRelease,
   syncStreams,
+  updateRelease,
   updateStream,
 } from '@/lib/development/service';
 import { PageServiceError } from '@/lib/pages/errors';
+import { canManageSpace } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
-import { spaceDevelopmentHref, spaceStreamHref } from '@/lib/spaces/urls';
+import { spaceDevelopmentHref, spaceReleaseHref, spaceStreamHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
 export interface DevelopmentFormState {
@@ -38,10 +43,12 @@ async function context(formData: FormData) {
   return { session, space, actor: { type: 'user' as const, id: session.userId } };
 }
 
-function failure(error: unknown): DevelopmentFormState {
+async function failure(error: unknown): Promise<DevelopmentFormState> {
   if (error instanceof PageServiceError) {
     const missing = (error.details?.missing as string[] | undefined) ?? undefined;
-    return { error: error.code, message: error.message, details: missing };
+    const t = await getTranslations('development');
+    const key = `refused_${error.details?.reason}`;
+    return { error: error.code, message: t.has(key) ? t(key) : error.message, details: missing };
   }
   console.error('[development] action failed', error);
   return { error: 'generic' };
@@ -89,29 +96,81 @@ export async function createStreamAction(_previous: DevelopmentFormState, formDa
 export async function createReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
   const ctx = await context(formData);
   if (!ctx) return { error: 'forbidden' };
+  let id: string;
   try {
-    await createRelease(ctx.session.workspace.id, ctx.space.id, ctx.actor, {
+    const release = await createRelease(ctx.session.workspace.id, ctx.space.id, ctx.actor, {
       name: text(formData, 'name'),
       dueOn: text(formData, 'dueOn') || null,
+    });
+    id = release.id;
+  } catch (error) {
+    return failure(error);
+  }
+  redirect(spaceReleaseHref(ctx.space.key, id));
+}
+
+/** The release a form names, if it is in the space the form is for. */
+async function releaseContext(formData: FormData) {
+  const ctx = await context(formData);
+  const id = z.uuid().safeParse(text(formData, 'releaseId'));
+  if (!ctx || !id.success) return null;
+  const release = await getRelease(ctx.session.workspace.id, id.data);
+  return release && release.spaceId === ctx.space.id ? { ...ctx, release } : null;
+}
+
+export async function shipReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
+  const ctx = await releaseContext(formData);
+  if (!ctx) return { error: 'forbidden' };
+  const force = text(formData, 'force') === 'yes';
+  const reason = text(formData, 'reason').trim();
+  if (force && reason === '') {
+    const t = await getTranslations('development');
+    return { error: 'validation', message: t('refused_reason_needed') };
+  }
+  try {
+    await shipRelease(ctx.session.workspace.id, ctx.release.id, ctx.actor, {
+      force,
+      reason,
+      carryTo: text(formData, 'carryTo') || null,
     });
   } catch (error) {
     return failure(error);
   }
-  revalidatePath(spaceDevelopmentHref(ctx.space.key));
+  revalidatePath(spaceDevelopmentHref(ctx.space.key), 'layout');
   return {};
 }
 
-export async function shipReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
-  const ctx = await context(formData);
+export async function updateReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
+  const ctx = await releaseContext(formData);
   if (!ctx) return { error: 'forbidden' };
-  const releaseId = z.uuid().safeParse(text(formData, 'releaseId'));
-  if (!releaseId.success) return { error: 'not_found' };
   try {
-    await shipRelease(ctx.session.workspace.id, releaseId.data, ctx.actor, text(formData, 'force') === 'yes');
+    await updateRelease(ctx.session.workspace.id, ctx.release.id, ctx.actor, {
+      name: formData.has('name') ? text(formData, 'name') : undefined,
+      dueOn: formData.has('dueOn') ? text(formData, 'dueOn') || null : undefined,
+      notes: formData.has('notes') ? text(formData, 'notes').replace(/\r\n/g, '\n') : undefined,
+    });
   } catch (error) {
     return failure(error);
   }
-  revalidatePath(spaceDevelopmentHref(ctx.space.key));
+  revalidatePath(spaceDevelopmentHref(ctx.space.key), 'layout');
+  return { message: 'saved' };
+}
+
+/** Undoing what people were told, or calling a release off: for whoever runs the space. */
+export async function decideReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
+  const ctx = await releaseContext(formData);
+  if (!ctx || !canManageSpace(ctx.session, ctx.space.id)) return { error: 'forbidden' };
+  const workspaceId = ctx.session.workspace.id;
+  try {
+    const decision = text(formData, 'decision');
+    if (decision === 'reopen') await reopenRelease(workspaceId, ctx.release.id, ctx.actor, text(formData, 'reason'));
+    else if (decision === 'cancel') await cancelRelease(workspaceId, ctx.release.id, ctx.actor, true);
+    else if (decision === 'restore') await cancelRelease(workspaceId, ctx.release.id, ctx.actor, false);
+    else return { error: 'validation' };
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath(spaceDevelopmentHref(ctx.space.key), 'layout');
   return {};
 }
 

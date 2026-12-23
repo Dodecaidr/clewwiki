@@ -22,6 +22,7 @@ import type { ParsedMarkdown } from './markdown-bridge';
 import { ChartBlockView, EditorUiContext, MermaidBlockView, RawBlockView, RawInlineView } from './node-views';
 import type { EditorUi } from './node-views';
 import { cleanPastedHtml, looksLikeMarkdown } from './paste';
+import { createMentionSuggestion, MentionMenu, MentionMenuStore } from './mention-menu';
 import { createEditorExtensions } from './schema';
 import { CLOSED_SLASH_MENU, createSlashCommand, SlashMenu } from './slash-menu';
 import type { SlashMenuState } from './slash-menu';
@@ -83,6 +84,7 @@ type DialogState =
  */
 class EditorController {
   editor: Editor | null = null;
+  readonly mentions = new MentionMenuStore();
   slash: SlashMenuState = CLOSED_SLASH_MENU;
   private setSlashState: (state: SlashMenuState) => void = () => undefined;
   private labelOf: (item: BlockItem) => string = (item) => item.labelKey;
@@ -181,6 +183,7 @@ class EditorController {
         current: () => this.slash,
         choose: this.chooseBlock,
       }),
+      createMentionSuggestion(this.mentions),
       Extension.create({
         name: 'linkShortcut',
         addKeyboardShortcuts: () => ({
@@ -393,6 +396,7 @@ export default function VisualEditor({
         </p>
       ) : null}
       <EditorContent editor={editor} />
+      <MentionMenu store={controller.mentions} />
       <SlashMenu
         state={slash}
         onHover={(index) => controller.updateSlash((previous) => ({ ...previous, index }))}

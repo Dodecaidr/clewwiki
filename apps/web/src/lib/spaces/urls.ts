@@ -124,6 +124,10 @@ export function spaceStreamHref(key: string, streamId: string): string {
   return `${spaceDevelopmentHref(key)}/${streamId}`;
 }
 
+export function spaceReleaseHref(key: string, releaseId: string): string {
+  return `${spaceDevelopmentHref(key)}/releases/${releaseId}`;
+}
+
 export interface FilesView {
   /** A folder of the space, empty for the files outside any. */
   folder?: string;

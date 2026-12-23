@@ -16,7 +16,7 @@ Status: v0.9.0, early and under active development.
 
 ## Why this one
 
-**MCP is part of the wiki, not an add-on.** 43 tools over stdio or streamable
+**MCP is part of the wiki, not an add-on.** 44 tools over stdio or streamable
 HTTP, and a REST API beneath them. Agents create and edit pages as well as read
 them. A token is scoped to the spaces it may touch, it expires, it can be
 revoked, and every write it makes lands in an audit log.
@@ -25,7 +25,7 @@ revoked, and every write it makes lands in an audit log.
 tokens, import, restricted spaces, roles, the audit log. There is no paid tier
 to unlock them and none is planned.
 
-**Light to run.** One Compose file and PostgreSQL. No Redis and no mail server:
+**Light to run.** One Compose file and PostgreSQL. No Redis, and mail is optional:
 colleagues join by a one-time invitation link, so an instance with no SMTP is a
 complete instance. Single sign-on over OpenID Connect when you want it, three
 variables and off by default.

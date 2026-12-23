@@ -3,7 +3,7 @@ import 'server-only';
 import type { Workspace } from '@clewwiki/db';
 import { getFormatter, getTranslations } from 'next-intl/server';
 
-import { isMerged, streamIssueKeys } from '@/lib/development/service';
+import { isMerged, isMergedByHand, streamIssueKeys } from '@/lib/development/service';
 import type { ReleaseRecord, StreamRecord } from '@/lib/development/service';
 import { getIssueSummaries } from '@/lib/trackers/service';
 import { issueUrl, readTrackers, trackerForKey } from '@/lib/trackers/settings';
@@ -40,6 +40,7 @@ export async function buildRows(
       state: stream.state,
       stateLabel: t(`state_${stream.state}`),
       merged: isMerged(stream),
+      mergedByHand: isMergedByHand(stream),
       ahead: branch && branch.present ? branch.ahead : null,
       behind: branch && branch.present ? branch.behind : null,
       branchGone: branch?.present === false,
@@ -55,6 +56,7 @@ export async function buildRows(
   const labels: StreamRowLabels = {
     merged: t('merged'),
     notMerged: t('notMerged'),
+    mergedByHand: t('mergedByHand'),
     ahead: (count) => t('ahead', { count }),
     behind: (count) => t('behind', { count }),
     branchGone: t('branchGone'),

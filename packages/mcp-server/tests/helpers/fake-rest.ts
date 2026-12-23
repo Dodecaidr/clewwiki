@@ -73,6 +73,8 @@ interface FakeClaim {
 }
 
 interface FakeSkill {
+  /** What lies beside `SKILL.md`: path to text. */
+  files?: Record<string, string>;
   slug: string;
   name: string;
   description: string;
@@ -319,7 +321,7 @@ export async function startFakeRest(options: FakeRestOptions): Promise<FakeRest>
           space: { key, name: key === 'MAIN' ? 'Main' : key },
           skills: listed
             .filter((skill) => tag === null || skill.tags.includes(tag))
-            .map(({ body: _body, ...entry }) => entry),
+            .map(({ body: _body, files: _files, ...entry }) => entry),
         });
       }
 
@@ -331,8 +333,20 @@ export async function startFakeRest(options: FakeRestOptions): Promise<FakeRest>
         if (!knownSpace(key)) return fail(404, 'not_found', 'Space not found');
         const skill = key === 'MAIN' ? skills.find((entry) => entry.slug === slug) : undefined;
         if (!skill) return fail(404, 'not_found', 'Skill not found');
+        const { files = {}, ...stored } = skill;
+        const wanted = url.searchParams.get('file');
+        if (wanted !== null) {
+          const content = files[wanted];
+          if (content === undefined) return fail(404, 'not_found', 'This skill has no such file');
+          return send(200, { slug, path: wanted, size: content.length, encoding: 'utf-8', content });
+        }
         return send(200, {
-          ...skill,
+          ...stored,
+          files: Object.entries(files).map(([file, content]) => ({
+            path: file,
+            size: content.length,
+            sha256: createHash('sha256').update(content).digest('hex'),
+          })),
           space: { key: 'MAIN', name: 'Main' },
           skill_md: skillMarkdown(skill),
           created_at: skill.updated_at,

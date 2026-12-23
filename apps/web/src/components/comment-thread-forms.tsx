@@ -9,6 +9,7 @@ import {
   replyCommentAction,
   resolveCommentAction,
 } from '@/app/spaces/comment-actions';
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import type { CommentFormState } from '@/app/spaces/comment-actions';
 import { revealElement } from '@/components/commentable-body';
 import { Button } from '@/components/ui/button';
@@ -51,7 +52,7 @@ export function ReplyForm({ threadId }: { threadId: string }) {
       <label className="sr-only" htmlFor={`reply-${threadId}`}>
         {t('replyLabel')}
       </label>
-      <textarea
+      <MentionTextarea
         id={`reply-${threadId}`}
         name="body"
         required
@@ -119,7 +120,7 @@ export function PageCommentForm({ pageId, version }: { pageId: string; version: 
       <label className="text-sm font-medium" htmlFor="page-comment">
         {t('pageCommentLabel')}
       </label>
-      <textarea id="page-comment" name="body" required rows={3} className={TEXTAREA} />
+      <MentionTextarea id="page-comment" name="body" required rows={3} className={TEXTAREA} />
       <p className="text-xs text-muted-foreground">{t('pageCommentHint')}</p>
       <div>
         <Button type="submit" size="sm" disabled={pending}>

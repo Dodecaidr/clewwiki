@@ -3,6 +3,7 @@
 import { useActionState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { reviewPageAction } from '@/app/spaces/review-actions';
 import type { ReviewFormState } from '@/app/spaces/review-actions';
 import { Button } from '@/components/ui/button';
@@ -50,7 +51,7 @@ export function ReviewForm({
       <input type="hidden" name="version" value={version} />
       {errorText ? <Alert tone="error">{errorText}</Alert> : null}
       <Field label={t('noteLabel')} htmlFor="review-note" hint={t('noteHint')}>
-        <textarea
+        <MentionTextarea
           id="review-note"
           name="note"
           rows={2}

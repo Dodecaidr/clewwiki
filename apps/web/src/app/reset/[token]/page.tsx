@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
@@ -16,6 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ResetPage({ params }: { params: Promise<{ token: string }> }) {
   const t = await getTranslations('reset');
+  const tl = await getTranslations('login');
   const { token } = await params;
   const reset = await findOpenPasswordReset(decodeURIComponent(token));
 
@@ -24,7 +26,7 @@ export default async function ResetPage({ params }: { params: Promise<{ token: s
       {reset ? (
         <Card>
           <CardHeader>
-            <CardTitle>{t('heading')}</CardTitle>
+            <CardTitle as="h1">{t('heading')}</CardTitle>
             <CardDescription>{t('intro')}</CardDescription>
           </CardHeader>
           <CardBody>
@@ -32,7 +34,12 @@ export default async function ResetPage({ params }: { params: Promise<{ token: s
           </CardBody>
         </Card>
       ) : (
-        <Alert tone="error">{t('invalid')}</Alert>
+        <div className="grid gap-3">
+          <Alert tone="error">{t('invalid')}</Alert>
+          <Link href="/forgot" className="text-sm underline underline-offset-2">
+            {tl('forgot')}
+          </Link>
+        </div>
       )}
     </div>
   );

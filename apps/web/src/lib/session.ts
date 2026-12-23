@@ -4,7 +4,7 @@ import { cookies, headers } from 'next/headers';
 import type { MembershipRole, Workspace } from '@clewwiki/db';
 
 import { auth } from './auth';
-import { canWrite } from './roles';
+import { canWrite, mayComment } from './roles';
 import type { SpaceRights } from './roles';
 import { ORG_COOKIE, getActiveMembership, getWorkspaceById } from './workspace';
 import { spaceRightsForUser } from './spaces/visibility';
@@ -27,6 +27,8 @@ export interface SessionContext extends SpaceRights {
   /** What an administrator let this person do besides their role; see `lib/roles`. */
   canCreateSpaces: boolean;
   canConnectAgents: boolean;
+  canComment: boolean;
+  canDelete: boolean;
 }
 
 /**
@@ -57,6 +59,8 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     workspaceId: workspace.id,
     canCreateSpaces: membership.canCreateSpaces,
     canConnectAgents: membership.canConnectAgents,
+    canComment: membership.canComment,
+    canDelete: membership.canDelete,
     ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
   };
 }
@@ -75,6 +79,17 @@ export async function getSessionContext(): Promise<SessionContext | null> {
 export async function getWriterSession(): Promise<SessionContext | null> {
   const session = await getSessionContext();
   return session && canWrite(session.role) ? { ...session, spaceIds: session.writableSpaceIds } : null;
+}
+
+/**
+ * The session, when it belongs to somebody who takes part in comments and
+ * discussions: every writer, and a viewer whose role allows it. It sees the
+ * spaces they may comment in. For the actions that write a comment, a thread or
+ * a message and nothing else; `tests/viewer-role-guard.test.ts` lists them.
+ */
+export async function getCommenterSession(): Promise<SessionContext | null> {
+  const session = await getSessionContext();
+  return session && mayComment(session) ? { ...session, spaceIds: session.commentableSpaceIds } : null;
 }
 
 /**

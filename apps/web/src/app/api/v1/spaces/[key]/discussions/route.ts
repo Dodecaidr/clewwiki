@@ -17,7 +17,7 @@ import {
 } from '@/lib/discussions/service';
 import { toDiscussionResource, toDiscussionStub } from '@/lib/discussions/serialize';
 import { toDiscussionMessageResource } from '@/lib/discussions/serialize';
-import { authorizePagesRequest, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest, authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { resolveSpaceParam } from '@/lib/spaces/access';
 import { spaceKeyParamSchema } from '@/lib/spaces/keys';
 
@@ -89,7 +89,7 @@ export async function GET(request: Request, context: RouteContext) {
  * the read needs `pages:read`.
  */
 export async function POST(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const key = spaceKeyParamSchema.safeParse((await context.params).key);
