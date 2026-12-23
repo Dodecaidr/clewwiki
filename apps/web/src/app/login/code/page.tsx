@@ -30,7 +30,15 @@ export default async function LoginCodePage({ searchParams }: { searchParams: Pr
       </CardHeader>
       <CardBody className="grid gap-4 text-sm">
         <CodeForm org={query.org} next={query.next} />
-        <p className="text-muted-foreground">{t('lost')}</p>
+        <details className="rounded-(--radius-base) border border-border p-3">
+          <summary className="cursor-pointer font-medium">{t('help')}</summary>
+          <ul className="mt-3 grid list-disc gap-2 pl-5 text-muted-foreground">
+            <li>{t('helpTime')}</li>
+            <li>{t('helpEntry')}</li>
+            <li>{t('helpBackup')}</li>
+            <li>{t('lost')}</li>
+          </ul>
+        </details>
         <p>
           <Link href="/login" className="underline underline-offset-2">
             {t('back')}

@@ -10,6 +10,7 @@ import { getMembership, getMembershipForUser, getWorkspaceBySlug } from '@/lib/w
 import { attemptLogin } from '@/lib/login';
 import { safeNext } from '@/lib/login-return';
 import { completeSecondStep } from '@/lib/members/two-factor';
+import type { CodeRefusal } from '@/lib/members/two-factor';
 import { OIDC_PROVIDER_ID } from '@/lib/oidc';
 
 export interface LoginFormState {
@@ -73,7 +74,7 @@ async function enter(userId: string, formData: FormData): Promise<never> {
 }
 
 export interface CodeFormState {
-  error?: 'code' | 'expired' | 'locked';
+  error?: CodeRefusal;
 }
 
 /** The second step: a code from the app, or one of the backup codes. */

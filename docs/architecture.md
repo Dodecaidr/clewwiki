@@ -337,7 +337,7 @@ lives in the implementation, not here):
 - `agent_write_audit`
 
 A `page_files` row has one home: a page, or a space with a `folder`. A folder is
-only that text; it exists while a file has it. A deleted page or file keeps its
+only that text; `space_folders` keeps the paths, so that one can be empty. A deleted page or file keeps its
 row with `deleted_at` and who deleted it, which is what the trash lists, until
 somebody deletes it for good. `pages.archived_at` puts a page out of the tree and
 of search without deleting it. `pages.position` orders siblings and is null

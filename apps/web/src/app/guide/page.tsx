@@ -142,6 +142,10 @@ const SECTIONS: Section[] = [
     blocks: [p('p1'), ul('admin', 'editor'), p('p2'), p('p3'), p('pSso'), p('pRestricted')],
   },
   {
+    id: 'two-step',
+    blocks: [p('p1'), p('p2'), ul('codes', 'newPhone', 'lost', 'noPhone', 'sso')],
+  },
+  {
     id: 'more',
     blocks: [ul('search', 'export', 'audit')],
   },

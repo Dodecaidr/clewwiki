@@ -1465,6 +1465,32 @@ export const pageFiles = pgTable(
 );
 
 /**
+ * A folder of a space's files, so that it exists with nothing in it.
+ *
+ * A file still names its folder as text (`page_files.folder`), and a folder
+ * that only a file names is listed too: this table adds the empty ones.
+ */
+export const spaceFolders = pgTable(
+  'space_folders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+    /** The whole path, `designs/2026`, as `page_files.folder` has it. */
+    path: text('path').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('space_folders_space_path_key').on(table.spaceId, sql`lower(${table.path})`),
+    check('space_folders_path_length', sql`char_length(${table.path}) between 1 and 300`),
+  ],
+);
+
+/**
  * One version of a file: which bytes, who put them there, and why.
  *
  * Versions are only ever added. Going back to an older one adds a new version

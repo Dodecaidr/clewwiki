@@ -129,8 +129,10 @@ export function spaceReleaseHref(key: string, releaseId: string): string {
 }
 
 export interface FilesView {
-  /** A folder of the space, empty for the files outside any. */
+  /** A folder of the space, empty for the top. */
   folder?: string;
+  /** Every file in one list, whatever folder or page it is in. */
+  all?: boolean;
   /** Only the files attached to pages. */
   pages?: boolean;
   q?: string;
@@ -142,8 +144,9 @@ export interface FilesView {
 /** The files of a space, narrowed the way `view` says. */
 export function spaceFilesHref(spaceKey: string, view: FilesView = {}): string {
   const query = new URLSearchParams();
-  if (view.folder !== undefined) query.set('folder', view.folder);
+  if (view.folder) query.set('folder', view.folder);
   if (view.pages) query.set('in', 'pages');
+  else if (view.all) query.set('in', 'all');
   if (view.q) query.set('q', view.q);
   if (view.type) query.set('type', view.type);
   if (view.sort && view.sort !== 'name') query.set('sort', view.sort);

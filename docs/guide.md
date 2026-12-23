@@ -90,10 +90,12 @@ session of the account ends, and you sign in with the new one. The account, and
 everything tied to it, stays as it was. An administrator with nobody to ask makes
 the link [on the server](deploy.md#recovering-the-last-administrator).
 
-**Two-step sign-in** is on the same account page. Scan the QR code with an
-authenticator app, put the ten backup codes somewhere other than your phone, and
-type the six digits the app shows: from then on the password alone does not sign
-you in. A backup code replaces the app once. On your own computer, tick **Do not
+**Two-step sign-in** is on the same account page. It takes an authenticator app:
+Passwords on an iPhone or a Mac, Google Authenticator, 2FAS, Aegis and others. Four
+steps follow the password: open the app, add clewwiki to it by the QR code or the
+key, save the ten backup codes somewhere other than your phone, and type the six
+digits the app shows. From then on the password alone does not sign you in. If the
+app's codes are refused, turn on automatic time on the phone. A backup code replaces the app once. On your own computer, tick **Do not
 ask on this device for 30 days**; changing the password ends that everywhere. If
 the phone and the codes are both gone, an administrator turns the second step off
 on **Members**. People who come in through the organization's single sign-on are
@@ -535,9 +537,18 @@ histories of a third. Discussions leave it when they are cleaned up.
 ## Files
 
 A space has two sections, **Wiki** and **Files**, at the top of its sidebar.
-**Files** holds files that belong to no page, in folders, and also lists those
-attached to pages. Drop files on the list or press **Upload files**. A folder
-appears with its first file and is gone with its last. Select several files to
+**Files** opens like a disk: folders first, then the files outside any folder. It
+holds files that belong to no page. **All files in one list** and **On pages** are
+below the folders; the first shows everything at once, the second what is attached
+to pages.
+
+Press **+** beside **Folders**, or **New folder**, to make a folder inside the one
+that is open. It stays while it is empty. **⋯** renames, moves or deletes a folder;
+links to the files in it go on working when it is renamed or moved. Deleting it puts
+its files in the trash, and restoring one brings its folder back. A search inside a
+folder also looks in the folders below it.
+
+Drop files on the list or press **Upload files**. Select several files to
 move or delete them together; open one for its versions, for the pages that link
 to it, and to rename or move it. A renamed or moved file keeps its history.
 

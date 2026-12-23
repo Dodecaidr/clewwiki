@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useState } from 'react';
 
+import { FolderSelect } from './folders';
 import { DropArea, PickFiles, UploadList, useUploads } from './uploads';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -151,20 +152,8 @@ export function EditFile({
           {t('inFolder')}
         </label>
         {place === 'folder' ? (
-          <Input
-            aria-label={t('inFolder')}
-            value={nextFolder}
-            list="file-folders"
-            maxLength={300}
-            placeholder={t('folderPlaceholder')}
-            onChange={(event) => setNextFolder(event.target.value)}
-          />
+          <FolderSelect aria-label={t('inFolder')} folders={folders} value={nextFolder} onChange={setNextFolder} />
         ) : null}
-        <datalist id="file-folders">
-          {folders.map((entry) => (
-            <option key={entry} value={entry} />
-          ))}
-        </datalist>
         <label className="flex min-h-8 items-center gap-2 max-lg:min-h-11">
           <input type="radio" name="place" checked={place === 'page'} onChange={() => setPlace('page')} />
           {t('onPage')}

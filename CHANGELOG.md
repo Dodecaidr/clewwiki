@@ -31,7 +31,7 @@ issue tracker of your own.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
-- **Nine more migrations.** `0025_search_languages` rebuilds the search index and
+- **Ten more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
   pages and files that belong to a space; `0028_people` lets mentions belong to
@@ -39,7 +39,8 @@ issue tracker of your own.
   `0030_two_factor` adds a table and a column for two-step sign-in;
   `0031_skill_files` adds a table for the files of a skill; `0032_releases` adds
   four columns to releases; `0033_custom_roles` adds a table and columns for named
-  roles, and changes nobody's rights.
+  roles, and changes nobody's rights; `0034_space_folders` adds a table of folders
+  and fills it from the files there are.
 - **Deleting a file no longer frees its space at once.**
   `DELETE /api/v1/files/{fileId}` puts it in the trash; somebody who runs the
   space deletes it for good there.
@@ -80,6 +81,9 @@ issue tracker of your own.
   also lists what is attached to pages, with search, filters, upload by dropping,
   progress, and moving or deleting several at once. Each file has a page with its
   versions and the pages that link to it, where it is renamed and moved.
+- **Folders stay while they are empty** and are made, renamed, moved and deleted
+  in **Files**. Deleting one puts its files in the trash. Over REST:
+  `POST`, `PATCH` and `DELETE /api/v1/spaces/{key}/folders`.
 - **A trash.** Deleted pages and files wait there with who deleted them and when.
   Whoever deleted something can restore it; until now only an administrator
   could, and only over REST.

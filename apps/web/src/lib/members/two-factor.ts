@@ -87,7 +87,10 @@ export async function startTwoStep(account: OwnAccount, password: string): Promi
 
 /** A code from the app proves it holds the secret; from here on signing in asks for one. */
 export async function confirmTwoStep(account: OwnAccount, code: string): Promise<void> {
-  spendPasswordAttempt(account.userId);
+  // Not the password's allowance: a few mistyped digits would use that up. There
+  // is nothing to guess here either, the secret has just been shown.
+  globalThis.__clewwikiConfirmLimiter ??= new TokenBucketRateLimiter(10, 15 * 60);
+  if (!globalThis.__clewwikiConfirmLimiter.consume(account.userId).allowed) throw new MemberError('rateLimited');
   try {
     await auth.api.verifyTOTP({ body: { code: digits(code) }, headers: account.headers });
   } catch (error) {
@@ -156,13 +159,16 @@ export async function removeTwoStep(input: { workspaceId: string; admin: Admin; 
 
 declare global {
   var __clewwikiCodeByClient: TokenBucketRateLimiter | undefined;
+  var __clewwikiConfirmLimiter: TokenBucketRateLimiter | undefined;
 }
 
 export function resetCodeLimit(): void {
   globalThis.__clewwikiCodeByClient?.reset();
+  globalThis.__clewwikiConfirmLimiter?.reset();
 }
 
-const digits = (code: string): string => code.replace(/\s+/g, '');
+/** Without spaces, and with the hyphen of a backup code when it was left out. */
+const digits = (code: string): string => code.replace(/\s+/g, '').replace(/^([A-Za-z0-9]{5})([A-Za-z0-9]{5})$/, '$1-$2');
 
 /** The name of the error the library answered with, or an empty string. */
 function errorCode(error: unknown): string {
@@ -206,7 +212,8 @@ async function auditRefusedCode(userId: string | null, headers: Headers, reason:
   }
 }
 
-export type SecondStepResult = { ok: true; userId: string } | { ok: false; reason: 'code' | 'expired' | 'locked' };
+export type CodeRefusal = 'code' | 'expired' | 'locked' | 'tooMany';
+export type SecondStepResult = { ok: true; userId: string } | { ok: false; reason: CodeRefusal };
 
 /**
  * Finishes a sign-in whose password was right. Who it is comes from the signed
@@ -236,9 +243,10 @@ export async function completeSecondStep(input: {
   }
 }
 
-function refusal(code: string): 'code' | 'expired' | 'locked' {
+function refusal(code: string): CodeRefusal {
   if (code === 'INVALID_CODE' || code === 'INVALID_BACKUP_CODE') return 'code';
   if (code === 'ACCOUNT_TEMPORARILY_LOCKED') return 'locked';
-  // No cookie, an old one, or five wrong codes: the password comes first again.
+  if (code === 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE') return 'tooMany';
+  // No cookie, or an old one: the password comes first again.
   return 'expired';
 }

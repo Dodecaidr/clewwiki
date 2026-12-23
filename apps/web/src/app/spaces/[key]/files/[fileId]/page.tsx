@@ -8,7 +8,8 @@ import { CopyItem } from '@/components/copy-item';
 import { EditFile, NewVersion, RestoreVersion, TrashFile } from '@/components/files/file-actions';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-import { getFileAccess, listFileUses, listFileVersions, listSpaceFolders } from '@/lib/files/service';
+import { listSpaceFolders } from '@/lib/files/folders';
+import { getFileAccess, listFileUses, listFileVersions } from '@/lib/files/service';
 import { readableSize } from '@/lib/files/size';
 import { filesEnabled } from '@/lib/files/store';
 import { fileAddress, fileHref, fileVersionHref } from '@/lib/files/urls';
@@ -82,9 +83,15 @@ export default async function SpaceFilePage({ params }: Props) {
           items={[
             { label: space.name, href: spaceHref(space.key) },
             { label: t('title'), href: spaceFilesHref(space.key) },
-            page
-              ? { label: page.title, href: spacePageHref(space.key, page.id) }
-              : { label: file.folder === '' ? t('noFolder') : file.folder, href: back },
+            ...(page
+              ? [{ label: page.title, href: spacePageHref(space.key, page.id) }]
+              : file.folder
+                  .split('/')
+                  .filter((part) => part !== '')
+                  .map((part, index, parts) => ({
+                    label: part,
+                    href: spaceFilesHref(space.key, { folder: parts.slice(0, index + 1).join('/') }),
+                  }))),
             { label: file.name },
           ]}
         />
