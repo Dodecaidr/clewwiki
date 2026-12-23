@@ -14,6 +14,7 @@ import { getActiveClaimsForPage } from '@/lib/claims/service';
 import { CONTENT_HASH_PATTERN } from '@/lib/pages/content';
 import { MAX_REVISION_NOTE_LENGTH, deletePage, getPageById, updatePage } from '@/lib/pages/service';
 import { toPageResource } from '@/lib/pages/serialize';
+import { listUnreviewed } from '@/lib/reviews/service';
 import { getSpaceById } from '@/lib/spaces/service';
 
 export const dynamic = 'force-dynamic';
@@ -67,7 +68,7 @@ export async function GET(request: Request, context: RouteContext) {
     const hidden = requireSpace(auth.identity, page.spaceId);
     if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
 
-    const [space, linked, activeClaims, pageAnchors] = await Promise.all([
+    const [space, linked, activeClaims, pageAnchors, unreviewed] = await Promise.all([
       getSpaceById(auth.workspaceId, page.spaceId),
       page.linkedPageId ? getPageById(auth.workspaceId, page.linkedPageId) : Promise.resolve(null),
       getActiveClaimsForPage(auth.workspaceId, page.id),
@@ -75,6 +76,7 @@ export async function GET(request: Request, context: RouteContext) {
       // a repository fetch, and a read of a page must not depend on the
       // network. `POST …/anchors/check` is where that is asked for explicitly.
       listAnchorsForPage(auth.workspaceId, page.id),
+      listUnreviewed(auth.workspaceId, [page.id]),
     ]);
 
     // A page-level claim outranks a section claim in this slot: it is the
@@ -85,7 +87,7 @@ export async function GET(request: Request, context: RouteContext) {
     if (!space) return apiError(404, 'not_found', 'Page not found');
 
     return apiJson(
-      toPageResource(page, space, { linkedPage: linked, claim, anchors: pageAnchors }),
+      toPageResource(page, space, { linkedPage: linked, claim, anchors: pageAnchors, unreviewed: unreviewed.has(page.id) }),
       auth.headers,
     );
   } catch (error) {

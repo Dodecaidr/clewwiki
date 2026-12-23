@@ -18,6 +18,7 @@ import {
   normalizePath,
   parentPathOf,
 } from './paths';
+import { alternativesOf, searchTerms } from './search-terms';
 import { generateSegment, withNumericSuffix } from './slug';
 import { recordAudit } from '../audit';
 import {
@@ -2074,6 +2075,8 @@ export interface SearchHit {
   marked: { title: MarkedText; snippet: MarkedText };
   contentHash: string;
   updatedAt: Date;
+  /** True when no page has every word and this one has some of them, or a word like them. */
+  partial: boolean;
 }
 
 export type MarkedText = Array<{ text: string; hit: boolean }>;
@@ -2083,6 +2086,8 @@ const HIT_START = '\uE000';
 const HIT_END = '\uE001';
 const HIT_MARKS = `StartSel=${HIT_START},StopSel=${HIT_END}`;
 const HEADLINE_OPTIONS = `${HIT_MARKS},MaxWords=32,MinWords=12,MaxFragments=2,FragmentDelimiter=" … "`;
+/** A Markdown link or image: a snippet shows its words and not the address. */
+const LINK_WITH_TARGET = '!?\\[([^]\\n]*)\\]\\([^)\\s]*(?:\\s+"[^"]*")?\\)';
 const TITLE_OPTIONS = `${HIT_MARKS},HighlightAll=true`;
 
 /** Turns the marks into pieces of plain text, so that nothing found is ever put on a screen as markup. */
@@ -2116,15 +2121,13 @@ interface SearchRow extends Record<string, unknown> {
  * `auth:* & to:*`. It is the fallback for a partial word, which
  * `plainto_tsquery` cannot match because it compares whole lexemes.
  */
-function toPrefixQuery(query: string): string | null {
-  const terms = query
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((term) => term.length > 0)
-    .slice(0, 8);
-  if (terms.length === 0) return null;
-  return terms.map((term) => `${term}:*`).join(' & ');
+function toPrefixQuery(terms: readonly string[]): string {
+  // One letter begins half the words there are: it is looked for as it stands.
+  return terms.map((term) => (/^[a-zа-я0-9]$/.test(term) ? term : `${term}:*`)).join(' & ');
 }
+
+/** Words of the visible titles a mistyped word is compared with, at most. */
+const TITLES_COMPARED = 5_000;
 
 /**
  * Full-text search over title, summary and body, ranked, scoped to one
@@ -2147,7 +2150,7 @@ export async function searchPages(
   const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
   const db = getDatabase();
 
-  const run = async (tsquery: SQL): Promise<SearchHit[]> => {
+  const run = async (tsquery: SQL, partial = false, matched?: SQL): Promise<SearchHit[]> => {
     const kindFilter = options.kind ? sql`and p.kind = ${options.kind}::page_kind` : sql``;
     const result = await db.execute<SearchRow>(sql`
       select p.id,
@@ -2161,7 +2164,7 @@ export async function searchPages(
              p.updated_at,
              ts_headline(
                'russian',
-               coalesce(p.summary, '') || ' ' || p.body,
+               coalesce(p.summary, '') || ' ' || regexp_replace(p.body, ${LINK_WITH_TARGET}, ${'\\1'}, 'g'),
                q.query,
                ${HEADLINE_OPTIONS}
              ) as snippet,
@@ -2175,7 +2178,7 @@ export async function searchPages(
         ${options.includeArchived ? sql`` : sql`and p.archived_at is null`}
         and p.search_vector @@ q.query
         ${kindFilter}
-      order by ts_rank_cd(p.search_vector, q.query) desc, p.updated_at desc
+      order by ${matched ? sql`${matched} desc, ` : sql``}ts_rank_cd(p.search_vector, q.query) desc, p.updated_at desc
       limit ${limit}
     `);
 
@@ -2194,6 +2197,7 @@ export async function searchPages(
         marked: { title: readMarks(row.marked_title), snippet },
         contentHash: row.content_hash,
         updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
+        partial,
       };
     });
   };
@@ -2203,7 +2207,35 @@ export async function searchPages(
 
   // Nothing matched whole words. Retry treating the last characters of each
   // word as a prefix, which is what makes a half-typed query find a page.
-  const prefix = toPrefixQuery(query);
-  if (prefix === null) return [];
-  return run(sql`to_tsquery('russian', ${prefix})`);
+  const terms = searchTerms(query);
+  if (terms.length === 0) return [];
+  const beginnings = await run(sql`to_tsquery('russian', ${toPrefixQuery(terms)})`);
+  if (beginnings.length > 0) return beginnings;
+
+  // Still nothing: pages with some of the words, those with the most first. A
+  // word is also tried as typed on the other keyboard layout and as the title
+  // words one or two letters away from it.
+  const titles = await db
+    .select({ title: pages.title })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.workspaceId, workspaceId),
+        inArray(pages.spaceId, options.spaceIds),
+        isNull(pages.deletedAt),
+        ...(options.includeArchived ? [] : [isNull(pages.archivedAt)]),
+      ),
+    )
+    .orderBy(desc(pages.updatedAt))
+    .limit(TITLES_COMPARED);
+  const known = new Set(titles.flatMap((row) => searchTerms(row.title, Infinity)));
+  const telling = terms.filter((term) => term.length > 2);
+  if (telling.length === 0) return [];
+  const wanted = telling.map((term) => sql`to_tsquery('russian', ${alternativesOf(term, known).map((word) => `${word}:*`).join(' | ')})`);
+  const any = sql`(select ${sql.join(wanted, sql` || `)})`;
+  const matched = sql`(${sql.join(
+    wanted.map((word) => sql`(p.search_vector @@ ${word})::int`),
+    sql` + `,
+  )})`;
+  return run(any, true, matched);
 }

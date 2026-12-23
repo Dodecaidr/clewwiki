@@ -53,7 +53,7 @@ export default async function MovePage({ params, searchParams }: Props) {
 
   // A viewer has no business on a screen that writes. The action behind it
   // would refuse them anyway; this saves them filling in a form to find out.
-  if (!canDeleteInSpace(session, space.id)) {
+  if (!canWriteSpace(session, space.id)) {
     redirect(spacePageHref(space.key, page.id));
   }
   if (page.archivedAt !== null || space.archivedAt !== null) redirect(spacePageHref(space.key, page.id));
@@ -65,8 +65,12 @@ export default async function MovePage({ params, searchParams }: Props) {
   const t = await getTranslations('movePage');
 
   // Only spaces this person can write in, and only ones that still take pages.
+  // Taking a page out of a space asks for what deleting it there does; without
+  // that, it can still be put elsewhere in its own space.
+  const mayTakeOut = canDeleteInSpace(session, space.id);
   const others = (await findSpaces(session)).filter(
-    (candidate) => candidate.id !== space.id && candidate.archivedAt === null && canWriteSpace(session, candidate.id),
+    (candidate) =>
+      mayTakeOut && candidate.id !== space.id && candidate.archivedAt === null && canWriteSpace(session, candidate.id),
   );
   const candidates = [space, ...others];
   const target = others.find((candidate) => candidate.key === wanted) ?? null;

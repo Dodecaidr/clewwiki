@@ -73,7 +73,7 @@ space that is read-only for everybody stays closed to comments from people who
 may only comment.
 
 **Remove** deletes the account and signs the person out everywhere. What they
-wrote stays, under their name.
+wrote stays, under their name. The wiki keeps that name after the account is gone.
 
 **Your account** is behind your name in the header. Change your name there —
 it is what appears next to what you write from then on, and what others type to
@@ -364,6 +364,12 @@ both, and nobody's write is lost to the other's.
   So leaving the editor does not undo what has been saved: once it has, a link
   to the version from before appears above the text, and **Restore** there
   brings it back.
+- **Text nobody saved is not thrown away.** When a session is reset because an
+  agent wrote the page, or the page changed while nobody was in it, what was
+  typed is set aside. The editor shows it above the text to everybody who can
+  edit the page, to copy from or delete.
+- **A new page keeps its draft** in the browser it was started in until it is
+  created, up to ten per space. Nobody else sees it.
 - **A forgotten tab cannot hold a page.** A session nobody has typed in for five
   minutes, with nothing unsaved, gives the page back and pauses; typing takes it
   back. If an agent wrote the page in the meantime, the session is reset and
@@ -938,15 +944,8 @@ curl -sS -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
 ```
 
 The Markdown file is the body exactly as stored, under front matter carrying
-the title, space, path, kind, version, content hash and modification time.
-
-A whole space exports as a ZIP of those Markdown files, with folders mirroring
-the page tree — `API/backend.md`, `API/backend/auth.md`:
-
-```sh
-curl -sS -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
-     "$CLEWWIKI_URL/api/v1/spaces/API/export?format=md" -o API.zip
-``` The HTML
+the title, page id, space, path, kind, version, content hash and modification
+time. The HTML
 file is a standalone document that opens from disk with nothing to load.
 Charts are drawn into it as inline SVG and callouts are styled, so both show
 and print with scripting off. Mermaid blocks are kept as `<pre class="mermaid">`
@@ -961,6 +960,19 @@ off page breaks where they fit — so the printed copy reads as a document rathe
 than a screenshot of a web page. Rendering PDFs on the server would mean a
 headless browser in the image, several hundred megabytes for one convenience;
 `docs/roadmap.md` records the measurement behind that decision.
+
+A whole space exports as a ZIP of Markdown files, with folders mirroring the
+page tree: `API/backend.md`, `API/backend/auth.md`.
+
+```sh
+curl -sS -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     "$CLEWWIKI_URL/api/v1/spaces/API/export?format=md" -o API.zip
+```
+
+The images its pages show are in `API/_images`. Links between the pages, and to
+those images, are relative, so the unpacked folder reads without the wiki. A
+link to a page of another space keeps its address. Add `&files=latest` for the
+attached files.
 
 ## Anchoring a page to code
 

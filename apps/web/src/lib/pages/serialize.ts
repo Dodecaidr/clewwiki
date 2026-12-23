@@ -64,6 +64,8 @@ export interface PageResource {
    * before it writes, which is what turns a lost update into a wait.
    */
   claim?: ClaimResource | null;
+  /** True while the page carries changes by an agent that no person has reviewed. */
+  unreviewed?: boolean;
 }
 
 export interface PageNodeResource {
@@ -95,6 +97,8 @@ export interface SearchHitResource {
   snippet: string;
   content_hash: string;
   updated_at: string;
+  /** True while the page carries changes by an agent that no person has reviewed. */
+  unreviewed: boolean;
 }
 
 export interface SerializePageOptions {
@@ -103,6 +107,7 @@ export interface SerializePageOptions {
   /** Pass `null` to state explicitly that the page is unclaimed. */
   claim?: ClaimRecord | null;
   anchors?: readonly AnchorRecord[];
+  unreviewed?: boolean;
 }
 
 /**
@@ -135,6 +140,7 @@ export function toPageResource(
   if (options.includeBody !== false) {
     resource.body = page.body;
   }
+  if (options.unreviewed !== undefined) resource.unreviewed = options.unreviewed;
   if (options.linkedPage !== undefined) {
     resource.linked_page = options.linkedPage
       ? toPageResource(options.linkedPage, space, { includeBody: false })
@@ -195,7 +201,7 @@ export function toTreeResource(
   };
 }
 
-export function toSearchHitResource(hit: SearchHit): SearchHitResource {
+export function toSearchHitResource(hit: SearchHit, unreviewed: boolean): SearchHitResource {
   return {
     page_id: hit.pageId,
     space: { key: hit.spaceKey, name: hit.spaceName },
@@ -205,5 +211,6 @@ export function toSearchHitResource(hit: SearchHit): SearchHitResource {
     snippet: hit.snippet,
     content_hash: hit.contentHash,
     updated_at: hit.updatedAt.toISOString(),
+    unreviewed,
   };
 }

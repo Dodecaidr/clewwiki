@@ -49,6 +49,10 @@ export function spaceSkillEditHref(spaceKey: string, slug: string): string {
   return `${spaceSkillHref(spaceKey, slug)}/edit`;
 }
 
+export function spaceSkillRevisionHref(spaceKey: string, slug: string, number: number): string {
+  return `${spaceSkillHref(spaceKey, slug)}/revisions/${number}`;
+}
+
 export function newSpaceSkillHref(spaceKey: string): string {
   return `${spaceSkillsHref(spaceKey)}/new`;
 }

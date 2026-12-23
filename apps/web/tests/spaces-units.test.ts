@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { computeContentHash } from '@/lib/pages/content';
 import { exportPageMarkdown } from '@/lib/pages/export';
 import type { PageRecord, PageTreeNode } from '@/lib/pages/service';
-import { exportSpaceMarkdown, MAX_SPACE_EXPORT_BYTES, spaceExportEntryName } from '@/lib/spaces/export';
+import { linkWithinArchive } from '@/lib/spaces/archive-links';
+import { exportSpace, MAX_SPACE_EXPORT_BYTES, spaceExportEntryName } from '@/lib/spaces/export';
 import {
   isSpaceKey,
   normalizeSpaceKey,
@@ -20,6 +21,9 @@ import {
   spaceSettingsHref,
 } from '@/lib/spaces/urls';
 import { crc32, createZip, isSafeZipName } from '@/lib/spaces/zip';
+
+const readAll = async (body: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(body).arrayBuffer());
+const noImages = { images: async () => [], openImage: async () => null };
 
 function page(overrides: Partial<PageRecord> = {}): PageRecord {
   const body = overrides.body ?? '# Page\n';
@@ -181,16 +185,19 @@ describe('space export', () => {
     expect(spaceExportEntryName('API', '/backend/auth')).toBe('API/backend/auth.md');
   });
 
-  it('mirrors the tree, each file carrying front matter with the space', () => {
-    const exported = exportSpaceMarkdown({ key: 'API' }, [
-      page({ id: 'b', path: '/backend/auth', title: 'Auth', body: '# Auth\n' }),
-      page({ id: 'a', path: '/backend', title: 'Backend', body: '# Backend\n' }),
-    ]);
+  it('mirrors the tree, each file carrying front matter with the space', async () => {
+    const exported = await exportSpace({
+      space: { key: 'API' },
+      pages: [
+        page({ id: 'b', path: '/backend/auth', title: 'Auth', body: '# Auth\n' }),
+        page({ id: 'a', path: '/backend', title: 'Backend', body: '# Backend\n' }),
+      ],
+      ...noImages,
+    });
     expect(exported.filename).toBe('API.zip');
     expect(exported.contentType).toBe('application/zip');
-    expect(exported.pageCount).toBe(2);
 
-    const entries = readZip(exported.body);
+    const entries = readZip(await readAll(exported.body));
     expect([...entries.keys()]).toEqual(['API/backend.md', 'API/backend/auth.md']);
     const auth = new TextDecoder().decode(entries.get('API/backend/auth.md'));
     expect(auth).toContain('space: "API"');
@@ -198,14 +205,61 @@ describe('space export', () => {
     expect(auth.endsWith('# Auth\n')).toBe(true);
   });
 
-  it('refuses a space too large to hold in one archive instead of truncating it', () => {
+  it('refuses a space too large to hold in one archive instead of truncating it', async () => {
     const big = 'x'.repeat(Math.ceil(MAX_SPACE_EXPORT_BYTES / 2) + 1);
-    expect(() =>
-      exportSpaceMarkdown({ key: 'API' }, [
-        page({ id: '1', path: '/one', body: big }),
-        page({ id: '2', path: '/two', body: big }),
-      ]),
-    ).toThrow(/too large/);
+    await expect(
+      exportSpace({
+        space: { key: 'API' },
+        pages: [page({ id: '1', path: '/one', body: big }), page({ id: '2', path: '/two', body: big })],
+        ...noImages,
+      }),
+    ).rejects.toThrow(/too large/);
+  });
+
+  it('carries the images its pages show, and names the ones it could not take', async () => {
+    const [own, foreign, broken] = ['1', '2', '3'].map((digit) => `00000000-0000-4000-8000-00000000010${digit}`) as [string, string, string];
+    const exported = await exportSpace({
+      space: { key: 'API' },
+      pages: [page({ path: '/a/b', body: [own, foreign, broken].map((id) => `![x](/api/v1/images/${id})`).join('\n\n') })],
+      images: async (ids) =>
+        ids
+          .filter((id) => id !== foreign)
+          .map((id) => ({ id, contentType: 'image/png' as const, byteSize: 3, createdAt: new Date(0) })),
+      openImage: async (id) => (id === own ? new Uint8Array([1, 2, 3]) : null),
+    });
+    const entries = readZip(await readAll(exported.body));
+    expect([...entries.keys()]).toEqual(['API/a/b.md', `API/_images/${own}.png`, 'API/_files.json']);
+    const body = new TextDecoder().decode(entries.get('API/a/b.md'));
+    expect(body).toContain(`![x](../_images/${own}.png)`);
+    expect(body).toContain(`![x](/api/v1/images/${foreign})`);
+    const { left_out } = JSON.parse(new TextDecoder().decode(entries.get('API/_files.json'))) as { left_out: unknown[] };
+    expect(left_out).toHaveLength(2);
+  });
+
+  it('points links at the files of the archive, and leaves examples and other addresses alone', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const file = '/api/v1/files/00000000-0000-4000-8000-000000000009/content';
+    const targets = {
+      pages: new Map([[id, 'API/guides/set up.md']]),
+      images: new Map<string, string>(),
+      files: new Map([[file, 'API/guides/set up.files/a(1).pdf']]),
+    };
+    const convert = (body: string) => linkWithinArchive(body, 'API/backend/auth.md', targets, 'https://wiki.example.com');
+    expect(convert(`[a](/spaces/API/pages/${id}#top)`)).toBe('[a](../guides/set%20up.md#top)');
+    expect(convert(`[a](https://wiki.example.com/pages/${id} "t")`)).toBe('[a](../guides/set%20up.md "t")');
+    expect(convert(`[a]: /pages/${id}`)).toBe('[a]: ../guides/set%20up.md');
+    expect(convert(`[f](${file})`)).toBe('[f](../guides/set%20up.files/a%281%29.pdf)');
+    for (const same of [
+      `[old](${file}?version=2)`,
+      `[a](https://other.example.com/pages/${id})`,
+      '[a](/pages/00000000-0000-4000-8000-0000000000aa)',
+      `\`[a](/pages/${id})\``,
+      `\`\`\`md\n[a](/pages/${id})\n\`\`\`\n`,
+      `plain /pages/${id} text`,
+    ]) {
+      expect(convert(same)).toBe(same);
+    }
+    expect(convert(`\`\`\`\ncode\n\`\`\`\n[a](/pages/${id})`)).toContain('](../guides/set%20up.md)');
   });
 
   it('keeps the single-page export unchanged when no space is given', () => {

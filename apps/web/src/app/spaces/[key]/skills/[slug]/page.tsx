@@ -13,14 +13,15 @@ import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
+import { resolveActors } from '@/lib/reviews/service';
 import { canManageSpace, canWriteSpace, mayDelete } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, skillInstallPath } from '@/lib/skills/install';
 import { inspectSkill } from '@/lib/skills/inspect';
 import { textOf } from '@/lib/skills/package';
 import { skillMarkdown } from '@/lib/skills/serialize';
-import { getSkillBySlug, readSkillFiles } from '@/lib/skills/service';
-import { newSpaceSkillHref, spaceSkillEditHref, spaceSkillsHref } from '@/lib/spaces/urls';
+import { getSkillBySlug, listSkillRevisions, readSkillFiles } from '@/lib/skills/service';
+import { newSpaceSkillHref, spaceSkillEditHref, spaceSkillRevisionHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -74,6 +75,12 @@ export default async function SkillPage({ params }: Props) {
     { path: 'SKILL.md', text: markdown },
     ...files.flatMap((file) => (file.text === null ? [] : [{ path: file.path, text: file.text }])),
   ]);
+  const revisions = await listSkillRevisions(skill.id);
+  const nameOf = await resolveActors(
+    session.workspace.id,
+    revisions.map((revision) => ({ type: revision.authorType, id: revision.authorId })),
+  );
+  const tr = await getTranslations('reviews');
   const command = buildSkillsInstallCommand({
     baseUrl: getAuthBaseUrl(),
     spaceKey: space.key,
@@ -200,6 +207,32 @@ export default async function SkillPage({ params }: Props) {
               </Link>
             ) : null}
           </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('revisionsHeading')}</CardTitle>
+          <CardDescription>{t('revisionsIntro')}</CardDescription>
+        </CardHeader>
+        <CardBody>
+          <ol className="grid gap-1 text-sm">
+            {revisions.map((revision) => {
+              const author = nameOf({ type: revision.authorType, id: revision.authorId });
+              return (
+                <li key={revision.number} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 max-lg:py-2">
+                  <Link href={spaceSkillRevisionHref(space.key, skill.slug, revision.number)} className="underline underline-offset-2">
+                    {t('revisionTitle', { number: revision.number })}
+                  </Link>
+                  <span className="text-muted-foreground">
+                    {author.type === 'agent' ? tr('byAgent', { name: author.label }) : author.label} ·{' '}
+                    {formatDateTime(format, revision.createdAt)}
+                    {revision.restoredFrom === null ? null : ` · ${t('revisionRestored', { number: revision.restoredFrom })}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         </CardBody>
       </Card>
 

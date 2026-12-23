@@ -15,6 +15,7 @@ import { BodyEditor } from '@/components/editor/body-editor';
 import type { BodyEditorHandle, BodySession } from '@/components/editor/body-editor';
 import { useLiveSession } from '@/components/editor/collab/use-session';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
+import { dropDraft, saveDraft } from '@/lib/pages/drafts';
 import { lastSegment, slugifySegment } from '@/lib/pages/paths';
 import { generateSegment } from '@/lib/pages/slug';
 import { spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
@@ -48,6 +49,8 @@ export interface PageFormProps {
     body: string;
   };
   cancelHref: string;
+  /** Where the browser keeps a new page while it is being written. */
+  draft?: { id: string; storageKey: string };
 }
 
 const initialState: PageFormState = {};
@@ -95,7 +98,7 @@ function previewPath(
  * visual editor is a view onto it rather than a second format. A page opened
  * and saved without edits is handed back byte for byte.
  */
-export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageFormProps) {
+export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }: PageFormProps) {
   const t = useTranslations('editor');
   const tc = useTranslations('common');
   const format = useFormatter();
@@ -164,7 +167,16 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
   const wide = useSyncExternalStore(watchWide, isWide, () => true);
   const saveButton = useRef<HTMLButtonElement>(null);
   const problems = useRef<HTMLDivElement>(null);
-  const [otherFieldsChanged, setOtherFieldsChanged] = useState(false);
+  const [summary, setSummary] = useState(initial.summary);
+  const summaryChanged = summary !== initial.summary;
+  // The title as last saved by anybody. A session is told when somebody renames
+  // the page, and a title this person has not touched follows.
+  const [savedTitle, setSavedTitle] = useState(initial.title);
+  const sessionTitle = snapshot?.base?.title;
+  if (sessionTitle !== undefined && sessionTitle !== savedTitle) {
+    setSavedTitle(sessionTitle);
+    if (title === savedTitle) setTitle(sessionTitle);
+  }
   const formRef = useRef<HTMLFormElement>(null);
   const vectorRef = useRef<HTMLInputElement>(null);
   const lastEditAt = useRef(0);
@@ -189,14 +201,62 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
 
   const dirty =
     (shared ? (snapshot?.unsaved ?? false) : body !== initial.body) ||
-    title !== initial.title ||
+    title !== savedTitle ||
     segment !== initial.segment ||
     parentId !== initial.parentId ||
     kind !== initial.kind ||
-    otherFieldsChanged;
+    summaryChanged;
   // What was typed in a session outlives the tab; the fields around it do not.
-  const onlyText = shared && title === initial.title && segment === initial.segment && kind === initial.kind && !otherFieldsChanged;
+  const onlyText = shared && title === savedTitle && segment === initial.segment && kind === initial.kind && !summaryChanged;
+  const changed = [
+    title !== savedTitle && 'title',
+    segment !== initial.segment && 'segment',
+    parentId !== initial.parentId && 'parent',
+    kind !== initial.kind && 'kind',
+    summaryChanged && 'summary',
+  ].filter(Boolean);
   useUnsavedChangesGuard(dirty && !pending, t(onlyText ? 'sessionLeave' : 'unsavedChanges'));
+
+  // A new page is kept in the browser as it is written, and forgotten once it
+  // has been created: that is when the form goes away while it is being sent.
+  const written = useRef(false);
+  const keepDraft = useEffectEvent(() => {
+    if (!draft || pending || (!dirty && !written.current)) return;
+    written.current = true;
+    saveDraft(window.localStorage, draft.storageKey, {
+      id: draft.id,
+      savedAt: Date.now(),
+      title,
+      segment,
+      parentId,
+      kind,
+      summary,
+      body,
+    });
+  });
+  useEffect(() => {
+    const timer = setTimeout(keepDraft, 500);
+    return () => clearTimeout(timer);
+  }, [title, segment, parentId, kind, summary, body]);
+  const sending = useRef(false);
+  useEffect(() => {
+    sending.current = pending;
+  }, [pending]);
+  useEffect(() => {
+    if (!draft) return;
+    const { id, storageKey } = draft;
+    const leaving = () => {
+      bodyEditor.current?.flush();
+      keepDraft();
+    };
+    window.addEventListener('pagehide', leaving);
+    return () => {
+      window.removeEventListener('pagehide', leaving);
+      if (sending.current) dropDraft(window.localStorage, storageKey, id);
+    };
+    // The draft is named once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Ctrl/Cmd+S. In a session the text is saved and the editor stays open; with
   // anything else to save it is the same as pressing the button.
@@ -285,10 +345,6 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
         ref={formRef}
         action={formAction}
         className="grid gap-5 [--editor-bar:3.5rem]"
-        onChange={(event) => {
-          const target = event.target as HTMLElement;
-          if (target.id === 'summary') setOtherFieldsChanged(true);
-        }}
       >
         {mode === 'create' ? <input type="hidden" name="spaceKey" value={spaceKey} /> : null}
         {initial.pageId ? <input type="hidden" name="pageId" value={initial.pageId} /> : null}
@@ -298,6 +354,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
         {/* Carries the lease into the save. Empty when the browser could not
             take one, in which case the action takes one of its own. */}
         {solo ? <input type="hidden" name="claimId" value={lease.claimId ?? ''} /> : null}
+        {mode === 'edit' ? <input type="hidden" name="changed" value={changed.join(' ')} /> : null}
         {/* A save from inside a session names the browser's connection to it and
             the document the body was read from; both are filled in as it is sent. */}
         {shared ? <input type="hidden" name="collabClient" value={live.provider?.clientId ?? ''} /> : null}
@@ -520,7 +577,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref }: PageF
               </div>
             ) : null}
             <Field label={t('summary')} htmlFor="summary" hint={t('summaryHint')}>
-              <Input id="summary" name="summary" defaultValue={initial.summary} maxLength={2000} />
+              <Input id="summary" name="summary" value={summary} onChange={(event) => setSummary(event.target.value)} maxLength={2000} />
             </Field>
             <div className="grid gap-1.5">
               <Field label={t('segment')} htmlFor="segment" hint={t('segmentHint')}>

@@ -20,20 +20,24 @@ export const TOKEN_ENV_VAR = 'CLEWWIKI_TOKEN';
 /** How a shell refers to it. The only form of "the token" a snippet contains. */
 export const TOKEN_PLACEHOLDER = `$${TOKEN_ENV_VAR}`;
 
+/**
+ * How Claude Code refers to it. In single quotes, so that the shell passes the
+ * name on and Claude Code stores the name: in double quotes the value itself
+ * would be written into its configuration file.
+ */
+const CLAUDE_CODE_TOKEN = `\${${TOKEN_ENV_VAR}}`;
+
 /** The operator setting that mounts the HTTP transport. */
 export const MCP_HTTP_ENV_VAR = 'MCP_HTTP_ENABLED';
 
 export const MCP_SERVER_NAME = 'clewwiki';
 export const MCP_PACKAGE = '@clewwiki/mcp-server';
-/** Until the package is on npm, the host runs the built entry point instead. */
-export const MCP_LOCAL_ENTRY = '/path/to/clewwiki/packages/mcp-server/dist/bin.js';
 
 export type SnippetTransport = 'http' | 'stdio';
 
 export type SnippetId =
   | 'claude-code-http'
   | 'claude-code-stdio'
-  | 'claude-code-stdio-local'
   | 'cursor-http'
   | 'cursor-stdio'
   | 'codex-http'
@@ -87,7 +91,7 @@ export function buildConnectSnippets(host: AgentHost, options: ConnectOptions): 
           id: 'claude-code-http',
           transport: 'http',
           language: 'shell',
-          code: `claude mcp add --transport http ${MCP_SERVER_NAME} ${mcpUrl} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`,
+          code: `claude mcp add --transport http ${MCP_SERVER_NAME} ${mcpUrl} --header 'Authorization: Bearer ${CLAUDE_CODE_TOKEN}'`,
         });
       }
       snippets.push(
@@ -95,13 +99,7 @@ export function buildConnectSnippets(host: AgentHost, options: ConnectOptions): 
           id: 'claude-code-stdio',
           transport: 'stdio',
           language: 'shell',
-          code: `claude mcp add ${MCP_SERVER_NAME} -e CLEWWIKI_URL=${url} -e ${TOKEN_ENV_VAR}=${TOKEN_PLACEHOLDER} -- npx -y ${MCP_PACKAGE}`,
-        },
-        {
-          id: 'claude-code-stdio-local',
-          transport: 'stdio',
-          language: 'shell',
-          code: `claude mcp add ${MCP_SERVER_NAME} -e CLEWWIKI_URL=${url} -e ${TOKEN_ENV_VAR}=${TOKEN_PLACEHOLDER} -- node ${MCP_LOCAL_ENTRY}`,
+          code: `claude mcp add ${MCP_SERVER_NAME} -e CLEWWIKI_URL=${url} -e '${TOKEN_ENV_VAR}=${CLAUDE_CODE_TOKEN}' -- npx -y ${MCP_PACKAGE}`,
         },
       );
       break;

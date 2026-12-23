@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { fileBlobs, pageFiles, pageFileVersions, pages } from '@clewwiki/db';
 import {
@@ -865,6 +865,59 @@ export async function listSpaceFiles(
       page: file.pageId === null ? null : { id: file.pageId, title: pageTitle ?? '' },
     })),
   };
+}
+
+export interface FileHit {
+  id: string;
+  name: string;
+  folder: string;
+  spaceId: string;
+  pageId: string | null;
+  pageTitle: string | null;
+  byteSize: number;
+  updatedAt: Date;
+}
+
+/** Files whose name has every word of the query, in any of these spaces. */
+export async function searchFileNames(
+  workspaceId: string,
+  spaceIds: readonly string[],
+  query: string,
+  limit: number,
+): Promise<FileHit[]> {
+  const words = query.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  // One letter is in nearly every name.
+  if (query.trim().length < 2 || spaceIds.length === 0) return [];
+  const spaceId = sql<string>`coalesce(${pageFiles.spaceId}, ${pages.spaceId})`;
+  return getDatabase()
+    .select({
+      id: pageFiles.id,
+      name: pageFiles.name,
+      folder: pageFiles.folder,
+      spaceId,
+      pageId: pageFiles.pageId,
+      pageTitle: pages.title,
+      byteSize: pageFileVersions.byteSize,
+      updatedAt: pageFiles.updatedAt,
+    })
+    .from(pageFiles)
+    .innerJoin(
+      pageFileVersions,
+      and(eq(pageFileVersions.fileId, pageFiles.id), eq(pageFileVersions.version, pageFiles.latestVersion)),
+    )
+    .leftJoin(pages, eq(pages.id, pageFiles.pageId))
+    .where(
+      and(
+        eq(pageFiles.workspaceId, workspaceId),
+        isNull(pageFiles.deletedAt),
+        isNull(pages.deletedAt),
+        isNull(pages.archivedAt),
+        inArray(spaceId, [...spaceIds]),
+        ...words.map((word) => sql`strpos(lower(${pageFiles.name}), ${word.toLowerCase()}) > 0`),
+      ),
+    )
+    .orderBy(desc(pageFiles.updatedAt))
+    .limit(limit);
 }
 
 /** The space's own files with their folders, all of them: what an export takes. */

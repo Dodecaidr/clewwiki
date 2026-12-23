@@ -143,6 +143,7 @@ export function ConnectWizard({
           <div className="grid gap-1">
             <p>{t.rich('step1Scopes', { strong })}</p>
             <p className="text-xs text-muted-foreground">{t('step1ScopesHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('step1Parallel')}</p>
           </div>
           <p className="text-muted-foreground">{t.rich('step1Env', { code, strong })}</p>
           <p className="text-xs text-muted-foreground">{t('step1NeverAsked')}</p>

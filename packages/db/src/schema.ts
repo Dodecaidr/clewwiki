@@ -369,6 +369,25 @@ export const memberships = pgTable(
 );
 
 /**
+ * The names of people who have left an organization. What they wrote records an
+ * id, and their account goes with them, so the name is kept here for the pages
+ * and versions they are the author of.
+ */
+export const formerMembers = pgTable(
+  'former_members',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** No foreign key: the account it named is usually gone. */
+    userId: text('user_id').notNull(),
+    name: text('name').notNull(),
+    removedAt: timestamp('removed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.userId] })],
+);
+
+/**
  * Accounts that run the instance rather than one organization: they may create
  * organizations. Every workspace is an organization; each has its own members,
  * spaces, tokens and administrators, and an instance administrator is not a
@@ -958,6 +977,53 @@ export const skillFiles = pgTable(
   ],
 );
 
+/** One file of a skill as a revision remembers it; the bytes are in `skillBlobs`. */
+export interface SkillRevisionFile {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+/**
+ * Every state a skill has been in, the current one included, so that a skill
+ * somebody overwrote — a person or an agent — can be read and put back.
+ */
+export const skillRevisions = pgTable(
+  'skill_revisions',
+  {
+    skillId: uuid('skill_id')
+      .notNull()
+      .references((): AnyPgColumn => skills.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    body: text('body').notNull(),
+    version: text('version'),
+    tags: text('tags').array().notNull().default([]),
+    files: jsonb('files').$type<SkillRevisionFile[]>().notNull().default([]),
+    /** The revision this one put back, when it is a restore. */
+    restoredFrom: integer('restored_from'),
+    authorType: actorType('author_type').notNull(),
+    authorId: text('author_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.skillId, table.number] })],
+);
+
+/** The bytes behind `skillRevisions.files`: each distinct content of a skill once. */
+export const skillBlobs = pgTable(
+  'skill_blobs',
+  {
+    skillId: uuid('skill_id')
+      .notNull()
+      .references((): AnyPgColumn => skills.id, { onDelete: 'cascade' }),
+    sha256: text('sha256').notNull(),
+    data: bytea('data').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.skillId, table.sha256] })],
+);
+
 /**
  * Imports: a batch of documentation brought in from somewhere else.
  *
@@ -1360,6 +1426,32 @@ export const pageCollabStates = pgTable(
   (table) => [
     index('page_collab_states_workspace_idx').on(table.workspaceId),
     check('page_collab_states_size', sql`octet_length(${table.state}) <= 33554432`),
+  ],
+);
+
+/**
+ * Text typed in a live session and never saved, over a version of the page that
+ * somebody has since replaced. It cannot be merged by itself, so it is kept
+ * here for a person to read, copy from and delete.
+ */
+export const pageUnsavedTexts = pgTable(
+  'page_unsaved_texts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pageId: uuid('page_id')
+      .notNull()
+      .references((): AnyPgColumn => pages.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    baseVersion: integer('base_version').notNull(),
+    state: bytea('state').notNull(),
+    typedAt: timestamp('typed_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('page_unsaved_texts_page_idx').on(table.pageId, table.typedAt),
+    index('page_unsaved_texts_workspace_idx').on(table.workspaceId),
+    check('page_unsaved_texts_size', sql`octet_length(${table.state}) <= 33554432`),
   ],
 );
 
@@ -1866,6 +1958,8 @@ export type ReviewDecisionValue = (typeof reviewDecision.enumValues)[number];
 export type PageCommentRow = typeof pageComments.$inferSelect;
 export type NewPageCommentRow = typeof pageComments.$inferInsert;
 export type PageCollabStateRow = typeof pageCollabStates.$inferSelect;
+export type PageUnsavedTextRow = typeof pageUnsavedTexts.$inferSelect;
+export type SkillRevisionRow = typeof skillRevisions.$inferSelect;
 export type SpaceMemberRow = typeof spaceMembers.$inferSelect;
 
 export const presenceMode = pgEnum('presence_mode', ['viewing', 'editing']);

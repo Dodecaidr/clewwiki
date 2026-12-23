@@ -2,12 +2,16 @@ import { z } from 'zod';
 
 import { apiError, serviceErrorResponse, validationError } from '@/lib/api-response';
 import { requireWorkspace } from '@/lib/api-auth';
+import { recordAudit } from '@/lib/audit';
+import { getAuthBaseUrl } from '@/lib/env';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { listPages } from '@/lib/pages/service';
 import { resolveSpaceParam } from '@/lib/spaces/access';
 import { listOwnFiles, listPageFiles, openFileVersion } from '@/lib/files/service';
+import type { FileVersionRecord } from '@/lib/files/service';
 import { filesEnabled } from '@/lib/files/store';
-import { exportSpaceMarkdown, exportSpaceWithFiles } from '@/lib/spaces/export';
+import { getImageData, listSpaceImages } from '@/lib/images/service';
+import { exportSpace } from '@/lib/spaces/export';
 import { spaceKeyParamSchema } from '@/lib/spaces/keys';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +28,8 @@ const MAX_EXPORT_PAGES = 10_000;
 /**
  * Exports a whole space as a ZIP of Markdown files whose folders mirror the
  * page tree (`KEY/backend.md`, `KEY/backend/auth.md`). Each file carries the
- * same front matter as the single-page export. `?files=latest` adds the latest
+ * same front matter as the single-page export; the images the pages show are
+ * under `KEY/_images/`, and links between the pages are relative. `?files=latest` adds the latest
  * version of every file beside its page, and the space's own files under
  * `KEY/_files/`, streamed. `pages:read`; a space the
  * caller cannot see is `404`.
@@ -56,31 +61,37 @@ export async function GET(request: Request, context: { params: Promise<{ key: st
         limit_pages: MAX_EXPORT_PAGES,
       });
     }
-    if (parsedQuery.data.files === 'latest') {
-      // Streamed: the files may be far larger than anything held in memory.
-      const workspaceId = auth.workspaceId;
-      const streamed = exportSpaceWithFiles(
-        resolved.space,
-        pages,
-        (pageId) => listPageFiles(workspaceId, pageId),
-        () => listOwnFiles(workspaceId, resolved.space.id),
-        // With files switched off the bytes cannot be read; each file is then
-        // listed as left out rather than failing the archive.
-        (version) => (filesEnabled() ? openFileVersion(workspaceId, version) : Promise.resolve(null)),
-      );
-      return new Response(streamed.body, {
-        status: 200,
-        headers: {
-          'Content-Type': streamed.contentType,
-          'Content-Disposition': `attachment; filename="${streamed.filename}"`,
-          'Cache-Control': 'no-store',
-          ...auth.headers,
-        },
-      });
-    }
-    const exported = exportSpaceMarkdown(resolved.space, pages);
+    const workspaceId = auth.workspaceId;
+    const spaceId = resolved.space.id;
+    const exported = await exportSpace({
+      space: resolved.space,
+      pages,
+      origin: getAuthBaseUrl(),
+      images: (ids) => listSpaceImages(workspaceId, spaceId, ids),
+      openImage: (id) => getImageData(workspaceId, id),
+      ...(parsedQuery.data.files === 'latest'
+        ? {
+            files: {
+              ofPage: (pageId: string) => listPageFiles(workspaceId, pageId),
+              own: () => listOwnFiles(workspaceId, spaceId),
+              // With files switched off the bytes cannot be read; each file is
+              // then listed as left out rather than failing the archive.
+              open: (version: FileVersionRecord) =>
+                filesEnabled() ? openFileVersion(workspaceId, version) : Promise.resolve(null),
+            },
+          }
+        : {}),
+    });
+    await recordAudit({
+      workspaceId,
+      actorType: auth.actor.type,
+      actorId: auth.actor.id,
+      action: 'space.exported',
+      target: spaceId,
+      metadata: { space: resolved.space.key, pages: pages.length, files: parsedQuery.data.files },
+    });
 
-    return new Response(Buffer.from(exported.body), {
+    return new Response(exported.body, {
       status: 200,
       headers: {
         'Content-Type': exported.contentType,

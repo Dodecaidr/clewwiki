@@ -31,7 +31,7 @@ issue tracker of your own.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
-- **Ten more migrations.** `0025_search_languages` rebuilds the search index and
+- **Eleven more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
   pages and files that belong to a space; `0028_people` lets mentions belong to
@@ -40,7 +40,16 @@ issue tracker of your own.
   `0031_skill_files` adds a table for the files of a skill; `0032_releases` adds
   four columns to releases; `0033_custom_roles` adds a table and columns for named
   roles, and changes nobody's rights; `0034_space_folders` adds a table of folders
-  and fills it from the files there are.
+  and fills it from the files there are; `0035_kept_texts` adds tables for the
+  history of skills, unsaved text and the names of people who left.
+- **Claude Code connected with the command from the wiki?** The old command wrote
+  the token itself into Claude Code's settings file. The new one on **Connect an
+  agent** writes the name of the variable. To switch, run `claude mcp remove
+  clewwiki`, then the new command, and replace the token.
+- **Restoring a dump takes an empty database.** The command in the guide used to
+  restore over the existing one, which fails after an upgrade that added tables.
+  Use the new one in
+  [Backups](https://github.com/Dodecaidr/clewwiki/blob/main/docs/deploy.md#backups).
 - **Deleting a file no longer frees its space at once.**
   `DELETE /api/v1/files/{fileId}` puts it in the trash; somebody who runs the
   space deletes it for good there.
@@ -51,6 +60,19 @@ issue tracker of your own.
 
 ### Added
 
+- **A history for skills.** Every save is kept with its files, shows what it
+  changed, and can be put back. Over REST:
+  `GET /api/v1/spaces/{key}/skills/{slug}/revisions`.
+- **A new page keeps a draft** in the browser until it is created.
+- **Search finds files by name**, and when no page has every word it shows pages
+  with some of them, with a typo corrected or with the keyboard layout switched,
+  and says so. In the API and `wiki.search`: `files` and `partial`.
+- **Agents see what nobody has checked.** `unreviewed` on a page and on a search
+  result is `true` while an agent's change waits for a person. `extended` on a
+  claim tells an agent that another one is working with the same token.
+- **A backup script**, `scripts/backup.sh`, for the database and the files, with a
+  line for cron.
+- The audit log records successful sign-ins and exports of a space.
 - **A page for each release**: what is in the way, what is merged, its notes and
   its history. **Development** is now three lists: releases by date, all streams
   with filters, and what has shipped.
@@ -135,6 +157,13 @@ issue tracker of your own.
 
 ### Changed
 
+- **The archive of a space reads without the wiki**: it carries the images its
+  pages show, and links between pages, images and files are relative. Front
+  matter has the page's id.
+- A comment on a page reaches whoever made the page and whoever watches it, not
+  only the author of the version it is on.
+- Whoever may edit a page can move it within its space. Taking it to another
+  space still needs the right to delete.
 - **The home page starts with your work**: what waits for you, the pages you and
   your agents touched last, your spaces, and recent changes. An administrator of
   a new organization sees the first steps. The list of REST endpoints moved to
@@ -165,6 +194,12 @@ issue tracker of your own.
 
 ### Fixed
 
+- Text typed in the editor and not saved is no longer deleted when the page
+  changes underneath it. It is shown above the editor, to copy from or delete.
+- Saving a page no longer puts back the title, address or summary that somebody
+  else changed while it was open.
+- What a removed member wrote keeps their name.
+- Live editing works on an instance opened over plain HTTP by its address.
 - Opening a page a moment after somebody else no longer leaves the editor on
   *Joining the editing session…*.
 - The inbox shows mentions as names, without their Markdown brackets.

@@ -8,12 +8,13 @@ import { SpaceFilterSelect } from '@/components/space-filter';
 import { Card, CardBody } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { searchFileNames } from '@/lib/files/service';
 import { loginHref } from '@/lib/login-href';
 import { searchPages } from '@/lib/pages/service';
 import type { MarkedText } from '@/lib/pages/service';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { newSpacePageHref, spacePageHref } from '@/lib/spaces/urls';
+import { newSpacePageHref, spaceFileHref, spacePageHref } from '@/lib/spaces/urls';
 import { cn, formatDateTime } from '@/lib/utils';
 import { findSpaces } from '@/lib/spaces/visibility';
 
@@ -59,6 +60,9 @@ export default async function SearchPage({
       ? []
       : await searchPages(session.workspace.id, { query, spaceIds, limit: SHOWN + 1, ...(kind ? { kind } : {}) });
   const results = found.slice(0, SHOWN);
+  // A file is for nobody in particular: with that filter on, only pages are meant.
+  const files = query === '' || kind ? [] : await searchFileNames(session.workspace.id, spaceIds, query, 10);
+  const spaceOf = new Map(spaces.map((space) => [space.id, space]));
   const href = (change: { space?: null; kind?: PageKind | null }): string => {
     const next = new URLSearchParams({ q: query });
     if (selected && change.space !== null) next.set('space', selected.key);
@@ -122,7 +126,7 @@ export default async function SearchPage({
       {query === '' ? null : results.length === 0 ? (
         <Card>
           <CardBody className="grid gap-3 text-sm">
-            <p>{t('noResults', { query })}</p>
+            <p>{t(files.length > 0 ? 'filesOnly' : 'noResults', { query })}</p>
             <div className="flex flex-wrap gap-2 empty:hidden">
               {selected || kind ? (
                 <Link href={href({ space: null, kind: null })} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-lg:h-11')}>
@@ -143,6 +147,7 @@ export default async function SearchPage({
       ) : (
         <div className="grid gap-3">
           <p className="text-sm text-muted-foreground">
+            {results.some((hit) => hit.partial) ? `${t('partial', { query })} ` : ''}
             {found.length > SHOWN ? t('resultsFirst', { count: SHOWN }) : t('resultCount', { count: results.length })}
           </p>
           <ul className="grid gap-4">
@@ -170,6 +175,32 @@ export default async function SearchPage({
           </ul>
         </div>
       )}
+
+      {files.length > 0 ? (
+        <section className="grid gap-3" aria-labelledby="found-files">
+          <h2 id="found-files" className="text-lg font-semibold">
+            {t('filesHeading')}
+          </h2>
+          <ul className="grid gap-3">
+            {files.map((file) => {
+              const space = spaceOf.get(file.spaceId);
+              return space ? (
+                <li key={file.id} className="grid gap-1">
+                  <Link href={spaceFileHref(space.key, file.id)} className="break-all font-medium underline-offset-2 hover:underline">
+                    {file.name}
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {space.name}
+                    {file.folder === '' ? null : ` · ${file.folder}`}
+                    {file.pageTitle === null ? null : ` · ${t('fileOfPage', { title: file.pageTitle })}`} ·{' '}
+                    {formatDateTime(format, file.updatedAt)}
+                  </span>
+                </li>
+              ) : null;
+            })}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

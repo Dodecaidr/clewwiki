@@ -4,7 +4,7 @@ import { readZip } from '@clewwiki/import';
 
 import { createZipStream, ZipBudget } from '@/lib/spaces/zip-stream';
 import type { StreamedZipEntry } from '@/lib/spaces/zip-stream';
-import { exportSpaceWithFiles } from '@/lib/spaces/export';
+import { exportSpace } from '@/lib/spaces/export';
 import type { FileRecord, FileVersionRecord } from '@/lib/files/service';
 import type { PageRecord } from '@/lib/pages/service';
 
@@ -63,16 +63,20 @@ describe('space export with files', () => {
     ({ id: name, pageId: 'p1', folder: '', name, latestVersion: 1, updatedAt: new Date(0), latest: version(sha) }) as unknown as FileRecord;
 
   it('leaves out a file the store fails to open, and says so, instead of breaking the archive', async () => {
-    const exported = exportSpaceWithFiles(
-      { key: 'REL' },
-      [page],
-      async () => [file('ok.bin', 'a'), file('broken.bin', 'b')],
-      async () => [{ ...file('logo.svg', 'c'), pageId: null, folder: 'brand' }],
-      async (latest) => {
-        if (latest.sha256 === 'b') throw new Error('the bucket answered 503');
-        return new Response('bytes').body;
+    const exported = await exportSpace({
+      space: { key: 'REL' },
+      pages: [page],
+      images: async () => [],
+      openImage: async () => null,
+      files: {
+        ofPage: async () => [file('ok.bin', 'a'), file('broken.bin', 'b')],
+        own: async () => [{ ...file('logo.svg', 'c'), pageId: null, folder: 'brand' }],
+        open: async (latest) => {
+          if (latest.sha256 === 'b') throw new Error('the bucket answered 503');
+          return new Response('bytes').body;
+        },
       },
-    );
+    });
     const entries = readZip(await read(exported.body), { limits });
     expect(entries.map((entry) => entry.name)).toEqual(['REL/release.md', 'REL/release.files/ok.bin', 'REL/_files/brand/logo.svg', 'REL/_files.json']);
     const manifest = JSON.parse(new TextDecoder().decode(entries[3]!.data)) as { files: unknown[]; left_out: Array<Record<string, unknown>> };

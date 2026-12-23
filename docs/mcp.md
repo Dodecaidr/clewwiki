@@ -354,8 +354,15 @@ reach (technical and human documents).
 
 ```
 input:  { query: string, space?: string, limit?: number (1..50, default 10), kind?: "technical" | "human" | "any" }
-output: { results: [ { page_id, space: { key, name }, path, title, kind, snippet, updated_at, content_hash } ] }
+output: { results: [ { page_id, space: { key, name }, path, title, kind, snippet, updated_at, content_hash, unreviewed } ],
+          partial: boolean,
+          files: [ { file_id, name, folder, page_id, bytes, url, updated_at } ] }
 ```
+
+`unreviewed: true` means an agent changed the page and no person has reviewed
+the change. `partial: true` means no page has every word of the query: the
+results have some of them, or words spelled alike. `files` lists the files whose
+name has every word.
 
 ### wiki.get_page
 
@@ -366,6 +373,7 @@ path without `space` is refused with `VALIDATION` before any REST call.
 input:  { page_id?: string, space?: string, path?: string, variant?: "technical" | "human" | "both" }
 output: {
   page_id, space: { key, name }, path, title, kind, content_hash, updated_at, updated_by,
+  unreviewed: boolean,         // changed by an agent, not reviewed by a person yet
   body?: string,               // when variant matches this page
   linked_page?: { page_id, path, title, kind, content_hash, body? },
   anchors: [ { anchor_id, kind, qualified_name, file_hint, state: "fresh" | "stale" | "moved-renamed" | "lost" } ],
@@ -438,7 +446,7 @@ Take a lease on a page or a named section before writing.
 
 ```
 input:  { page_id: string, section_id?: string, ttl_seconds?: number }
-output: { claim_id, expires_at, base_content_hash }
+output: { claim_id, expires_at, base_content_hash, extended: boolean }
 errors: CONFLICT { held_by, actor_type, since, expires_at, section_id? }
 ```
 
@@ -451,9 +459,13 @@ claim on that page and vice versa.
 Claiming a target you already hold is a heartbeat rather than a conflict:
 it extends the lease and returns the same `claim_id`. Without that, an
 agent restarted mid-edit could not get back to its own lease until the TTL
-ran out. The REST endpoint distinguishes the two with its status code —
-`201` for a lease granted, `200` for one extended — and the tool result is
-the same shape either way.
+ran out. `extended` tells the two apart: `false` for a lease granted, `true`
+for one extended.
+
+**One token per agent.** Agents that share a token are one holder to the wiki,
+so a claim does not keep them off each other's page. An agent that gets
+`extended: true` for a page it did not claim itself is looking at a second agent
+on the same token: it should not write, and should ask for a token of its own.
 
 **When people are editing the page.** People edit a page together in a live
 session, and the session holds one claim for all of them. To an agent that is
@@ -1239,7 +1251,7 @@ timestamp. A refusal is recorded too; refusals that come in bursts — a revoked
 or expired token, a token over its rate limit — are written at most once per
 token per ten seconds, with a `suppressed` count of the refusals folded into
 that row, so the burst is visible without becoming a write load of its own.
-Admins can read the log through the UI and `GET /api/v1/audit`.
+Admins can read the log through `GET /api/v1/audit`.
 
 ## Streamable HTTP endpoint
 

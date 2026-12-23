@@ -85,6 +85,7 @@ describe('exportPageMarkdown', () => {
       [
         '---',
         'title: "Auth"',
+        `page_id: ${page().id}`,
         'path: "/backend/auth"',
         'kind: technical',
         'version: 3',

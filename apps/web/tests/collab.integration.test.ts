@@ -595,7 +595,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       expect(lee.text).toBe('x unsaved words');
     });
 
-    it('throws unsaved text away when the page was written in the meantime', async () => {
+    it('sets unsaved text aside when the page was written in the meantime', async () => {
       const created = await create(editor, 'CLA', 'Overtaken', 'x\n');
       const id = created.page_id as string;
       const dana = browser(admin, id);
@@ -620,6 +620,12 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
         .from(schema.pageCollabStates)
         .where(drizzle.eq(schema.pageCollabStates.pageId, id));
       expect(row).toBeUndefined();
+      const kept = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      expect(kept).toHaveLength(1);
+      expect(kept[0]!.baseVersion).toBe(1);
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, kept[0]!.state);
+      expect(doc.getText('t').toString()).toBe('x lost');
     });
 
     it('pauses an idle session so that agents get the page, and resets it if they used it', async () => {

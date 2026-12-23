@@ -4,11 +4,14 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { PageForm } from '@/app/pages/page-form';
+import { UnsavedTexts } from '@/app/pages/unsaved-texts';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { getActiveClaimsForPage } from '@/lib/claims/service';
+import { roomParticipants } from '@/lib/collab/rooms';
+import { listUnsavedTexts, setAsideOutdated } from '@/lib/collab/unsaved';
 import { lastSegment } from '@/lib/pages/paths';
 import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
@@ -111,6 +114,11 @@ export default async function EditPage({ params }: Props) {
     );
   }
 
+  // An open session looks after its own text; without one, what was typed over
+  // an older version of the page is set aside here, before the editor asks for it.
+  if (roomParticipants(page.id).length === 0) await setAsideOutdated(page);
+  const unsaved = await listUnsavedTexts(page);
+
   // A page cannot move below itself; the service refuses that too, and the
   // picker simply does not offer it.
   const excluded = subtreeIds(tree, page.id);
@@ -118,6 +126,7 @@ export default async function EditPage({ params }: Props) {
   return (
     <div>
       <PresenceHeartbeat pageId={page.id} mode="editing" />
+      <UnsavedTexts pageId={page.id} texts={unsaved} />
       <PageForm
         mode="edit"
         spaceKey={space.key}

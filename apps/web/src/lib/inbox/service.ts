@@ -564,8 +564,8 @@ async function discussionResolvedItems(scope: Scope): Promise<Draft[]> {
 }
 
 /**
- * Replies in threads the actor is in, and new threads on a page as the actor
- * left it. One reading, because both are rows of `page_comments`.
+ * Replies in threads the actor is in, and new threads on a page the actor made,
+ * wrote last or watches. One reading, because both are rows of `page_comments`.
  */
 async function commentItems(scope: Scope): Promise<Draft[]> {
   const { actor } = scope;
@@ -581,12 +581,23 @@ async function commentItems(scope: Scope): Promise<Draft[]> {
         and mine.created_at < ${pageComments.createdAt}
     )
   )`;
-  const onMyVersion = sql`exists (
-    select 1 from page_revisions mine
-    where mine.page_id = ${pageComments.pageId}
-      and mine.version = ${pageComments.version}
-      and mine.author_type = ${actor.type}
-      and mine.author_id = ${actor.id}
+  // Whoever wrote the version commented on, whoever made the page, and whoever watches it.
+  const onMyPage = sql`(
+    exists (
+      select 1 from page_revisions mine
+      where mine.page_id = ${pageComments.pageId}
+        and mine.version = ${pageComments.version}
+        and mine.author_type = ${actor.type}
+        and mine.author_id = ${actor.id}
+    )
+    or (${pages.createdByType} = ${actor.type} and ${pages.createdById} = ${actor.id})
+    or exists (
+      select 1 from watches w
+      where w.page_id = ${pageComments.pageId}
+        and w.actor_type = ${actor.type}
+        and w.actor_id = ${actor.id}
+        and w.created_at < ${pageComments.createdAt}
+    )
   )`;
 
   const rows = await getDatabase()
@@ -615,7 +626,7 @@ async function commentItems(scope: Scope): Promise<Draft[]> {
         or(ne(pageComments.authorType, actor.type), ne(pageComments.authorId, actor.id)),
         or(
           and(isNotNull(pageComments.parentId), inMyThread),
-          and(isNull(pageComments.parentId), onMyVersion),
+          and(isNull(pageComments.parentId), onMyPage),
         ),
       ),
     )

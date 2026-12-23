@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { rememberOrganization } from '@/lib/orgs/cookie';
 import { getMembership, getMembershipForUser, getWorkspaceBySlug } from '@/lib/workspace';
-import { attemptLogin } from '@/lib/login';
+import { attemptLogin, auditSignIn } from '@/lib/login';
 import { safeNext } from '@/lib/login-return';
 import { completeSecondStep } from '@/lib/members/two-factor';
 import type { CodeRefusal } from '@/lib/members/two-factor';
@@ -87,6 +87,7 @@ export async function signInCodeAction(_previous: CodeFormState, formData: FormD
     headers: new Headers(await headers()),
   });
   if (!result.ok) return { error: result.reason };
+  await auditSignIn(result.userId, 'two_step', new Headers(await headers()));
   return enter(result.userId, formData);
 }
 

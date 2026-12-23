@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
 import { apiJson, serviceErrorResponse, validationError } from '@/lib/api-response';
+import { searchFileNames } from '@/lib/files/service';
+import { fileAddress } from '@/lib/files/urls';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { searchPages } from '@/lib/pages/service';
 import { toSearchHitResource } from '@/lib/pages/serialize';
+import { listUnreviewed } from '@/lib/reviews/service';
 import { resolveSpaceParam, visibleSpaces } from '@/lib/spaces/access';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +22,10 @@ const querySchema = z.object({
 /**
  * Full-text search in one space (`?space=KEY`) or across every unarchived space
  * the caller can see.
+ *
+ * When no page has every word, `partial` is true and the results are pages that
+ * have some of them, or words spelled almost the same. `files` are the files
+ * whose name has every word.
  *
  * Archived pages are left out unless `archived=true`.
  *
@@ -52,7 +59,28 @@ export async function GET(request: Request) {
       includeArchived: parsed.data.archived === 'true',
     });
 
-    return apiJson({ query: parsed.data.q, results: hits.map(toSearchHitResource) }, auth.headers);
+    const [unreviewed, files] = await Promise.all([
+      listUnreviewed(auth.workspaceId, hits.map((hit) => hit.pageId)),
+      searchFileNames(auth.workspaceId, spaceIds, parsed.data.q, parsed.data.limit),
+    ]);
+
+    return apiJson(
+      {
+        query: parsed.data.q,
+        partial: hits.some((hit) => hit.partial),
+        results: hits.map((hit) => toSearchHitResource(hit, unreviewed.has(hit.pageId))),
+        files: files.map((file) => ({
+          file_id: file.id,
+          name: file.name,
+          folder: file.folder,
+          page_id: file.pageId,
+          bytes: file.byteSize,
+          url: fileAddress(file),
+          updated_at: file.updatedAt.toISOString(),
+        })),
+      },
+      auth.headers,
+    );
   } catch (error) {
     return serviceErrorResponse(error);
   }

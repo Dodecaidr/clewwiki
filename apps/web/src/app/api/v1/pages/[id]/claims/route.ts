@@ -76,11 +76,12 @@ export async function POST(request: Request, context: RouteContext) {
     });
 
     const space = await getSpaceById(auth.workspaceId, page.spaceId);
-    const body = toClaimResource(result.claim, {
-      space: space ?? undefined,
-      path: page.path,
-      title: page.title,
-    });
+    const body = {
+      ...toClaimResource(result.claim, { space: space ?? undefined, path: page.path, title: page.title }),
+      // Two agents on one token are one holder: this is how the second learns
+      // that the lease it was given is one it did not take.
+      extended: !result.created,
+    };
     return result.created ? apiCreated(body, auth.headers) : apiJson(body, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);

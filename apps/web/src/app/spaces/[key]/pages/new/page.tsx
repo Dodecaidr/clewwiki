@@ -2,7 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { PageForm } from '@/app/pages/page-form';
+import { NewPageForm } from '@/app/pages/new-page-form';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
@@ -64,8 +64,8 @@ export default async function NewSpacePage({
   const parentId = parents.some((entry) => entry.id === query.parent) ? (query.parent ?? '') : '';
 
   return (
-    <PageForm
-      mode="create"
+    <NewPageForm
+      userId={session.userId}
       spaceKey={space.key}
       cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
       parents={parents}

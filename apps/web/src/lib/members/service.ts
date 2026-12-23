@@ -3,7 +3,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 
 import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { agentTokens, customRoles, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
+import { agentTokens, customRoles, formerMembers, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
 import type { MembershipRole } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
@@ -610,13 +610,20 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
   await getDatabase().transaction(async (tx) => {
     const admins = await lockAndCountAdmins(tx, input.workspaceId);
     const [current] = await tx
-      .select({ role: memberships.role, email: users.email })
+      .select({ role: memberships.role, email: users.email, name: users.name })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(and(eq(memberships.workspaceId, input.workspaceId), eq(memberships.userId, input.userId)))
       .limit(1);
     if (!current) throw new MemberError('notFound');
     if (current.role === 'admin' && admins <= 1) throw new MemberError('lastAdmin');
+
+    // What they wrote stays under their name, and the name goes with the account.
+    const former = { workspaceId: input.workspaceId, userId: input.userId, name: current.name, removedAt: new Date() };
+    await tx
+      .insert(formerMembers)
+      .values(former)
+      .onConflictDoUpdate({ target: [formerMembers.workspaceId, formerMembers.userId], set: former });
 
     // An account in another organization too keeps existing there and only
     // leaves this one. Otherwise the account goes: the membership, sessions,
