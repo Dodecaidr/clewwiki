@@ -19,22 +19,6 @@ jobs:
     permissions:
       contents: read
 
-    services:
-      postgres:
-        # Same mirror rule as every other image in this repository.
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: clewwiki
-          POSTGRES_PASSWORD: clewwiki
-          POSTGRES_DB: clewwiki_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U clewwiki -d clewwiki_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     env:
       TEST_DATABASE_URL: postgres://clewwiki:clewwiki@localhost:5432/clewwiki_test
       # Build-time placeholders. No real secret is needed to compile, and none
@@ -49,6 +33,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Start PostgreSQL
+        # A step and not a `services:` entry, which can name one registry only.
+        run: |
+          set -eu
+          scripts/ci-pull-images.sh postgres:16
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=clewwiki -e POSTGRES_PASSWORD=clewwiki -e POSTGRES_DB=clewwiki_test \
+            public.ecr.aws/docker/library/postgres:16
+          for _ in $(seq 60); do
+            # Over TCP: the server that prepares the database listens on the socket only.
+            if docker exec postgres pg_isready -h 127.0.0.1 -U clewwiki -d clewwiki_test; then exit 0; fi
+            sleep 1
+          done
+          docker logs postgres
+          exit 1
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -153,6 +153,9 @@ jobs:
             # can also read; setting it exercises the configured path.
             echo "CLEWWIKI_SETUP_TOKEN=$(openssl rand -hex 24)"
           } > .env
+
+      - name: Pull the base images
+        run: scripts/ci-pull-images.sh postgres:16 node:22-slim
 
       - name: Build and start the stack
         run: docker compose up -d --build --wait --wait-timeout 300
