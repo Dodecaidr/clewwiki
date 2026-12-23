@@ -152,6 +152,9 @@ describe.skipIf(!probe.reachable)('two-step sign-in', () => {
     const setup = await two.startTwoStep(own(editor), editor.password);
     expect(setup.backupCodes).toHaveLength(10);
     expect(await code(two.confirmTwoStep(own(editor), wrongCode(setup.secret)))).toBe('code');
+    // Mistyped digits do not use up the tries at the password.
+    for (let i = 0; i < 8; i += 1) expect(await code(two.confirmTwoStep(own(editor), wrongCode(setup.secret)))).toBe('code');
+    expect((await two.startTwoStep(own(editor), editor.password)).secret).not.toBe(setup.secret);
     // Shown, not confirmed: signing in is as it was, so nobody locks themselves out half-way.
     expect(await two.getTwoStepState(editor.userId)).toEqual({ enabled: false, hasPassword: true });
     expect((await password(editor)).waiting).toBe(false);
@@ -181,7 +184,8 @@ describe.skipIf(!probe.reachable)('two-step sign-in', () => {
     const [first, next] = await two.renewBackupCodes(own(editor), editor.password);
     expect(await second(` ${first} `, (await password(editor)).cookie)).toEqual({ ok: true, userId: editor.userId });
     expect(await second(first ?? '', (await password(editor)).cookie)).toEqual({ ok: false, reason: 'code' });
-    expect(await second(next ?? '', (await password(editor)).cookie)).toEqual({ ok: true, userId: editor.userId });
+    // The hyphen may be left out.
+    expect(await second((next ?? '').replace('-', ''), (await password(editor)).cookie)).toEqual({ ok: true, userId: editor.userId });
   });
 
   it('refuses a code without the password step, and a forged cookie', async () => {
@@ -204,7 +208,7 @@ describe.skipIf(!probe.reachable)('two-step sign-in', () => {
         reasons.push(result.ok ? 'ok' : result.reason);
       }
     }
-    expect(reasons.slice(0, 6)).toEqual(['code', 'code', 'code', 'code', 'code', 'expired']);
+    expect(reasons.slice(0, 6)).toEqual(['code', 'code', 'code', 'code', 'code', 'tooMany']);
     expect(await second('nope-nope1', (await password(editor)).cookie)).toEqual({ ok: false, reason: 'locked' });
     await db
       .update(schema.twoFactors)

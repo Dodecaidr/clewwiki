@@ -90,10 +90,12 @@ session of the account ends, and you sign in with the new one. The account, and
 everything tied to it, stays as it was. An administrator with nobody to ask makes
 the link [on the server](deploy.md#recovering-the-last-administrator).
 
-**Two-step sign-in** is on the same account page. Scan the QR code with an
-authenticator app, put the ten backup codes somewhere other than your phone, and
-type the six digits the app shows: from then on the password alone does not sign
-you in. A backup code replaces the app once. On your own computer, tick **Do not
+**Two-step sign-in** is on the same account page. It takes an authenticator app:
+Passwords on an iPhone or a Mac, Google Authenticator, 2FAS, Aegis and others. Four
+steps follow the password: open the app, add clewwiki to it by the QR code or the
+key, save the ten backup codes somewhere other than your phone, and type the six
+digits the app shows. From then on the password alone does not sign you in. If the
+app's codes are refused, turn on automatic time on the phone. A backup code replaces the app once. On your own computer, tick **Do not
 ask on this device for 30 days**; changing the password ends that everywhere. If
 the phone and the codes are both gone, an administrator turns the second step off
 on **Members**. People who come in through the organization's single sign-on are

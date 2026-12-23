@@ -369,7 +369,7 @@ partly in place, the gap is named rather than implied away.
   sign-in takes five wrong codes and an account ten in a row, after which it is
   locked for fifteen minutes; a client gets thirty tries per quarter of an hour.
   Setting it up, renewing the codes and turning it off ask for the password
-  again. The secret and the backup codes are encrypted with
+  again; confirming the first code has ten tries of its own per quarter of an hour. The secret and the backup codes are encrypted with
   `BETTER_AUTH_SECRET`. A trusted device skips the code for 30 days, until the
   password changes. A password reset does not switch the second step off, so
   access to somebody's mailbox is not enough. An administrator can switch it off

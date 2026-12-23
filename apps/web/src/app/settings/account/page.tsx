@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
@@ -66,9 +67,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         </CardHeader>
         {twoStep.hasPassword ? (
           <CardBody className="grid gap-4">
+            <p className="text-sm">
+              <Link href="/guide#two-step" className="underline underline-offset-2">
+                {t('twoStepGuide')}
+              </Link>
+            </p>
             {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
             {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
-            {twoStep.enabled ? <TwoStepManage /> : <TwoStepSetup />}
+            {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
           </CardBody>
         ) : null}
       </Card>

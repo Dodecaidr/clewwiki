@@ -15,28 +15,8 @@ const pathSchema = z.string().min(1).max(400);
 const createSchema = z.object({ path: pathSchema }).strict();
 const moveSchema = z.object({ path: pathSchema, to: pathSchema }).strict();
 
-/** The space to change the folders of, once the caller has been let in. */
-async function open(request: Request, context: RouteContext, scopes: typeof WRITE_SCOPES | typeof DELETE_SCOPES) {
-  const auth = await authorizePagesRequest(request, scopes);
-  if (!auth.ok) return auth;
-  const key = spaceKeyParamSchema.safeParse((await context.params).key);
-  if (!key.success) return { ok: false as const, response: apiError(404, 'not_found', 'Space not found') };
-  const resolved = await resolveSpaceParam(auth.identity, key.data);
-  if (!resolved.ok) return resolved;
-  if (resolved.space.archivedAt !== null) {
-    return {
-      ok: false as const,
-      response: apiError(409, 'conflict', 'This space is archived and its folders stay as they are', {
-        space: resolved.space.key,
-      }),
-    };
-  }
-  return {
-    ok: true as const,
-    headers: auth.headers,
-    target: { workspaceId: auth.workspaceId, spaceId: resolved.space.id, actor: fileActorOf(auth.identity) },
-  };
-}
+const archived = (key: string) =>
+  apiError(409, 'conflict', 'This space is archived and its folders stay as they are', { space: key });
 
 async function bodyOf<T>(request: Request, schema: z.ZodType<T>) {
   let raw: unknown;
@@ -51,12 +31,19 @@ async function bodyOf<T>(request: Request, schema: z.ZodType<T>) {
 
 /** Makes an empty folder, with those above it. `409 name_taken` when it is there. */
 export async function POST(request: Request, context: RouteContext) {
+  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  if (!auth.ok) return auth.response;
+  const key = spaceKeyParamSchema.safeParse((await context.params).key);
+  if (!key.success) return apiError(404, 'not_found', 'Space not found');
+
   try {
-    const space = await open(request, context, WRITE_SCOPES);
-    if (!space.ok) return space.response;
+    const resolved = await resolveSpaceParam(auth.identity, key.data);
+    if (!resolved.ok) return resolved.response;
+    if (resolved.space.archivedAt !== null) return archived(resolved.space.key);
+    const target = { workspaceId: auth.workspaceId, spaceId: resolved.space.id, actor: fileActorOf(auth.identity) };
     const body = await bodyOf(request, createSchema);
     if (!body.ok) return body.response;
-    return apiCreated({ path: await createFolder({ ...space.target, path: body.data.path }) }, space.headers);
+    return apiCreated({ path: await createFolder({ ...target, path: body.data.path }) }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);
   }
@@ -64,12 +51,19 @@ export async function POST(request: Request, context: RouteContext) {
 
 /** Renames or moves a folder with everything in it: `to` is its whole new path. */
 export async function PATCH(request: Request, context: RouteContext) {
+  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  if (!auth.ok) return auth.response;
+  const key = spaceKeyParamSchema.safeParse((await context.params).key);
+  if (!key.success) return apiError(404, 'not_found', 'Space not found');
+
   try {
-    const space = await open(request, context, WRITE_SCOPES);
-    if (!space.ok) return space.response;
+    const resolved = await resolveSpaceParam(auth.identity, key.data);
+    if (!resolved.ok) return resolved.response;
+    if (resolved.space.archivedAt !== null) return archived(resolved.space.key);
+    const target = { workspaceId: auth.workspaceId, spaceId: resolved.space.id, actor: fileActorOf(auth.identity) };
     const body = await bodyOf(request, moveSchema);
     if (!body.ok) return body.response;
-    return apiJson({ path: await moveFolder({ ...space.target, ...body.data }) }, space.headers);
+    return apiJson({ path: await moveFolder({ ...target, ...body.data }) }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);
   }
@@ -77,13 +71,20 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 /** Deletes the folder `?path=` names; its files go to the trash. */
 export async function DELETE(request: Request, context: RouteContext) {
+  const auth = await authorizePagesRequest(request, DELETE_SCOPES);
+  if (!auth.ok) return auth.response;
+  const key = spaceKeyParamSchema.safeParse((await context.params).key);
+  if (!key.success) return apiError(404, 'not_found', 'Space not found');
+
   try {
-    const space = await open(request, context, DELETE_SCOPES);
-    if (!space.ok) return space.response;
+    const resolved = await resolveSpaceParam(auth.identity, key.data);
+    if (!resolved.ok) return resolved.response;
+    if (resolved.space.archivedAt !== null) return archived(resolved.space.key);
+    const target = { workspaceId: auth.workspaceId, spaceId: resolved.space.id, actor: fileActorOf(auth.identity) };
     const path = pathSchema.safeParse(new URL(request.url).searchParams.get('path'));
     if (!path.success) return validationError(path.error);
-    const { files } = await deleteFolder({ ...space.target, path: path.data });
-    return apiJson({ path: path.data, deleted: true, files_deleted: files }, space.headers);
+    const { files } = await deleteFolder({ ...target, path: path.data });
+    return apiJson({ path: path.data, deleted: true, files_deleted: files }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);
   }
