@@ -18,6 +18,7 @@ import type { SessionProvider } from './collab/provider';
 import type { ParsedMarkdown } from './markdown-bridge';
 import type { VisualEditorHandle } from './visual-editor';
 import { ImportDialog } from './import-dialog';
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { PageBody } from '@/components/page-body';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
@@ -282,7 +283,7 @@ export function BodyEditor({
           />
         </div>
       ) : (
-        <textarea
+        <MentionTextarea
           id="body"
           aria-label={t('body')}
           aria-describedby={`${hintId}${issues.length > 0 ? ` ${issuesId}` : ''}`}

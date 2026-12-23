@@ -521,17 +521,28 @@ function toPhrasing(nodes: JSONContent[]): PhrasingContent[] {
   return root.children;
 }
 
+/** The line of a block, without the spaces typed at its end: Markdown would have to spell them `&#x20;`. */
+function toLine(children: JSONContent[]): PhrasingContent[] {
+  const line = toPhrasing(children);
+  const last = line.at(-1);
+  if (last?.type === 'text') {
+    last.value = last.value.replace(/[ \t]+$/, '');
+    if (last.value === '') line.pop();
+  }
+  return line;
+}
+
 function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
   const children = node.content ?? [];
   switch (node.type) {
     case 'paragraph':
-      return children.length === 0 ? [] : [{ type: 'paragraph', children: toPhrasing(children) }];
+      return children.length === 0 ? [] : [{ type: 'paragraph', children: toLine(children) }];
     case 'heading':
       return [
         {
           type: 'heading',
           depth: Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1))) as 1 | 2 | 3 | 4 | 5 | 6,
-          children: toPhrasing(children),
+          children: toLine(children),
         },
       ];
     case 'blockquote': {
@@ -639,6 +650,14 @@ const calloutHandler: Handle = (node, _parent, state, info) => {
 };
 
 /**
+ * Text, with a mention written the way people and agents write one: `@[Ada
+ * Lovelace]`, not `@\\[Ada Lovelace]`. A bracket followed by `(` keeps its
+ * escape, because without it that would be a link.
+ */
+const textHandler: Handle = (node, _parent, state, info) =>
+  state.safe((node as { value: string }).value, info).replace(/@\\\[([^\]\n]{1,100})\](?![(:[])/g, '@[$1]');
+
+/**
  * Wraps the table serialiser so a delimiter row reads `| --- | :---: |`, the
  * way people and agents write it, rather than remark's one-dash minimum.
  */
@@ -693,7 +712,7 @@ function stringifyOptions(style: MarkdownStyle): StringifyOptions {
     closeAtx: false,
     ruleRepetition: 3,
     ruleSpaces: false,
-    handlers: { callout: calloutHandler } as unknown as StringifyOptions['handlers'],
+    handlers: { callout: calloutHandler, text: textHandler } as unknown as StringifyOptions['handlers'],
   };
 }
 

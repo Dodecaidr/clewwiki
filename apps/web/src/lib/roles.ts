@@ -4,12 +4,17 @@ import { AGENT_SCOPES, DEFAULT_AGENT_SCOPES } from './scopes';
 import type { AgentScope } from './scopes';
 
 /**
- * What the three roles mean, in one place.
+ * What the roles mean, in one place.
  *
  * - **viewer** reads. Pages, discussions, comments, history, exports, search,
  *   their own inbox and their own account — and nothing that writes.
  * - **editor** reads and writes content.
  * - **admin** also manages members, agent tokens, spaces and their settings.
+ *
+ * An organization can name roles of its own (`lib/members/custom-roles`). Each is
+ * a viewer or an editor with single permissions moved: a viewer who may comment
+ * (`canComment`), an editor who may not delete (`canDelete`), and the two an
+ * administrator can also give one person, creating spaces and connecting agents.
  *
  * The same three words describe a person inside one space (`roleInSpace`), where
  * they can only narrow what an editor does or let them run that space.
@@ -42,11 +47,14 @@ export function canWrite(role: MembershipRole): boolean {
  *
  * - `spaceIds` — the spaces they see (`null` for all);
  * - `writableSpaceIds` — the ones they may change (`null` for all);
+ * - `commentableSpaceIds` — where they may comment, if they may comment at all:
+ *   the spaces an editor in their place could change (`null` for all);
  * - `managedSpaceIds` — the ones they run without running the workspace.
  */
 export interface SpaceRights {
   spaceIds: string[] | null;
   writableSpaceIds: string[] | null;
+  commentableSpaceIds: string[] | null;
   managedSpaceIds: string[];
 }
 
@@ -79,6 +87,28 @@ export function canManageSpace(holder: RoleHolder, spaceId: string): boolean {
   return holder.role === 'admin' || (canWrite(holder.role) && holder.managedSpaceIds.includes(spaceId));
 }
 
+/** Takes part in comments and discussions somewhere, whether or not they write pages. */
+export function mayComment(holder: { role: MembershipRole; canComment: boolean }): boolean {
+  return canWrite(holder.role) || holder.canComment;
+}
+
+export function canCommentSpace(holder: RoleHolder & { canComment: boolean }, spaceId: string): boolean {
+  if (!mayComment(holder)) return false;
+  return holder.commentableSpaceIds === null || holder.commentableSpaceIds.includes(spaceId);
+}
+
+/**
+ * Deletes pages, files, images and skills, and takes a page out of a space. What
+ * they archive or edit can be undone by anybody who writes, so that stays.
+ */
+export function mayDelete(holder: { role: MembershipRole; canDelete: boolean }): boolean {
+  return holder.role === 'admin' || (canWrite(holder.role) && holder.canDelete);
+}
+
+export function canDeleteInSpace(holder: RoleHolder & { canDelete: boolean }, spaceId: string): boolean {
+  return mayDelete(holder) && canWriteSpace(holder, spaceId);
+}
+
 export function mayCreateSpaces(holder: { role: MembershipRole; canCreateSpaces: boolean }): boolean {
   return holder.role === 'admin' || (canWrite(holder.role) && holder.canCreateSpaces);
 }
@@ -88,10 +118,16 @@ export function mayConnectAgents(holder: { role: MembershipRole; canConnectAgent
 }
 
 /** The scopes a person can hand to an agent: never more than they hold themselves. */
-export function grantableScopes(holder: { role: MembershipRole; canCreateSpaces: boolean }): AgentScope[] {
+export function grantableScopes(holder: {
+  role: MembershipRole;
+  canCreateSpaces: boolean;
+  canDelete: boolean;
+}): AgentScope[] {
   if (!canWrite(holder.role)) return [...DEFAULT_AGENT_SCOPES];
   return AGENT_SCOPES.filter(
     (scope) =>
-      (scope !== 'audit:read' || holder.role === 'admin') && (scope !== 'spaces:create' || mayCreateSpaces(holder)),
+      (scope !== 'audit:read' || holder.role === 'admin') &&
+      (scope !== 'spaces:create' || mayCreateSpaces(holder)) &&
+      (scope !== 'pages:delete' || mayDelete(holder)),
   );
 }

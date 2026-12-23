@@ -456,11 +456,10 @@ were authorised when the stream opened. When who may see a space changes, its
 rooms are closed — unsaved text persisted first — and browsers reconnect and are
 authorised again.
 
-**Visibility, not roles.** Read-only membership would have to be enforced on
-every write path, one by one, and proving that none was missed is a different
-and larger problem than proving a lookup is guarded. Visibility covers the case
-people ask for first — a space the rest of the company should not see — and
-leaves roles as an addition rather than a rewrite.
+**Reading and writing are one lookup.** A person can read one space and write in
+the next. Write paths are not taught to ask: a caller about to change something
+is handed the shorter list of spaces it may change, and a space it only reads
+drops out of the lookup the way a hidden one does.
 
 ### Rules of a space, and its skills
 

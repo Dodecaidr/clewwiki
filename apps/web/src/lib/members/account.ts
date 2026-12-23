@@ -2,8 +2,8 @@ import 'server-only';
 
 import { randomBytes } from 'node:crypto';
 
-import { and, eq, isNull, ne } from 'drizzle-orm';
-import { memberships, passwordResets, users } from '@clewwiki/db';
+import { and, asc, eq, isNull, like, ne, sql } from 'drizzle-orm';
+import { accounts, memberships, passwordResets, users, verifications } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
 import { recordAudit } from '../audit';
@@ -22,19 +22,20 @@ import type { Admin } from './service';
  * one. Changing the password signs every other session out: whoever changes a
  * password because they think somebody else has it means exactly that.
  *
- * A *forgotten* password cannot be self-service here. Every "forgot password"
- * flow proves who is asking by sending something somewhere, and this product
- * sends nothing. So the proof is an administrator: they make a reset link for
- * a member and hand it over, as they do an invitation. It is built the same way
- * — shown once, stored as a hash, good once — and lives for a day. Using it
- * sets the password and signs every session of that account out; it does not
- * sign the visitor in, so the new password is proven by using it.
- *
- * The one account nobody can help is the last administrator's. That is what the
- * operator's access to the database is for, and `docs/deploy.md` says how.
+ * A *forgotten* password is set through a link, and the link has to reach the
+ * right person. Three things can vouch for that: an administrator, who makes it
+ * for a member and hands it over; the account's own mailbox, when the operator
+ * configured outgoing mail; and access to the server itself, where
+ * `clewwiki reset-password` prints one — which is how the last administrator
+ * gets back in (`docker/clewwiki.mjs`). All three are the same link: shown once,
+ * stored as a hash, good once. Using it sets the password and signs every
+ * session of that account out; it does not sign the visitor in, so the new
+ * password is proven by using it.
  */
 
 export const PASSWORD_RESET_TTL_MS = 24 * 60 * 60 * 1000;
+/** A link in a mailbox is used at once or not at all. */
+export const MAILED_RESET_TTL_MS = 60 * 60 * 1000;
 const MIN_PASSWORD = 12;
 const MAX_PASSWORD = 256;
 
@@ -46,7 +47,7 @@ declare global {
 }
 
 /** Five tries a quarter of an hour: a stolen session does not get to guess the password behind it. */
-function passwordChangeLimiter(): TokenBucketRateLimiter {
+export function passwordChangeLimiter(): TokenBucketRateLimiter {
   globalThis.__clewwikiPasswordChangeLimiter ??= new TokenBucketRateLimiter(5, 15 * 60);
   return globalThis.__clewwikiPasswordChangeLimiter;
 }
@@ -86,6 +87,13 @@ export async function changeOwnName(account: OwnAccount, rawName: string): Promi
   return name;
 }
 
+/** Every device that skips the second step has to do it again; see `./two-factor`. */
+export async function forgetTrustedDevices(userId: string): Promise<void> {
+  await getDatabase()
+    .delete(verifications)
+    .where(and(eq(verifications.value, userId), like(verifications.identifier, 'trust-device-%')));
+}
+
 export async function changeOwnPassword(
   account: OwnAccount,
   input: { currentPassword: string; newPassword: string },
@@ -102,6 +110,7 @@ export async function changeOwnPassword(
     // The library's error is not passed on: it is the same answer whatever was wrong.
     throw new MemberError('currentPassword');
   }
+  await forgetTrustedDevices(account.userId);
 
   await recordAudit({
     workspaceId: account.workspaceId,
@@ -125,7 +134,7 @@ export async function changeOwnPassword(
  * somebody who is nowhere else; an account that reaches further, or that runs
  * the instance, is the instance administrator's to help.
  */
-async function mayResetAccount(workspaceId: string, adminId: string, userId: string): Promise<boolean> {
+export async function mayResetAccount(workspaceId: string, adminId: string, userId: string): Promise<boolean> {
   const membership = await getMembership(adminId, workspaceId);
   if (membership?.role !== 'admin') return false;
   if (await isInstanceAdmin(adminId)) return true;
@@ -191,6 +200,78 @@ export async function createPasswordReset(
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* A reset link, sent to the account's own address                     */
+/* ------------------------------------------------------------------ */
+
+declare global {
+  var __clewwikiResetByAccount: TokenBucketRateLimiter | undefined;
+  var __clewwikiResetByClient: TokenBucketRateLimiter | undefined;
+}
+
+/** Three messages an hour to one mailbox, ten requests an hour from one client. */
+export function consumeResetRequest(account: string, client: string): boolean {
+  globalThis.__clewwikiResetByAccount ??= new TokenBucketRateLimiter(3, 60 * 60);
+  globalThis.__clewwikiResetByClient ??= new TokenBucketRateLimiter(10, 60 * 60);
+  globalThis.__clewwikiResetByAccount.prune();
+  globalThis.__clewwikiResetByClient.prune();
+  return (
+    globalThis.__clewwikiResetByClient.consume(client).allowed &&
+    globalThis.__clewwikiResetByAccount.consume(account).allowed
+  );
+}
+
+export function resetResetRequestLimits(): void {
+  globalThis.__clewwikiResetByAccount?.reset();
+  globalThis.__clewwikiResetByClient?.reset();
+}
+
+/**
+ * Makes a link for whoever has this address, to be sent there and nowhere else.
+ *
+ * Null when there is nobody to send one to: no such account, an account that is
+ * a member of nothing, or one without a password, which signs in through the
+ * organization's provider. The caller must not say which, or that it was null.
+ * An administrator's link that is still open stays open: asking costs nothing,
+ * so it must not take anything away from the person the account belongs to.
+ */
+export async function createMailedReset(
+  rawEmail: string,
+  now: Date = new Date(),
+): Promise<{ token: string; email: string; name: string } | null> {
+  const db = getDatabase();
+  const [account] = await db
+    .select({ id: users.id, email: users.email, name: users.name, workspaceId: memberships.workspaceId })
+    .from(users)
+    .innerJoin(memberships, eq(memberships.userId, users.id))
+    .innerJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, 'credential')))
+    .where(eq(sql`lower(${users.email})`, rawEmail.trim().toLowerCase()))
+    .orderBy(asc(memberships.createdAt))
+    .limit(1);
+  if (!account) return null;
+
+  const prefix = randomBytes(6).toString('base64url');
+  const secret = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(now.getTime() + MAILED_RESET_TTL_MS);
+  await db.insert(passwordResets).values({
+    workspaceId: account.workspaceId,
+    userId: account.id,
+    prefix,
+    tokenHash: hashTokenSecret(secret),
+    origin: 'email',
+    expiresAt,
+  });
+  await recordAudit({
+    workspaceId: account.workspaceId,
+    actorType: 'user',
+    actorId: account.id,
+    action: 'password_reset.requested',
+    target: account.id,
+    metadata: { expires_at: expiresAt.toISOString() },
+  });
+  return { token: `${TOKEN_LABEL}_${prefix}.${secret}`, email: account.email, name: account.name };
+}
+
 export interface OpenPasswordReset {
   id: string;
   workspaceId: string;
@@ -211,6 +292,7 @@ export async function findOpenPasswordReset(token: string, now: Date = new Date(
       workspaceId: passwordResets.workspaceId,
       userId: passwordResets.userId,
       createdBy: passwordResets.createdBy,
+      origin: passwordResets.origin,
       email: users.email,
       tokenHash: passwordResets.tokenHash,
       expiresAt: passwordResets.expiresAt,
@@ -227,7 +309,9 @@ export async function findOpenPasswordReset(token: string, now: Date = new Date(
   if (row.usedAt !== null || row.revokedAt !== null || row.expiresAt <= now) return null;
   // Checked again when the link is used: within its day the account may have
   // joined another organization, or its maker may have stopped being an administrator.
-  if (row.createdBy === null || !(await mayResetAccount(row.workspaceId, row.createdBy, row.userId))) return null;
+  if (row.origin === 'admin' && (row.createdBy === null || !(await mayResetAccount(row.workspaceId, row.createdBy, row.userId)))) {
+    return null;
+  }
   return { id: row.id, workspaceId: row.workspaceId, userId: row.userId, email: row.email };
 }
 
@@ -251,13 +335,32 @@ export async function completePasswordReset(input: { token: string; password: st
 
   try {
     const context = await auth.$context;
-    await context.internalAdapter.updatePassword(open.userId, await context.password.hash(input.password));
+    const hash = await context.password.hash(input.password);
+    const linked = await context.internalAdapter.findAccounts(open.userId);
+    if (linked.some((account) => account.providerId === 'credential')) {
+      await context.internalAdapter.updatePassword(open.userId, hash);
+    } else {
+      // Somebody who has only ever come in through single sign-on.
+      await context.internalAdapter.linkAccount({
+        userId: open.userId,
+        providerId: 'credential',
+        accountId: open.userId,
+        password: hash,
+      });
+    }
     await context.internalAdapter.deleteUserSessions(open.userId);
+    await forgetTrustedDevices(open.userId);
   } catch (error) {
     await db.update(passwordResets).set({ usedAt: null }).where(eq(passwordResets.id, open.id));
     console.error('[account] a password reset could not be completed', error);
     throw new MemberError('generic');
   }
+
+  // Whatever other links were out there were for the password that is gone.
+  await db
+    .update(passwordResets)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(passwordResets.userId, open.userId), isNull(passwordResets.usedAt), isNull(passwordResets.revokedAt)));
 
   await recordAudit({
     workspaceId: open.workspaceId,

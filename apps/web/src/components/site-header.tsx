@@ -5,14 +5,15 @@ import { signOutAction } from '@/app/actions';
 import { CreateMenu } from '@/components/create-menu';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { SearchBox } from '@/components/search-box';
+import { SignInLink } from '@/components/sign-in-link';
 import { SpacesMenu } from '@/components/spaces-menu';
 import { ViewSwitcher } from '@/components/view-switcher';
-import { buttonVariants } from '@/components/ui/button';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import { countUnread } from '@/lib/inbox/service';
 import { countPendingAccessRequests } from '@/lib/orgs/access';
 import { canWriteSpace, mayCreateSpaces } from '@/lib/roles';
+import { personHref } from '@/lib/people/urls';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { findSpaces } from '@/lib/spaces/visibility';
 import { isInstanceAdmin, listMembershipsForUser } from '@/lib/workspace';
@@ -253,9 +254,14 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               <div className={cn(menuPanel, 'right-0 w-64')}>
                 <p className="truncate px-2 pt-1 font-medium">{account.name}</p>
                 {session ? (
-                  <Link href="/settings/account" className={menuItem}>
-                    {t('account')}
-                  </Link>
+                  <>
+                    <Link href={personHref({ type: 'user', id: session.userId })} className={menuItem}>
+                      {t('myWork')}
+                    </Link>
+                    <Link href="/settings/account" className={menuItem}>
+                      {t('account')}
+                    </Link>
+                  </>
                 ) : null}
                 <div className={menuDivider} />
                 <div className="flex items-center justify-between gap-2 px-2 py-1">
@@ -280,9 +286,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               <span className="hidden sm:block">
                 <ViewSwitcher theme={view.theme} width={view.width} />
               </span>
-              <Link href="/login" className={buttonVariants({ size: 'sm' })}>
-                {t('signIn')}
-              </Link>
+              <SignInLink label={t('signIn')} />
             </>
           )}
         </nav>

@@ -233,6 +233,8 @@ export const users = pgTable('user', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  /** Signing in with the password asks for a second step; see `twoFactors`. */
+  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -277,9 +279,59 @@ export const verifications = pgTable('verification', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * The authenticator of an account. The secret and the backup codes are
+ * encrypted with `BETTER_AUTH_SECRET`, so a copy of the database alone is not
+ * the second step — and a changed secret makes them unreadable.
+ */
+export const twoFactors = pgTable(
+  'two_factor',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    /** False from the moment the QR code is shown until a code from the app is typed in. */
+    verified: boolean('verified').notNull().default(false),
+    failedVerificationCount: integer('failed_verification_count').notNull().default(0),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  },
+  (table) => [uniqueIndex('two_factor_user_key').on(table.userId)],
+);
+
 /* ------------------------------------------------------------------ */
 /* Application tables                                                  */
 /* ------------------------------------------------------------------ */
+
+/**
+ * A role an organization named for itself. It starts from one of the two that
+ * are not administrators and moves single permissions; what it cannot do is
+ * give anybody the running of the organization. The permissions are copied into
+ * every membership that holds the role, so that a check reads one row, and are
+ * copied again whenever the role changes.
+ */
+export const customRoles = pgTable(
+  'custom_roles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    base: membershipRole('base').$type<'editor' | 'viewer'>().notNull(),
+    canComment: boolean('can_comment').notNull(),
+    canDelete: boolean('can_delete').notNull(),
+    canCreateSpaces: boolean('can_create_spaces').notNull(),
+    canConnectAgents: boolean('can_connect_agents').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('custom_roles_workspace_name_key').on(table.workspaceId, sql`lower(${table.name})`),
+    check('custom_roles_base_not_admin', sql`${table.base} <> 'admin'`),
+  ],
+);
 
 /** Binds a human account to a workspace with a role. */
 export const memberships = pgTable(
@@ -300,6 +352,14 @@ export const memberships = pgTable(
      */
     canCreateSpaces: boolean('can_create_spaces').notNull().default(false),
     canConnectAgents: boolean('can_connect_agents').notNull().default(false),
+    /**
+     * Set only through a role the organization named itself: a viewer who may
+     * take part in comments and discussions, an editor who may not delete.
+     */
+    canComment: boolean('can_comment').notNull().default(false),
+    canDelete: boolean('can_delete').notNull().default(true),
+    /** The named role these permissions came from; `role` holds what it is based on. */
+    customRoleId: uuid('custom_role_id').references(() => customRoles.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -872,6 +932,29 @@ export const skills = pgTable(
     // Octets, not characters: the limit exists to bound what a response and a
     // written file carry, and a body of Cyrillic is twice its character count.
     check('skills_body_size', sql`octet_length(${table.body}) <= 262144`),
+  ],
+);
+
+/**
+ * What lies beside a skill's `SKILL.md`: references, templates, programs. They
+ * are replaced as a whole when a new archive is uploaded, and kept in the
+ * database because they are small — the limits are in `lib/skills/package`.
+ */
+export const skillFiles = pgTable(
+  'skill_files',
+  {
+    skillId: uuid('skill_id')
+      .notNull()
+      .references((): AnyPgColumn => skills.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    data: bytea('data').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.skillId, table.path] }),
+    check('skill_files_path_length', sql`char_length(${table.path}) between 1 and 400`),
+    check('skill_files_size', sql`${table.size} <= 1048576`),
   ],
 );
 
@@ -1548,6 +1631,8 @@ export const invitations = pgTable(
     /** Lower-cased. The account that accepts is created with exactly this address. */
     email: text('email').notNull(),
     role: membershipRole('role').notNull(),
+    /** A role the organization named, when that is what the invitation gives. */
+    customRoleId: uuid('custom_role_id').references(() => customRoles.id, { onDelete: 'set null' }),
     prefix: text('prefix').notNull().unique(),
     tokenHash: text('token_hash').notNull(),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -1585,6 +1670,12 @@ export const passwordResets = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     prefix: text('prefix').notNull().unique(),
     tokenHash: text('token_hash').notNull(),
+    /**
+     * How whoever holds the link was shown to own the account: an administrator
+     * vouched for them (`created_by`), the link went to the account's own
+     * address, or it was made by whoever runs the server.
+     */
+    origin: text('origin').$type<'admin' | 'email' | 'operator'>().notNull().default('admin'),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -1622,6 +1713,12 @@ export const mentions = pgTable(
     commentId: uuid('comment_id').references((): AnyPgColumn => pageComments.id, {
       onDelete: 'cascade',
     }),
+    /** A name in the text of a page: one row per page and person, moved on when the name is written again. */
+    pageId: uuid('page_id').references((): AnyPgColumn => pages.id, { onDelete: 'cascade' }),
+    /** The version that brought the name in; its author is who mentioned. */
+    pageVersion: integer('page_version'),
+    /** A name in a reviewer's note. */
+    reviewId: uuid('review_id').references((): AnyPgColumn => pageReviews.id, { onDelete: 'cascade' }),
     actorType: actorType('actor_type').notNull(),
     actorId: text('actor_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1630,10 +1727,13 @@ export const mentions = pgTable(
     index('mentions_actor_idx').on(table.workspaceId, table.actorType, table.actorId, table.createdAt),
     uniqueIndex('mentions_message_actor_key').on(table.messageId, table.actorType, table.actorId),
     uniqueIndex('mentions_comment_actor_key').on(table.commentId, table.actorType, table.actorId),
+    uniqueIndex('mentions_page_actor_key').on(table.pageId, table.actorType, table.actorId),
+    uniqueIndex('mentions_review_actor_key').on(table.reviewId, table.actorType, table.actorId),
     check(
       'mentions_one_source',
-      sql`(${table.messageId} is not null) <> (${table.commentId} is not null)`,
+      sql`num_nonnulls(${table.messageId}, ${table.commentId}, ${table.pageId}, ${table.reviewId}) = 1`,
     ),
+    check('mentions_page_version', sql`(${table.pageId} is null) = (${table.pageVersion} is null)`),
   ],
 );
 
@@ -1782,6 +1882,17 @@ export const devReleaseState = pgEnum('dev_release_state', ['planned', 'shipped'
  * whether each of them has reached the default branch yet. Shipping one
  * records when; what was in it stays attached.
  */
+/** One stream as it stood when its release was marked shipped. */
+export interface DevShippedItem {
+  stream_id: string;
+  title: string;
+  branch: string | null;
+  commit: string | null;
+  issue_keys: string[];
+  /** False for a stream the release went out without. */
+  included: boolean;
+}
+
 export const devReleases = pgTable(
   'dev_releases',
   {
@@ -1800,6 +1911,12 @@ export const devReleases = pgTable(
     notes: text('notes').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     shippedAt: timestamp('shipped_at', { withTimezone: true }),
+    /** The person who marked it shipped, and why it went out incomplete if it did. */
+    shippedBy: text('shipped_by'),
+    shipReason: text('ship_reason').notNull().default(''),
+    /** What went out, as it stood then. Null before shipping, and for releases shipped before this column. */
+    shippedItems: jsonb('shipped_items').$type<DevShippedItem[]>(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   },
   (table) => [uniqueIndex('dev_releases_space_name_key').on(table.spaceId, sql`lower(${table.name})`)],
 );

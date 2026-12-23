@@ -27,7 +27,7 @@ function tool(name: string) {
 }
 
 describe('tool surface', () => {
-  it('registers exactly the forty-one tools docs/mcp.md names', () => {
+  it('registers exactly the tools docs/mcp.md names', () => {
     expect(TOOLS.map((definition) => definition.name)).toEqual([
       'wiki.list_spaces',
       'wiki.create_space',
@@ -46,6 +46,7 @@ describe('tool surface', () => {
       'wiki.get_presence',
       'wiki.post_note',
       'wiki.list_discussions',
+      'wiki.list_names',
       'wiki.get_discussion',
       'wiki.open_discussion',
       'wiki.post_discussion_message',
@@ -73,7 +74,7 @@ describe('tool surface', () => {
       'wiki.get_stream',
       'wiki.update_stream',
     ]);
-    expect(TOOLS).toHaveLength(43);
+    expect(TOOLS).toHaveLength(44);
   });
 
   it('names every tool whose result carries text written by others', () => {
@@ -91,6 +92,7 @@ describe('tool surface', () => {
         'wiki.get_presence',
         'wiki.post_note',
         'wiki.list_discussions',
+        'wiki.list_names',
         'wiki.get_discussion',
         'wiki.list_changes',
         'wiki.get_review',
@@ -139,6 +141,7 @@ describe('tool surface', () => {
       'wiki.list_pages',
       'wiki.get_presence',
       'wiki.list_discussions',
+      'wiki.list_names',
       'wiki.get_discussion',
       'wiki.list_changes',
       'wiki.get_review',

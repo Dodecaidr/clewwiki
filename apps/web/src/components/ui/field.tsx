@@ -12,6 +12,8 @@ export function Input({ className, ...props }: ComponentProps<'input'>) {
       className={cn(
         'h-10 w-full rounded-(--radius-base) border border-input bg-card px-3 text-sm',
         'placeholder:text-muted-foreground disabled:opacity-60',
+        // A file field centres nothing by itself: its button and name sit at the top.
+        'file:mr-3 file:h-full file:cursor-pointer file:border-0 file:bg-transparent file:font-medium',
         className,
       )}
       {...props}

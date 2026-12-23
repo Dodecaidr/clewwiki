@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { mentionLinker } from '@/lib/mentions/service';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
@@ -55,7 +56,7 @@ export default async function StreamPage({ params }: { params: Promise<{ key: st
   const goalHtml =
     stream.goal.trim() === ''
       ? ''
-      : await renderMarkdown(stream.goal, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)));
+      : await renderMarkdown(stream.goal, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)), await mentionLinker(session.workspace.id));
   const writer = canWriteSpace(session, space.id) && space.archivedAt === null;
   const docs = docsPage && docsPage.deletedAt === null ? docsPage : null;
 
@@ -159,7 +160,7 @@ export default async function StreamPage({ params }: { params: Promise<{ key: st
                 issueKeys: stream.issueKeys,
                 releaseId: stream.releaseId,
               }}
-              releases={releases.filter((release) => release.state === 'planned' || release.id === stream.releaseId).map((release) => ({ id: release.id, name: release.name }))}
+              releases={releases.filter((release) => (release.state === 'planned' && release.cancelledAt === null) || release.id === stream.releaseId).map((release) => ({ id: release.id, name: release.name }))}
             />
           </CardBody>
         </Card>

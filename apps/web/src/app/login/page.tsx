@@ -52,7 +52,7 @@ export default async function LoginPage({
     <Card className="mx-auto max-w-md">
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
-          <CardTitle>{org ? t('titleOrg', { org: org.name }) : t('title')}</CardTitle>
+          <CardTitle as="h1">{org ? t('titleOrg', { org: org.name }) : t('title')}</CardTitle>
           <LanguageSwitcher />
         </div>
         <CardDescription>{t('intro')}</CardDescription>
@@ -62,6 +62,11 @@ export default async function LoginPage({
         {query.sso === 'denied' ? <Alert tone="error">{t('ssoDenied')}</Alert> : null}
         {query.sso === 'failed' ? <Alert tone="error">{t('ssoFailed')}</Alert> : null}
         <LoginForm org={org?.slug} next={query.next} />
+        <p className="text-sm">
+          <Link href="/forgot" className="underline underline-offset-2">
+            {t('forgot')}
+          </Link>
+        </p>
         {provider === null ? null : <SsoButton name={provider.name} />}
         <p className="text-xs text-muted-foreground">
           {registerHref ? (

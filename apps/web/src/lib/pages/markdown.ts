@@ -18,6 +18,8 @@ import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import type { Element, ElementContent, Nodes, Properties, Root } from 'hast';
 
+import { splitMentions } from '../mentions/parse';
+import type { MentionLinker } from '../mentions/service';
 import type { IssueLinker } from '../trackers/settings';
 
 /**
@@ -256,53 +258,74 @@ function rehypeBlockMarks() {
   };
 }
 
+/** Pieces of a text node: plain words, or a link to put in their place. */
+type TextPiece = { text: string; href?: string; className?: string; external?: boolean };
+
+/** Rewrites the text of a page into words and links. What is inside links, code and pre stays as written. */
+function linkText(tree: Root, cut: (value: string) => TextPiece[]): void {
+  const skip = new Set(['a', 'code', 'pre', 'script', 'style']);
+  const walk = (parent: Root | Element): void => {
+    parent.children = parent.children.flatMap((child): Root['children'] => {
+      if (child.type === 'element' && !skip.has(child.tagName)) walk(child);
+      if (child.type !== 'text') return [child];
+      const pieces = cut(child.value);
+      if (!pieces.some((piece) => piece.href !== undefined)) return [child];
+      return pieces.map((piece) =>
+        piece.href === undefined
+          ? { type: 'text', value: piece.text }
+          : {
+              type: 'element',
+              tagName: 'a',
+              properties: {
+                href: piece.href,
+                className: [piece.className ?? ''],
+                ...(piece.external ? { rel: ['noopener', 'noreferrer'] } : {}),
+              },
+              children: [{ type: 'text', value: piece.text }],
+            },
+      );
+    }) as typeof parent.children;
+  };
+  walk(tree);
+}
+
 /**
  * Turns issue keys in text — `MAC-42` — into links to the tracker that owns
  * them, from the organization's tracker settings. Runs after sanitising: the
  * links it adds are built here from an administrator's `https:` address, not
- * taken from the page. Text inside links, code and pre stays as written.
+ * taken from the page.
  */
 function rehypeIssueLinks() {
   return (tree: Root, file: { data: Record<string, unknown> }): void => {
     const linker = file.data.issueLinker as IssueLinker | undefined;
     if (!linker) return;
-    const skip = new Set(['a', 'code', 'pre', 'script', 'style']);
-
-    const walk = (parent: Root | Element): void => {
-      const next: Array<Root['children'][number]> = [];
-      let changed = false;
-      for (const child of parent.children) {
-        if (child.type === 'element') {
-          if (!skip.has(child.tagName)) walk(child);
-          next.push(child);
-          continue;
-        }
-        if (child.type !== 'text') {
-          next.push(child);
-          continue;
-        }
-        const value = child.value;
-        let last = 0;
-        for (const match of value.matchAll(new RegExp(linker.pattern.source, 'g'))) {
-          const key = match[0];
-          const href = linker.href(key);
-          if (!href || match.index === undefined) continue;
-          if (match.index > last) next.push({ type: 'text', value: value.slice(last, match.index) });
-          next.push({
-            type: 'element',
-            tagName: 'a',
-            properties: { href, className: ['issue-link'], rel: ['noopener', 'noreferrer'] },
-            children: [{ type: 'text', value: key }],
-          });
-          last = match.index + key.length;
-          changed = true;
-        }
-        if (last === 0) next.push(child);
-        else if (last < value.length) next.push({ type: 'text', value: value.slice(last) });
+    linkText(tree, (value) => {
+      const pieces: TextPiece[] = [];
+      let last = 0;
+      for (const match of value.matchAll(new RegExp(linker.pattern.source, 'g'))) {
+        const href = linker.href(match[0]);
+        if (!href) continue;
+        if (match.index > last) pieces.push({ text: value.slice(last, match.index) });
+        pieces.push({ text: match[0], href, className: 'issue-link', external: true });
+        last = match.index + match[0].length;
       }
-      if (changed) parent.children = next as typeof parent.children;
-    };
-    walk(tree);
+      if (last < value.length) pieces.push({ text: value.slice(last) });
+      return pieces;
+    });
+  };
+}
+
+/** Turns `@name` into a link to that person or agent, when there is one. After sanitising, as above. */
+function rehypeMentionLinks() {
+  return (tree: Root, file: { data: Record<string, unknown> }): void => {
+    const linker = file.data.mentionLinker as MentionLinker | undefined;
+    if (!linker) return;
+    linkText(tree, (value) =>
+      splitMentions(value).map((part) => {
+        const href = part.name === null ? null : linker(part.name);
+        return href === null ? { text: part.text } : { text: `@${part.name}`, href, className: 'mention-link' };
+      }),
+    );
   };
 }
 
@@ -349,6 +372,7 @@ function createProcessor(labels: RenderLabels) {
       .use(rehypeCallouts, labels)
       .use(rehypeBlockMarks)
       .use(rehypeIssueLinks)
+      .use(rehypeMentionLinks)
       .use(rehypeStringify)
       .freeze()
   );
@@ -379,10 +403,12 @@ export async function renderMarkdown(
   labels: RenderLabels = {},
   blockMarks?: BlockMarks,
   issueLinker?: IssueLinker | null,
+  mentionLinker?: MentionLinker | null,
 ): Promise<string> {
   const data: Record<string, unknown> = {};
   if (blockMarks) data.blockMarks = blockMarks;
   if (issueLinker) data.issueLinker = issueLinker;
+  if (mentionLinker) data.mentionLinker = mentionLinker;
   const file = await processorFor(labels).process(
     Object.keys(data).length > 0 ? { value: body, data } : body,
   );

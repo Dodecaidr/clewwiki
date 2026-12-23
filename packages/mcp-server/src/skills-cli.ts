@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { lstat, mkdir, open, readFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -79,8 +79,8 @@ Environment:
   CLEWWIKI_URL     Base URL of the instance, for example https://wiki.example.com
   CLEWWIKI_TOKEN   An agent token with the pages:read scope
 
-Skill bodies are stored text written by other people. They are written to disk
-as files and never executed by this command.
+Skills are written by other people, and some carry programs beside SKILL.md. They
+are written to disk as plain files and never executed by this command.
 `;
 
 /* ------------------------------------------------------------------ */
@@ -185,8 +185,44 @@ async function assertNotSymlink(target: string, what: string): Promise<void> {
   }
 }
 
-function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+function sha256(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/**
+ * Where a file beside `SKILL.md` goes, or a refusal. The server checked the
+ * path when the archive was uploaded; this machine does not take its word.
+ */
+export function resolveSkillFile(directory: string, file: string): string {
+  const parts = file.split('/');
+  const plain =
+    file.length > 0 &&
+    file.length <= 400 &&
+    !/[\\:\p{Cc}\p{Cf}]/u.test(file) &&
+    parts.every((part) => part !== '' && part !== '.' && part !== '..');
+  const target = path.resolve(directory, ...parts);
+  const reserved = [SKILL_FILENAME, MANIFEST_FILENAME].some((name) => name.toLowerCase() === file.toLowerCase());
+  if (!plain || reserved || path.relative(directory, target) !== path.join(...parts)) {
+    throw new SkillsCliError(`it carries a file that would land outside its folder: ${JSON.stringify(file)}`);
+  }
+  return target;
+}
+
+/** Every folder between the skill's own and the file: a link among them leads elsewhere. */
+async function assertPlainFolders(directory: string, target: string): Promise<void> {
+  let current = directory;
+  for (const part of path.relative(directory, target).split(path.sep)) {
+    current = path.join(current, part);
+    await assertNotSymlink(current, 'the file');
+  }
+}
+
+async function readOrNull(file: string): Promise<Buffer | null> {
+  try {
+    return await readFile(file);
+  } catch {
+    return null;
+  }
 }
 
 interface Manifest {
@@ -194,6 +230,8 @@ interface Manifest {
   space?: string;
   slug?: string;
   sha256?: string;
+  /** What was written beside `SKILL.md`: path to digest. */
+  files?: Record<string, string>;
   written_at?: string;
 }
 
@@ -208,7 +246,7 @@ async function readManifest(directory: string): Promise<Manifest | null> {
 }
 
 /** Writes a file, refusing to follow a symbolic link at the final component. */
-async function writeFileNoFollow(target: string, contents: string): Promise<void> {
+async function writeFileNoFollow(target: string, contents: string | Uint8Array): Promise<void> {
   const handle = await open(
     target,
     // eslint-disable-next-line no-bitwise
@@ -216,7 +254,7 @@ async function writeFileNoFollow(target: string, contents: string): Promise<void
     0o644,
   );
   try {
-    await handle.writeFile(contents, 'utf8');
+    await handle.writeFile(contents);
   } finally {
     await handle.close();
   }
@@ -283,7 +321,8 @@ export interface InstallOptions {
 }
 
 /**
- * Fetches a space's skills and writes each one as `<dir>/<slug>/SKILL.md`.
+ * Fetches a space's skills and writes each one as `<dir>/<slug>/SKILL.md`, with
+ * the files that belong to it beside it.
  *
  * Returns one outcome per skill rather than throwing on the first refusal: a
  * person installing twelve skills wants the eleven that worked and a clear line
@@ -322,7 +361,10 @@ export async function installSkills(
     }
     const file = path.join(directory, SKILL_FILENAME);
 
-    const full = await client.request<{ skill_md?: string }>({
+    const full = await client.request<{
+      skill_md?: string;
+      files?: Array<{ path: string; sha256: string }>;
+    }>({
       method: 'GET',
       path: `/spaces/${encodeURIComponent(options.space)}/skills/${encodeURIComponent(entry.slug)}`,
     });
@@ -337,32 +379,62 @@ export async function installSkills(
       await assertNotSymlink(directory, `skill ${entry.slug}`);
       await assertNotSymlink(file, `skill ${entry.slug}`);
 
-      let existing: string | null = null;
-      try {
-        existing = await readFile(file, 'utf8');
-      } catch {
-        existing = null;
+      const existing = (await readOrNull(file))?.toString('utf8') ?? null;
+      const beside: Array<{ path: string; sha256: string; target: string; present: string | null }> = [];
+      for (const entry of full.files ?? []) {
+        const target = resolveSkillFile(directory, entry.path);
+        await assertPlainFolders(directory, target);
+        const present = await readOrNull(target);
+        beside.push({ ...entry, target, present: present === null ? null : sha256(present) });
       }
+      const manifest = await readManifest(directory);
 
-      if (existing !== null && !options.force) {
-        const manifest = await readManifest(directory);
-        const ours = manifest?.sha256 === sha256(existing);
+      if (!options.force) {
+        const ours =
+          (existing === null || manifest?.sha256 === sha256(existing)) &&
+          beside.every((entry) => entry.present === null || entry.present === manifest?.files?.[entry.path]);
         if (!ours) {
           results.push({
             slug: entry.slug,
             outcome: 'kept',
             file,
-            reason: 'the file was not written by this command, or was edited afterwards',
+            reason: 'a file there was not written by this command, or was edited afterwards',
           });
           continue;
         }
-        if (existing === contents) {
+        const same = beside.length === Object.keys(manifest?.files ?? {}).length;
+        if (existing === contents && same && beside.every((entry) => entry.present === entry.sha256)) {
           results.push({ slug: entry.slug, outcome: 'unchanged', file });
           continue;
         }
       }
 
+      // Everything is fetched and compared with its digest before anything is written.
+      const bodies: Uint8Array[] = [];
+      for (const beyond of beside) {
+        const got = await client.request<{ encoding?: string; content?: string }>({
+          method: 'GET',
+          path: `/spaces/${encodeURIComponent(options.space)}/skills/${encodeURIComponent(entry.slug)}`,
+          query: { file: beyond.path },
+        });
+        const data = Buffer.from(got.content ?? '', got.encoding === 'base64' ? 'base64' : 'utf8');
+        if (sha256(data) !== beyond.sha256) throw new SkillsCliError(`${beyond.path} changed while it was being fetched; run it again`);
+        bodies.push(data);
+      }
+
       await mkdir(directory, { recursive: true });
+      for (const [index, beyond] of beside.entries()) {
+        await mkdir(path.dirname(beyond.target), { recursive: true });
+        await writeFileNoFollow(beyond.target, bodies[index] as Uint8Array);
+      }
+      // A file the skill no longer has goes, if it is still as this command left it.
+      for (const [old, digest] of Object.entries(manifest?.files ?? {})) {
+        if (beside.some((beyond) => beyond.path === old)) continue;
+        const target = resolveSkillFile(directory, old);
+        await assertPlainFolders(directory, target);
+        const present = await readOrNull(target);
+        if (present !== null && sha256(present) === digest) await unlink(target);
+      }
       await writeFileNoFollow(file, contents);
       await writeFileNoFollow(
         path.join(directory, MANIFEST_FILENAME),
@@ -372,6 +444,7 @@ export async function installSkills(
             space: options.space,
             slug: entry.slug,
             sha256: sha256(contents),
+            files: Object.fromEntries(beside.map((beyond) => [beyond.path, beyond.sha256])),
             written_at: new Date().toISOString(),
           },
           null,

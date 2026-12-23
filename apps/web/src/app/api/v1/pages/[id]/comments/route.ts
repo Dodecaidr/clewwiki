@@ -12,7 +12,7 @@ import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { toThreadResource } from '@/lib/comments/serialize';
 import { MAX_COMMENT_BYTES, listPageComments, openComment } from '@/lib/comments/service';
 import { consumeMessageBudget } from '@/lib/discussions/rate-limit';
-import { authorizePagesRequest, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest, authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { getPageById } from '@/lib/pages/service';
 
 export const dynamic = 'force-dynamic';
@@ -81,7 +81,7 @@ export async function GET(request: Request, context: RouteContext) {
  * It draws on the same per-actor message budget as discussion messages.
  */
 export async function POST(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);

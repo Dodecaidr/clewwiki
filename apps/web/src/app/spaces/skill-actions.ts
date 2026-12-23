@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { isPageServiceError } from '@/lib/pages/errors';
-import { canManageSpace } from '@/lib/roles';
+import { canManageSpace, mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { createSkill, deleteSkill, updateSkill } from '@/lib/skills/service';
 import { spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
@@ -176,7 +176,7 @@ export async function deleteSkillAction(
 
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
-  if (!canManageSpace(session, space.id)) return { error: 'forbidden' };
+  if (!canManageSpace(session, space.id) || !mayDelete(session)) return { error: 'forbidden' };
 
   try {
     await deleteSkill({

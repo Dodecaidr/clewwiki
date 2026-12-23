@@ -1,13 +1,17 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
-import { skills } from '@clewwiki/db';
+import { skillFiles, skills } from '@clewwiki/db';
 import type { ActorKind } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
+import type { DbExecutor } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { generateSegment, withNumericSuffix } from '../pages/slug';
+import type { SkillFile } from './package';
 import { assertSkillSlug, normalizeSkillInput } from './validate';
 
 /**
@@ -141,6 +145,58 @@ export async function getSkillBySlug(
   return row ?? null;
 }
 
+export interface SkillFileInfo {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+/** What lies beside a skill's `SKILL.md`, without the bytes. */
+export async function listSkillFiles(skillId: string, executor: DbExecutor = getDatabase()): Promise<SkillFileInfo[]> {
+  return executor
+    .select({ path: skillFiles.path, size: skillFiles.size, sha256: skillFiles.sha256 })
+    .from(skillFiles)
+    .where(eq(skillFiles.skillId, skillId))
+    .orderBy(asc(skillFiles.path));
+}
+
+export async function readSkillFiles(skillId: string): Promise<SkillFile[]> {
+  return getDatabase()
+    .select({ path: skillFiles.path, data: skillFiles.data })
+    .from(skillFiles)
+    .where(eq(skillFiles.skillId, skillId))
+    .orderBy(asc(skillFiles.path));
+}
+
+export async function readSkillFile(skillId: string, path: string): Promise<SkillFile | null> {
+  const [row] = await getDatabase()
+    .select({ path: skillFiles.path, data: skillFiles.data })
+    .from(skillFiles)
+    .where(and(eq(skillFiles.skillId, skillId), eq(skillFiles.path, path)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Puts these files in place of the stored ones. False when they are the same already. */
+async function replaceFiles(tx: DbExecutor, skillId: string, files: readonly SkillFile[]): Promise<boolean> {
+  const rows = files.map((file) => ({
+    skillId,
+    path: file.path,
+    data: file.data,
+    size: file.data.length,
+    sha256: createHash('sha256').update(file.data).digest('hex'),
+  }));
+  const signature = (list: ReadonlyArray<{ path: string; sha256: string }>): string =>
+    list
+      .map((entry) => `${entry.sha256} ${entry.path}`)
+      .sort()
+      .join('\n');
+  if (signature(rows) === signature(await listSkillFiles(skillId, tx))) return false;
+  await tx.delete(skillFiles).where(eq(skillFiles.skillId, skillId));
+  if (rows.length > 0) await tx.insert(skillFiles).values(rows);
+  return true;
+}
+
 /** Every tag in use in a space, most used first — what the filter offers. */
 export async function listSkillTags(workspaceId: string, spaceId: string): Promise<string[]> {
   const db = getDatabase();
@@ -169,6 +225,8 @@ export interface CreateSkillInput {
   version?: string | null;
   tags?: readonly string[];
   body?: string;
+  /** What lies beside `SKILL.md`. */
+  files?: readonly SkillFile[];
   /** The slug to use. Omit to generate it from the name and number it if taken. */
   slug?: string;
 }
@@ -215,6 +273,7 @@ export async function createSkill(input: CreateSkillInput): Promise<SkillRecord>
         })
         .returning(skillColumns);
       if (!created) throw new PageServiceError('conflict', 'The skill could not be created');
+      if (input.files) await replaceFiles(tx, created.id, input.files);
 
       await recordAudit(
         {
@@ -223,7 +282,12 @@ export async function createSkill(input: CreateSkillInput): Promise<SkillRecord>
           actorId: input.actor.id,
           action: 'skill.created',
           target: created.id,
-          metadata: { space: input.spaceKey, slug: created.slug, name: created.name },
+          metadata: {
+            space: input.spaceKey,
+            slug: created.slug,
+            name: created.name,
+            ...(input.files ? { files: input.files.length } : {}),
+          },
         },
         tx,
       );
@@ -273,6 +337,8 @@ export interface UpdateSkillInput {
   version?: string | null;
   tags?: readonly string[];
   body?: string;
+  /** Replaces everything beside `SKILL.md`; left out, the files stay as they are. */
+  files?: readonly SkillFile[];
   /** A new slug. The old one becomes free at once, like a moved page's path. */
   newSlug?: string;
 }
@@ -337,6 +403,8 @@ export async function updateSkill(input: UpdateSkillInput): Promise<SkillRecord>
         changes.slug = newSlug;
         changed.push('slug');
       }
+
+      if (input.files && (await replaceFiles(tx, current.id, input.files))) changed.push('files');
 
       if (changed.length === 0) return current;
 

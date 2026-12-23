@@ -35,7 +35,7 @@ export default async function SetupPage() {
     <Card className="mx-auto max-w-xl">
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
-          <CardTitle>{t('title')}</CardTitle>
+          <CardTitle as="h1">{t('title')}</CardTitle>
           <LanguageSwitcher />
         </div>
         <CardDescription>{t('intro')}</CardDescription>

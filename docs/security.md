@@ -59,7 +59,7 @@ partly in place, the gap is named rather than implied away.
   space, so a restricted token cannot read it at all, whatever its scopes.
   Issuing a restricted token requires at least one space of the same
   workspace. A space created later is not added to an existing restriction.
-  People are not restricted: roles are workspace-wide in this version. A
+  People have a role in each space as well; see below. A
   space's rules page and its skills are on the same footing: both endpoints
   answer `404` outside the list, and a space with no rules page answers `404`
   too, so the response does not distinguish "there are none" from "not for you".
@@ -71,14 +71,27 @@ partly in place, the gap is named rather than implied away.
   no post-install step. The front matter it does parse is a flat mapping of four
   known keys; anything else is refused with a `validation` error naming the
   field and the line, so a crafted document cannot reach a fuller YAML parser.
+  An uploaded archive is the exception: unknown fields are dropped and reported,
+  and the rest goes through the same parser.
+- **A skill archive is read with nothing in it trusted.** Refused: a name that
+  leaves the folder or clashes with another on a case-insensitive disk, a
+  symbolic link, a password, a wrong checksum, and any file that is neither
+  UTF-8 text nor a PNG, JPEG, GIF or WebP picture. Unpacking stops at the size
+  the entry declares, and the limits are 100 files, 1 MB each and 5 MB in all.
+  The archive is then searched for lines a person should read, and one with such
+  lines is saved only when a person names it by its SHA-256. An agent token gets
+  a refusal with the list. The search matches known patterns: an empty list does
+  not mean the skill is safe. A line that looks like a key is reported without
+  its text.
 - **The install command writes only inside its target directory.** A slug is
   held to lowercase words joined by single hyphens (the same pattern a CHECK
   constraint enforces on the column), the joined path is resolved and compared
   with the resolved target afterwards so nothing lands outside it even if a slug
   passed the pattern, and a path component that is a symbolic link is refused
   rather than followed — the final file is opened with `O_NOFOLLOW` as well, so
-  a link created between the check and the write does not win. A `SKILL.md` the
-  command did not write, or wrote and somebody edited afterwards, is left alone
+  a link created between the check and the write does not win. The same holds for
+  every file beside `SKILL.md`, whose digest is checked before anything is
+  written. A file the command did not write, or wrote and somebody edited afterwards, is left alone
   and reported unless `--force` is passed; the hash it compares against lives in
   a `.clewwiki-skill.json` written beside each file. Tests cover the escape
   refusal directly: `..`, `../evil`, `a/b`, an absolute path, a dotted name and
@@ -316,25 +329,55 @@ partly in place, the gap is named rather than implied away.
   from the screens that write, but that is a courtesy: every write is refused
   where it is made. Which spaces a viewer can *see* is the separate question it
   is for everybody — restricted spaces and their members.
+- **Named roles.** An organization's own role is a viewer or an editor with single
+  permissions moved, and the database refuses one based on an administrator. What
+  it allows is copied into the memberships that hold it, under a lock on them, so
+  every check reads one row. A viewer allowed to comment is let through
+  `authorizeCommentRequest` and `getCommenterSession` and through no other door:
+  the first is used by the endpoints that write comments, threads and messages,
+  and the guard test names every action that uses the second. An editor who may
+  not delete is refused `pages:delete` over REST and in each action that deletes,
+  and so are their agents. Audited: `role.created`, `role.updated`,
+  `role.deleted`.
 - **Passwords.** A member changes their own password by giving the current one,
   and the change signs every other session of the account out — whoever changes
   a password because somebody else may have it means exactly that. Attempts are
   limited to five per quarter of an hour per account, so a stolen session does
   not get to guess the password behind it, and a wrong current password gets
-  one answer whatever was wrong. A *forgotten* password cannot be self-service:
-  every such flow proves who is asking by sending something somewhere, and
-  nothing is sent from here. The proof is an administrator, who makes a **reset
-  link** for a member. It is built like an invitation — 256 random bits, shown
+  one answer whatever was wrong. A *forgotten* password is set through a **reset
+  link**, and somebody has to vouch for whoever holds it: an administrator, who
+  makes it for a member; the account's own mailbox, when the operator configured
+  mail; or access to the server, where `clewwiki reset-password` prints one. The
+  link is built like an invitation — 256 random bits, shown
   once, stored as a SHA-256, claimed by a conditional update so that it sets one
   password however often it is submitted — and lives for a day rather than a
-  week, because it opens an account that already holds something; making a new
-  one revokes the last. Using it sets the password and deletes every session of
-  that account. It does not sign the visitor in: the new password is proven by
-  using it. `/reset/…` is marked `noindex` and `no-referrer`. Audited as
-  `account.password_changed`, `account.renamed`, `password_reset.created` and
-  `password_reset.completed` — never with a password in the row. The one account
-  nobody else can help is the last administrator's; `docs/deploy.md` says how
-  the operator recovers it.
+  week, because it opens an account that already holds something; one that is
+  mailed or printed on the server lives for an hour. Asking for one by mail gets
+  the same answer whether or not the account exists, given before anything is
+  looked up; three an hour go to one address and ten to one client; and asking
+  does not revoke a link an administrator made. Mail goes only over TLS with the
+  server's certificate checked, unless the operator chose a relay without a
+  password. Making a link on Members or on the server revokes the earlier ones.
+  Using a link sets the password and deletes every session of that account. It
+  does not sign the visitor in: the new password is proven by using it. `/reset/…` is marked `noindex` and `no-referrer`. Audited as
+  `account.password_changed`, `account.renamed`, `password_reset.created`,
+  `password_reset.requested` and `password_reset.completed` — never with a
+  password in the row.
+- **Two-step sign-in.** Optional, per account: a six-digit code (TOTP) after the
+  password, or one of ten backup codes that work once each. A right password then
+  creates no session, only a signed cookie that lives for ten minutes. One
+  sign-in takes five wrong codes and an account ten in a row, after which it is
+  locked for fifteen minutes; a client gets thirty tries per quarter of an hour.
+  Setting it up, renewing the codes and turning it off ask for the password
+  again. The secret and the backup codes are encrypted with
+  `BETTER_AUTH_SECRET`. A trusted device skips the code for 30 days, until the
+  password changes. A password reset does not switch the second step off, so
+  access to somebody's mailbox is not enough. An administrator can switch it off
+  for a member under the same rule as for a reset link, and `clewwiki disable-2fa`
+  does it on the server. Single sign-on is not asked for a code. Agent tokens are
+  a separate credential and are not affected. Audited as `two_factor.enabled`,
+  `two_factor.disabled`, `two_factor.codes_renewed`, `two_factor.removed` and
+  `auth.code_failed`: somebody had the password and not the code.
 - **Cross-site requests.** Server actions carry Next.js's own origin check. REST
   calls authenticated by the session cookie that change state must come from
   the instance's origin (`Origin` equal to `BETTER_AUTH_URL`, or
@@ -471,13 +514,15 @@ partly in place, the gap is named rather than implied away.
   it, a deleted page takes its comments with it. The endpoint has no parameter
   naming another actor; the only row it writes is the caller's own read mark
   (`inbox_marks`). Mentions are the one stored item (`mentions`): who a name
-  meant has to be decided when it is written. A row is deleted with the message
-  or comment it belongs to, names only members and live tokens of the *same*
+  meant has to be decided when it is written. A row is deleted with the message,
+  comment, page or review it belongs to, names only members and live tokens of the *same*
   workspace, and is shown under the reader's visibility like everything else —
   mentioning somebody who cannot see a restricted space tells them nothing, not
   even that it happened. Ten names per text count, so a mention is not a
-  broadcast, and the list of names a form offers is the list of authors every
-  member already sees. `tests/space-visibility-guard.test.ts` fails if interface
+  broadcast. The names offered while typing are those who can open the space, for
+  somebody who can open it, without e-mail addresses. The page about a person is
+  read the same way: only work in the reader's spaces, and an id from another
+  organization answers `404` like one that does not exist. `tests/space-visibility-guard.test.ts` fails if interface
   code reads an inbox without passing `spaceIds`.
 - **Images from other sites.** Pages can also reference images by address.
   The Content-Security-Policy allows images from the instance itself
@@ -686,9 +731,6 @@ partly in place, the gap is named rather than implied away.
 - Per-page or per-path token scope — `resource:action` scopes, the space
   restriction, TTL, revocation and workspace binding already bound the blast
   radius of a leaked token without per-object access lists.
-- Per-space roles for people — accounts are admin or editor across the whole
-  workspace in this version; per-space permissions are the next step on the
-  roadmap.
 - A WAF, IDS, or full SIEM — excessive for a single-team self-hosted
   instance; the audit log, rate limiting, and reverse-proxy TLS already
   cover this threat model.

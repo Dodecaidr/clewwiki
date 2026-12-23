@@ -1,4 +1,4 @@
-import { scopesOfRole } from './roles';
+import { mayDelete, scopesOfRole } from './roles';
 import 'server-only';
 
 import { NextResponse } from 'next/server';
@@ -37,7 +37,11 @@ export interface UserIdentity {
   writableSpaceIds: string[] | null;
   /** The spaces they run without being an administrator of the workspace. */
   managedSpaceIds: string[];
+  /** Where they may comment, when `canComment` or their role lets them. */
+  commentableSpaceIds: string[] | null;
   canCreateSpaces: boolean;
+  canComment: boolean;
+  canDelete: boolean;
   /** Set once the identity has been narrowed: everything the caller can see. */
   readableSpaceIds?: string[] | null;
 }
@@ -173,6 +177,8 @@ async function authenticateSession(request: Request, options: AuthenticateOption
       workspaceId: workspace.id,
       workspace,
       canCreateSpaces: membership.canCreateSpaces,
+      canComment: membership.canComment,
+      canDelete: membership.canDelete,
       ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
     },
   };
@@ -298,7 +304,10 @@ export function requireScopes(
     // A person's role stands in for a scope list: everything, except for a
     // viewer, who is held to what a read-only token is held to.
     const granted = scopesOfRole(identity.role);
-    if (granted === null || hasAllScopes([...granted], required)) return null;
+    if (granted === null || hasAllScopes([...granted], required)) {
+      if (!required.includes('pages:delete') || mayDelete(identity)) return null;
+      return errorResponse(403, 'forbidden', 'Your role in this workspace does not allow deleting');
+    }
     return errorResponse(403, 'forbidden', 'Your role in this workspace is read-only');
   }
   if (hasAllScopes(identity.scopes, required)) return null;
@@ -344,6 +353,12 @@ export function requireSpace(identity: ApiIdentity, resourceSpaceId: string): Ne
  */
 export function narrowToWritable<T extends ApiIdentity>(identity: T): T {
   return { ...identity, spaceIds: identity.writableSpaceIds, readableSpaceIds: identity.spaceIds };
+}
+
+/** The same for a caller about to comment, who may be a viewer. An agent comments where it writes. */
+export function narrowToCommentable<T extends ApiIdentity>(identity: T): T {
+  if (identity.type === 'agent') return narrowToWritable(identity);
+  return { ...identity, spaceIds: identity.commentableSpaceIds, readableSpaceIds: identity.spaceIds };
 }
 
 /** True when a narrowed caller can read the space and is only refused the write. */

@@ -320,4 +320,127 @@ describe.skipIf(!probe.reachable)('mentions', () => {
     expect(response.status).toBe(201);
     expect(JSON.stringify(response.body)).toContain('"mentioned":[{"type":"agent","label":"backend-agent"}]');
   });
+
+  it('reaches somebody named in a page, once, until they are named again', async () => {
+    const actor = { type: 'user' as const, id: alice.userId };
+    const page = await pagesService.createPage({
+      workspaceId,
+      spaceId: openSpaceId,
+      actor,
+      title: 'Release plan',
+      body: `Intro.\n\nThe rollout is on @[${bobName()}].`,
+      kind: 'human',
+    });
+    const onPage = async (who: { type: 'user' | 'agent'; id: string }) =>
+      (await mentionsOf(who)).filter((item) => item.pageId === page.id);
+    const [first] = await onPage(asBob());
+    expect(first).toMatchObject({
+      title: 'Release plan',
+      by: { type: 'user', label: `admin ${suiteTag}` },
+      excerpt: `The rollout is on @[${bobName()}].`,
+      threadId: null,
+    });
+
+    const claims = await import('@/lib/claims/service');
+    const { claim } = await claims.acquireClaim({ workspaceId, pageId: page.id, actor: { ...actor, label: 'Alice' } });
+    let hash = page.contentHash;
+    const edit = async (body: string, origin?: 'restored') => {
+      const saved = await pagesService.updatePage({
+        workspaceId,
+        pageId: page.id,
+        actor,
+        claimId: claim.id,
+        baseContentHash: hash,
+        body,
+        origin,
+      });
+      hash = saved.contentHash;
+    };
+    const namedAt = async () =>
+      (await db.select({ version: schema.mentions.pageVersion }).from(schema.mentions).where(drizzle.eq(schema.mentions.pageId, page.id)));
+
+    // The name was already there: an edit around it is not a second call.
+    await edit(`Intro, longer.\n\nThe rollout is on @[${bobName()}].`);
+    expect(await namedAt()).toEqual([{ version: 1 }]);
+    // Taken out and brought back by restoring: still not news.
+    await edit('Intro.');
+    await edit(`The rollout is on @[${bobName()}].`, 'restored');
+    expect(await namedAt()).toEqual([{ version: 1 }]);
+    // Taken out and written again is.
+    await edit('Intro.');
+    await edit(`Over to @[${bobName()}].`);
+    expect(await namedAt()).toEqual([{ version: 6 }]);
+    expect((await onPage(asBob()))[0]?.excerpt).toBe(`Over to @[${bobName()}].`);
+    // Out of sight, out of the inbox.
+    expect((await mentionsOf(asBob(), [closedSpaceId])).some((item) => item.pageId === page.id)).toBe(false);
+  });
+
+  it('calls nobody from an imported page', async () => {
+    const page = await pagesService.createPage({
+      workspaceId,
+      spaceId: openSpaceId,
+      actor: { type: 'user', id: alice.userId },
+      title: 'Imported',
+      body: `@[${bobName()}] wrote this in 2019.`,
+      kind: 'human',
+      origin: 'import',
+    });
+    expect((await mentionsOf(asBob())).some((item) => item.pageId === page.id)).toBe(false);
+  });
+
+  it('reaches somebody named in a review note', async () => {
+    const reviews = await import('@/lib/reviews/service');
+    const page = await pagesService.createPage({
+      workspaceId,
+      spaceId: openSpaceId,
+      actor: asAgent(),
+      title: 'Written by an agent',
+      body: 'A first draft.',
+      kind: 'technical',
+    });
+    await reviews.acceptPageChanges({
+      workspaceId,
+      pageId: page.id,
+      reviewer: { id: alice.userId, label: 'Alice' },
+      headVersion: 1,
+      note: `Fine. @[${bobName()}] please link it from yours; thanks @backend-agent.`,
+    });
+    const mine = (await mentionsOf(asBob())).filter((item) => item.pageId === page.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ by: { type: 'user', label: 'Alice' }, title: 'Written by an agent' });
+    // The author hears of the decision, and does not hear of the same note twice.
+    const agents = (await inboxOf(asAgent())).items.filter((item) => item.pageId === page.id);
+    expect(agents.map((item) => item.kind)).toEqual(['review.decided']);
+  });
+
+  it('lists over REST whom a space can call, and only for those who see it', async () => {
+    const route = await import('@/app/api/v1/mentionable/route');
+    const key = async (id: string) =>
+      (await db.select({ key: schema.spaces.key }).from(schema.spaces).where(drizzle.eq(schema.spaces.id, id)))[0]?.key ?? '';
+    const ask = async (space: string | null, cookie?: string) =>
+      json(
+        await route.GET(
+          new Request(`${BASE}/api/v1/mentionable${space === null ? '' : `?space=${space}`}`, { headers: cookie ? { cookie } : {} }),
+        ),
+      );
+
+    const open = await ask(await key(openSpaceId), bob.cookie);
+    expect(open.status).toBe(200);
+    expect(open.body.mentionable).toEqual(
+      expect.arrayContaining([
+        { type: 'agent', id: agentId, name: 'backend-agent', mention: '@backend-agent', last_seen_at: null },
+        { type: 'user', id: bob.userId, name: bobName(), mention: `@[${bobName()}]` },
+      ]),
+    );
+    expect(JSON.stringify(open.body)).not.toContain(outsider.userId);
+    expect(JSON.stringify(open.body)).not.toContain('@example.test');
+
+    // Bob is not in the restricted space: not offered there, and told it does not exist.
+    const closed = await ask(await key(closedSpaceId), alice.cookie);
+    expect(closed.body.mentionable.map((entry: JsonRecord) => entry.id)).not.toContain(bob.userId);
+    expect((await ask(await key(closedSpaceId), bob.cookie)).status).toBe(404);
+    expect((await ask(await key(openSpaceId), outsider.cookie)).status).toBe(404);
+    expect((await ask(null, bob.cookie)).status).toBe(400);
+    expect((await ask(await key(openSpaceId))).status).toBe(401);
+  });
 });

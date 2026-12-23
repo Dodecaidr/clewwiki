@@ -50,6 +50,14 @@ export function releaseResource(release: ReleaseRecord): Record<string, unknown>
     due_on: release.dueOn,
     notes: release.notes,
     shipped_at: release.shippedAt?.toISOString() ?? null,
+    ...(release.shippedItems === null
+      ? {}
+      : {
+          ship_reason: release.shipReason,
+          shipped_items: release.shippedItems,
+          shipped_without: release.shippedItems.filter((item) => !item.included).map((item) => item.title),
+        }),
+    ...(release.cancelledAt === null ? {} : { cancelled_at: release.cancelledAt.toISOString() }),
   };
 }
 

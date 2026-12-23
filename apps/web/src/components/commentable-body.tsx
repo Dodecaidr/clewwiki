@@ -3,6 +3,7 @@
 import { useActionState, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { openCommentAction } from '@/app/spaces/comment-actions';
 import type { CommentFormState } from '@/app/spaces/comment-actions';
 import { PageBody } from '@/components/page-body';
@@ -179,7 +180,7 @@ export function CommentableBody({
           <label className="sr-only" htmlFor="comment-compose">
             {t('bodyLabel')}
           </label>
-          <textarea
+          <MentionTextarea
             id="comment-compose"
             name="body"
             required

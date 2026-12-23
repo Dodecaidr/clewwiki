@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { deleteImage, getImageAccess } from '@/lib/images/service';
+import { mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { canView } from '@/lib/spaces/visibility';
 
@@ -25,7 +26,7 @@ export async function deleteImageAction(
   formData: FormData,
 ): Promise<ImageActionState> {
   const session = await getWriterSession();
-  if (!session) return { error: 'forbidden' };
+  if (!session || !mayDelete(session)) return { error: 'forbidden' };
 
   const parsed = z.uuid().safeParse(formData.get('imageId'));
   if (!parsed.success) return { error: 'not_found' };

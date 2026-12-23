@@ -23,16 +23,40 @@ tagged.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
-- **Three more migrations.** `0025_search_languages` rebuilds the search index and
+- **Nine more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
-  pages and files that belong to a space.
+  pages and files that belong to a space; `0028_people` lets mentions belong to
+  pages and reviews; `0029_password_reset_origin` adds one column;
+  `0030_two_factor` adds a table and a column for two-step sign-in;
+  `0031_skill_files` adds a table for the files of a skill; `0032_releases` adds
+  four columns to releases; `0033_custom_roles` adds a table and columns for named
+  roles, and changes nobody's rights.
 - **Deleting a file no longer frees its space at once.**
   `DELETE /api/v1/files/{fileId}` puts it in the trash; somebody who runs the
   space deletes it for good there.
+- **Going back to 0.9.0** on the upgraded database needs one command first,
+  `clewwiki pre-rollback`, run in the `web` container. It takes away the rights
+  the older version would widen; see
+  [Upgrading](docs/deploy.md#upgrading).
 
 ### Added
 
+- **A page for each release**: what is in the way, what is merged, its notes and
+  its history. **Development** is now three lists: releases by date, all streams
+  with filters, and what has shipped.
+- **Shipping keeps a record.** A shipped release holds its contents as they stood
+  that day. Shipping without unmerged streams asks for a reason and moves them to
+  another release or to none. Whoever runs the space can put a release back to
+  planned, or cancel one.
+- **Release notes** with a draft made from the streams. The draft can also add
+  only what the notes do not mention yet. `PATCH /api/v1/releases/{id}` changes
+  them over REST; agents may write notes, not names or dates.
+- **Skills are uploaded as a ZIP**, with the files they refer to. Before saving,
+  the page lists the lines worth reading, such as programs, download-and-run
+  commands and hidden text, and a person confirms them; an agent can upload only
+  an archive with none. A skill is downloaded the same way, `skills install`
+  writes its files too, and `wiki.get_skill` reads one with `file`.
 - **A readable version history.** Versions are grouped by day with their author,
   the number of lines changed and an optional one-line note, and quick saves in a
   row fold into one line. Pick any two versions to compare, however old.
@@ -56,7 +80,27 @@ tagged.
 - **Pages are dragged in the tree**, under another page or into another order.
   **Move** does the same from two lists, without a mouse.
 - MCP: `wiki.place_page` and `wiki.archive_page`, and `space` with `folder` on
-  `wiki.list_files` and `wiki.upload_file` — 43 tools.
+  `wiki.list_files` and `wiki.upload_file`.
+- **`@` offers names while you type**, in comments, discussions, review notes and
+  both editor tabs: people and agents who can open the space. A mention in a page
+  or a review note now reaches the inbox too, and names in any alphabet work
+  without brackets. Over REST: `GET /api/v1/mentionable?space=KEY`.
+- **An agent can ask another agent and wait for the answer.** `wiki.list_names`
+  gives the names and when each agent was last here; `wait_seconds` on
+  `wiki.get_discussion` and `wiki.check_inbox` holds the call for up to 25 seconds;
+  `called` says who has answered and which agents have seen the question. A
+  discussion shows whom it is waiting for. 44 tools.
+- **A page about each person and agent**: what they are editing, their work of the
+  last 90 days by issue, and all their changes by day. Names in comments,
+  discussions, the history and **Members** lead there; yours is **My work**.
+- **Forgot your password?** on the sign-in page. With a mail server configured
+  (`SMTP_HOST` and `SMTP_FROM`), a link to choose a new one comes by mail; without
+  one, the page says whom to ask. `clewwiki reset-password <email>`, run in the
+  `web` container, prints such a link when the only administrator is locked out.
+- **Two-step sign-in**, for whoever wants it, under **Your account**: a code from an
+  authenticator app after the password, ten backup codes, and an option not to ask
+  on the same device for 30 days. An administrator can turn it off for somebody
+  who lost the phone; `clewwiki disable-2fa <email>` does it on the server.
 - **A page tree that folds.** It remembers what was open, filters by title, and
   works from the keyboard. On a phone it opens as a panel.
 - `Ctrl K` or `⌘K` opens search from any screen.
@@ -64,6 +108,10 @@ tagged.
   do there (write, only read, or not see it) and names people who get more or
   less, including somebody who runs that one space. Over REST: `default_role` on
   a space, and `members` with a `role` on `PUT …/members`.
+- **Named roles.** On **Members → Named roles** an administrator makes up to ten,
+  each based on Reader or Writer: a reader who may comment, a writer who may not
+  delete, with or without creating spaces and connecting agents. A change reaches
+  everybody who holds the role, and their agents.
 - **Two permissions besides the role**, given per person on **Members** and off
   until then: creating spaces, and connecting one's own agents. A token issued by
   somebody who is not an administrator lasts at most 90 days.
@@ -88,6 +136,15 @@ tagged.
 
 ### Fixed
 
+- The sign-in page no longer shows a second *Sign in* button in the header. It led to the
+  page already open, so a click did nothing.
+- **Agent tokens**, **Search** and **Who is working** are no longer wider than a phone's
+  screen.
+- Streams a release shipped without disappeared from every list, because they
+  stayed filed under it. They are shown among streams with no release again,
+  those of earlier releases included.
+- A reset link gives a password to somebody who has only signed in through the
+  organization's provider, instead of reporting success and changing nothing.
 - Search finds Russian words in any form, and treats *е* and *ё* as one letter.
 - Moving a page is part of its history, and reverting an agent's changes moves
   the page back too, unless the old path is taken.
@@ -110,6 +167,8 @@ tagged.
 
 - Tighter rules for page reviews, password reset links, invitations, sign-in attempts,
   repository addresses and the use of the instance's tokens.
+- Libraries with published advisories are updated: every critical and high one the
+  dependency audit reported is gone.
 
 ## [0.9.0] - 2026-10-05
 

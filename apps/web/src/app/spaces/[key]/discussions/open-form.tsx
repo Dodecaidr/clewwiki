@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { openDiscussionAction } from '@/app/spaces/discussion-actions';
 import type { DiscussionFormState } from '@/app/spaces/discussion-actions';
 import { Alert } from '@/components/ui/card';
@@ -62,7 +63,7 @@ export function OpenDiscussionForm({
       </Field>
 
       <Field label={t('firstMessageLabel')} htmlFor="discussion-body" hint={t('firstMessageHint')}>
-        <textarea
+        <MentionTextarea
           id="discussion-body"
           name="body"
           required

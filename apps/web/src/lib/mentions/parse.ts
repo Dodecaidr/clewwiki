@@ -2,8 +2,9 @@
  * Finding the names a text addresses.
  *
  * Two spellings. `@[Ada Lovelace]` takes any name, spaces included, and is what
- * a person's name needs. `@backend-agent` — letters, digits, `.`, `_`, `-` — is
- * what an agent's name usually is, and what people type without being told.
+ * a person's name needs. `@backend-agent` or `@Илья` — letters of any alphabet,
+ * digits, `.`, `_`, `-` — is what a one-word name takes, and what people type
+ * without being told.
  *
  * Code is skipped: `@Override` in a fence is Java, not a colleague. An e-mail
  * address is not a mention either, which is what the look-behind is for.
@@ -18,23 +19,38 @@ const MAX_NAME_LENGTH = 100;
 
 const FENCED = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
 const INLINE_CODE = /`[^`\n]*`/g;
-const BRACKETED = /(?<![\w@])@\[([^\]\n]{1,100})\]/g;
-const BARE = /(?<![\w@[])@([A-Za-z0-9][A-Za-z0-9._-]{0,62}[A-Za-z0-9]|[A-Za-z0-9])/g;
+/** One pattern for both spellings: the first group is a bracketed name, the second a bare one. */
+const MENTION =
+  /(?<![\p{L}\p{N}_@])@(?:\[([^\]\n]{1,100})\](?!\()|([\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?))/gu;
+/** The editor writes `@\[Ada\]` and `docs\_bot`: in Markdown those are the same characters. */
+const MARKDOWN_ESCAPE = /\\([[\]_.*~-])/g;
+
+export interface MentionPart {
+  text: string;
+  /** The name this part addresses, or null for the words around it. */
+  name: string | null;
+}
+
+/** A text cut into the names it addresses and everything between them, nothing lost. */
+export function splitMentions(text: string): MentionPart[] {
+  const parts: MentionPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(MENTION)) {
+    if (match.index > last) parts.push({ text: text.slice(last, match.index), name: null });
+    parts.push({ text: match[0], name: (match[1] ?? match[2] ?? '').trim() });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), name: null });
+  return parts;
+}
 
 /** The names a text mentions, as written, once each, in the order they appear. */
 export function parseMentions(text: string): string[] {
-  const prose = text.replace(FENCED, '\n').replace(INLINE_CODE, ' ');
-  const found: Array<{ index: number; name: string }> = [];
-  for (const match of prose.matchAll(BRACKETED)) {
-    found.push({ index: match.index, name: (match[1] ?? '').trim() });
-  }
-  for (const match of prose.matchAll(BARE)) {
-    found.push({ index: match.index, name: match[1] ?? '' });
-  }
-
+  const prose = text.replace(FENCED, '\n').replace(INLINE_CODE, ' ').replace(MARKDOWN_ESCAPE, '$1');
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const { name } of found.sort((a, b) => a.index - b.index)) {
+  for (const { name } of splitMentions(prose)) {
+    if (name === null) continue;
     const key = mentionKey(name);
     if (name === '' || name.length > MAX_NAME_LENGTH || seen.has(key)) continue;
     seen.add(key);
@@ -51,5 +67,5 @@ export function mentionKey(name: string): string {
 
 /** How to write a mention of this name: bare when it can be, bracketed when it has to be. */
 export function mentionSyntax(name: string): string {
-  return /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/.test(name) ? `@${name}` : `@[${name}]`;
+  return /^[\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?$/u.test(name) ? `@${name}` : `@[${name}]`;
 }

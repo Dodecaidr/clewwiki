@@ -6,7 +6,8 @@ import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PutAwayActions } from '@/components/put-away-actions';
 import { loginHref } from '@/lib/login-href';
 import { listTrash, MAX_PUT_AWAY } from '@/lib/pages/places';
-import { canManageSpace, canWriteSpace } from '@/lib/roles';
+import { canWriteSpace } from '@/lib/roles';
+import { mayPurge } from '@/lib/trash';
 import { getSessionContext } from '@/lib/session';
 import { spaceHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -26,7 +27,7 @@ export default async function SpaceTrashPage({ params }: { params: Promise<{ key
   if (!space) notFound();
   const canWrite = space.archivedAt === null && canWriteSpace(session, space.id);
   if (!canWriteSpace(session, space.id)) redirect(spaceHref(space.key));
-  const canPurge = canManageSpace(session, space.id);
+  const canPurge = mayPurge(session, space.id);
 
   const t = await getTranslations('putAway');
   const ts = await getTranslations('spaces');

@@ -40,7 +40,7 @@ const mutations: Mutation[] = routesUnder(root).flatMap((file) => {
 
 /** The gates that answer "may this caller write here?". */
 const GATES =
-  /authorizePagesRequest\(\s*request,\s*(WRITE_SCOPES|DELETE_SCOPES)|authorizeImportRequest\(|isSpaceManager\(|isWorkspaceAdmin\(|mayRestore\(|refuseSpaceCreation\(|await gate\(request/;
+  /authorizePagesRequest\(\s*request,\s*(WRITE_SCOPES|DELETE_SCOPES)|authorizeCommentRequest\(|authorizeImportRequest\(|isSpaceManager\(|isWorkspaceAdmin\(|mayRestore\(|refuseSpaceCreation\(|await gate\(request/;
 
 /** The checks that answer "and is the thing being changed in such a space?". */
 const SPACE_CHECKS =
@@ -69,6 +69,19 @@ describe('REST handlers that change something', () => {
   it('all ask whether the caller may write there', () => {
     const ungated = mutations.filter((mutation) => !GATES.test(mutation.source)).map((mutation) => mutation.name);
     expect(ungated.sort()).toEqual(Object.keys(OPEN_TO_READERS).sort());
+  });
+
+  it('lets a role that only comments through where something is said, and nowhere else', () => {
+    const open = mutations.filter((mutation) => /authorizeCommentRequest\(/.test(mutation.source)).map((mutation) => mutation.name);
+    expect(open.sort()).toEqual([
+      'DELETE comments/[commentId]',
+      'DELETE discussions/[id]',
+      'PATCH comments/[commentId]',
+      'POST comments/[commentId]/replies',
+      'POST discussions/[id]/messages',
+      'POST pages/[id]/comments',
+      'POST spaces/[key]/discussions',
+    ]);
   });
 
   it('all check the space of what they change', () => {

@@ -342,6 +342,70 @@ describe.skipIf(!probe.reachable)('inbox', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('lets an agent call another by name, see that it was read, and wait for the answer', async () => {
+    const { generateAgentToken } = await import('@/lib/agent-token-crypto');
+    const route = await import('@/app/api/v1/discussions/[id]/route');
+    const names = await import('@/app/api/v1/mentionable/route');
+    const made = generateAgentToken();
+    const [row] = await db
+      .insert(schema.agentTokens)
+      .values({ workspaceId, name: 'gateway-agent', prefix: made.prefix, tokenHash: made.tokenHash, scopes: ['pages:read'] })
+      .returning({ id: schema.agentTokens.id });
+    const gateway = { type: 'agent' as const, id: row?.id ?? '', label: 'gateway-agent' };
+    const asker = { headers: { Authorization: `Bearer ${agentToken}` } };
+    const callee = { headers: { Authorization: `Bearer ${made.token}` } };
+    const [space] = await db.select().from(schema.spaces).where(drizzle.eq(schema.spaces.id, openSpaceId));
+
+    const listed = await json(await names.GET(new Request(`${BASE}/api/v1/mentionable?space=${space?.key}`, asker)));
+    const byName = (name: string) => listed.body['mentionable'].find((entry: JsonRecord) => entry['name'] === name);
+    expect(byName('gateway-agent')).toMatchObject({ type: 'agent', mention: '@gateway-agent', last_seen_at: null });
+    expect(byName('backend-agent')['last_seen_at']).toEqual(expect.any(String));
+
+    // The other agent is already listening when the question comes.
+    const listening = inboxRoute.GET(new Request(`${BASE}/api/v1/inbox?unread=true&wait=20`, callee));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const opened = await discussions.openDiscussion({
+      workspaceId,
+      spaceId: openSpaceId,
+      actor: asAgent(),
+      title: 'Cookie name',
+      body: '@gateway-agent does the gateway read the session cookie?',
+    });
+    const heard = await json(await listening);
+    expect(heard.body['items'][0]).toMatchObject({ kind: 'mention', discussion_id: opened.discussion.id });
+
+    const thread = async (query = '') =>
+      json(
+        await route.GET(new Request(`${BASE}/api/v1/discussions/${opened.discussion.id}${query}`, asker), {
+          params: Promise.resolve({ id: opened.discussion.id }),
+        }),
+      );
+    expect((await thread()).body['called']).toEqual([
+      { type: 'agent', label: 'gateway-agent', message_id: opened.message.id, answered: false, seen: false },
+    ]);
+    await inbox.markInboxRead(workspaceId, { type: 'agent', id: gateway.id });
+    expect((await thread()).body['called'][0]).toMatchObject({ answered: false, seen: true });
+
+    const started = Date.now();
+    const waiting = thread(`?wait=20&after=${opened.message.id}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await discussions.postDiscussionMessage({
+      workspaceId,
+      discussionId: opened.discussion.id,
+      actor: gateway,
+      body: 'It does. Rename it here first.',
+    });
+    const answered = await waiting;
+    expect(answered.body['messages']).toHaveLength(2);
+    expect(answered.body['called'][0]).toMatchObject({ answered: true, seen: true });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    // Already there: no waiting at all.
+    const again = Date.now();
+    await thread(`?wait=20&after=${opened.message.id}`);
+    expect(Date.now() - again).toBeLessThan(1_500);
+    expect((await thread('?wait=600')).status).toBe(400);
+  }, 30_000);
+
   it('is nobody else\'s: another workspace sees none of it, and no session sees nothing', async () => {
     const theirs = await json(
       await inboxRoute.GET(new Request(`${BASE}/api/v1/inbox?unread=false`, { headers: { cookie: outsider.cookie } })),

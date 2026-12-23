@@ -2,10 +2,11 @@ import 'server-only';
 
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { devReleases, devStreams, discussions, pages } from '@clewwiki/db';
-import type { DevStreamBranch, Workspace } from '@clewwiki/db';
+import type { DevShippedItem, DevStreamBranch, Workspace } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
+import type { DbExecutor } from '../db';
 import { PageServiceError } from '../pages/errors';
 import { createPage, getPageById } from '../pages/service';
 import type { PageActor } from '../pages/service';
@@ -61,6 +62,10 @@ export interface ReleaseRecord {
   notes: string;
   createdAt: Date;
   shippedAt: Date | null;
+  shippedBy: string | null;
+  shipReason: string;
+  shippedItems: DevShippedItem[] | null;
+  cancelledAt: Date | null;
 }
 
 const streamColumns = {
@@ -88,6 +93,10 @@ const releaseColumns = {
   notes: devReleases.notes,
   createdAt: devReleases.createdAt,
   shippedAt: devReleases.shippedAt,
+  shippedBy: devReleases.shippedBy,
+  shipReason: devReleases.shipReason,
+  shippedItems: devReleases.shippedItems,
+  cancelledAt: devReleases.cancelledAt,
 };
 
 /* ------------------------------------------------------------------ */
@@ -100,14 +109,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function cleanTitle(raw: string): string {
   const title = raw.trim().replace(/\s+/g, ' ');
-  if (title === '' || title.length > 120) throw new PageServiceError('validation', 'A stream title is 1 to 120 characters');
+  if (title === '' || title.length > 120) throw new PageServiceError('validation', 'A stream title is 1 to 120 characters', { reason: 'stream_title' });
   return title;
 }
 
 function cleanRef(raw: string | null | undefined): string | null {
   const ref = (raw ?? '').trim();
   if (ref === '') return null;
-  if (ref.length > 200 || !isSafeRef(ref)) throw new PageServiceError('validation', `Unsupported branch name: ${ref}`);
+  if (ref.length > 200 || !isSafeRef(ref)) throw new PageServiceError('validation', `Unsupported branch name: ${ref}`, { reason: 'branch_name' });
   return ref;
 }
 
@@ -120,7 +129,7 @@ function cleanGoal(raw: string | undefined): string {
 function cleanKeys(raw: readonly string[] | undefined): string[] {
   const keys = [...new Set((raw ?? []).map((key) => key.trim().toUpperCase()).filter(Boolean))];
   if (keys.length > 50 || !keys.every((key) => ISSUE_KEY.test(key))) {
-    throw new PageServiceError('validation', 'Issue keys look like MAC-42; at most 50');
+    throw new PageServiceError('validation', 'Issue keys look like MAC-42; at most 50', { reason: 'issue_keys' });
   }
   return keys;
 }
@@ -128,7 +137,7 @@ function cleanKeys(raw: readonly string[] | undefined): string[] {
 function cleanReleaseName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, ' ');
   if (!RELEASE_NAME.test(name)) {
-    throw new PageServiceError('validation', 'A release name is up to 40 letters, digits, spaces, dots, dashes or pluses');
+    throw new PageServiceError('validation', 'A release name is up to 40 letters, digits, spaces, dots, dashes or pluses', { reason: 'release_name' });
   }
   return name;
 }
@@ -164,6 +173,15 @@ export async function listReleases(workspaceId: string, spaceId: string): Promis
   return rows as ReleaseRecord[];
 }
 
+export async function getRelease(workspaceId: string, releaseId: string): Promise<ReleaseRecord | null> {
+  const [row] = await getDatabase()
+    .select(releaseColumns)
+    .from(devReleases)
+    .where(and(eq(devReleases.workspaceId, workspaceId), eq(devReleases.id, releaseId)))
+    .limit(1);
+  return (row as ReleaseRecord | undefined) ?? null;
+}
+
 /** Open problems — discussions — per stream. */
 export async function countOpenProblems(workspaceId: string, streamIds: string[]): Promise<Map<string, number>> {
   if (streamIds.length === 0) return new Map();
@@ -178,7 +196,10 @@ export async function countOpenProblems(workspaceId: string, streamIds: string[]
 }
 
 /** Every issue key a stream carries: listed by hand, in its branch name, its title or its goal. */
-export function streamIssueKeys(stream: StreamRecord, workspace: Pick<Workspace, 'settings'>): string[] {
+export function streamIssueKeys(
+  stream: Pick<StreamRecord, 'ref' | 'title' | 'goal' | 'issueKeys'>,
+  workspace: Pick<Workspace, 'settings'>,
+): string[] {
   const trackers = readTrackers(workspace);
   const found = findIssueKeys([stream.ref ?? '', stream.title, stream.goal].join('\n'), trackers);
   return [...new Set([...stream.issueKeys, ...found])];
@@ -189,7 +210,19 @@ export function isMerged(stream: StreamRecord): boolean {
   return stream.state === 'merged' || stream.branch?.merged === true;
 }
 
+/** Marked merged by a person while the repository, as last read, does not say so. */
+export function isMergedByHand(stream: StreamRecord): boolean {
+  return stream.state === 'merged' && stream.branch !== null && !stream.branch.merged;
+}
+
+/** When the space's branches were last read, or null if they never were. */
+export function lastSyncedAt(streams: readonly StreamRecord[]): Date | null {
+  const latest = Math.max(...streams.map((stream) => Date.parse(stream.branch?.synced_at ?? '')).filter(Number.isFinite));
+  return Number.isFinite(latest) ? new Date(latest) : null;
+}
+
 export interface DevelopmentOverview {
+  /** Planned and shipped. A cancelled release holds no streams and is not listed. */
   releases: Array<{ release: ReleaseRecord; streams: StreamRecord[]; missing: StreamRecord[] }>;
   /** In the default branch, with no release to say when it ships. */
   mergedUnreleased: StreamRecord[];
@@ -205,13 +238,16 @@ export function buildOverview(streams: StreamRecord[], releases: ReleaseRecord[]
     if (stream.releaseId) byRelease.set(stream.releaseId, [...(byRelease.get(stream.releaseId) ?? []), stream]);
   }
   const live = (stream: StreamRecord) => stream.state !== 'dropped';
+  const shipped = new Set(releases.filter((release) => release.state === 'shipped').map((release) => release.id));
+  // Not merged, in a release that is already out: no release is waiting for it.
+  const waitsForNothing = (stream: StreamRecord) => !stream.releaseId || shipped.has(stream.releaseId);
   return {
-    releases: releases.map((release) => {
+    releases: releases.filter((release) => release.cancelledAt === null).map((release) => {
       const included = (byRelease.get(release.id) ?? []).filter(live);
       return { release, streams: included, missing: included.filter((stream) => !isMerged(stream)) };
     }),
     mergedUnreleased: streams.filter((stream) => live(stream) && isMerged(stream) && !stream.releaseId),
-    unplanned: streams.filter((stream) => !stream.releaseId && (OPEN_STATES as readonly string[]).includes(stream.state) && !isMerged(stream)),
+    unplanned: streams.filter((stream) => waitsForNothing(stream) && (OPEN_STATES as readonly string[]).includes(stream.state) && !isMerged(stream)),
     closed: streams.filter((stream) => stream.state === 'dropped'),
   };
 }
@@ -223,19 +259,26 @@ export function buildOverview(streams: StreamRecord[], releases: ReleaseRecord[]
 async function requireSpace(workspaceId: string, spaceId: string): Promise<SpaceRecord> {
   const space = await getSpaceById(workspaceId, spaceId);
   if (!space) throw new PageServiceError('not_found', 'Space not found');
-  if (space.archivedAt !== null) throw new PageServiceError('conflict', 'This space is archived');
+  if (space.archivedAt !== null) throw new PageServiceError('conflict', 'This space is archived', { reason: 'space_archived' });
   return space;
 }
 
+/** A release of this space that can still be filled: what went out or was called off is closed. */
 async function requireRelease(workspaceId: string, spaceId: string, releaseId: string | null | undefined): Promise<string | null> {
   if (!releaseId) return null;
-  const [row] = await getDatabase()
-    .select({ id: devReleases.id })
-    .from(devReleases)
-    .where(and(eq(devReleases.workspaceId, workspaceId), eq(devReleases.spaceId, spaceId), eq(devReleases.id, releaseId)))
-    .limit(1);
-  if (!row) throw new PageServiceError('not_found', 'Release not found in this space');
-  return row.id;
+  const release = await getRelease(workspaceId, releaseId);
+  if (!release || release.spaceId !== spaceId) throw new PageServiceError('not_found', 'Release not found in this space', { reason: 'release_missing' });
+  assertPlanned(release);
+  return release.id;
+}
+
+function assertPlanned(release: ReleaseRecord): void {
+  if (release.state === 'shipped') {
+    throw new PageServiceError('conflict', 'This release has already been shipped', { reason: 'release_shipped' });
+  }
+  if (release.cancelledAt !== null) {
+    throw new PageServiceError('conflict', 'This release has been cancelled', { reason: 'release_cancelled' });
+  }
 }
 
 async function requireDocsPage(workspaceId: string, spaceId: string, pageId: string | null | undefined): Promise<string | null> {
@@ -296,7 +339,7 @@ export async function createStream(
       return row as StreamRecord;
     });
   } catch (error) {
-    if (uniqueRefConflict(error)) throw new PageServiceError('conflict', 'A stream for this branch already exists');
+    if (uniqueRefConflict(error)) throw new PageServiceError('conflict', 'A stream for this branch already exists', { reason: 'stream_exists' });
     throw error;
   }
 }
@@ -315,7 +358,15 @@ export async function updateStream(
   if (input.ref !== undefined) patch.ref = cleanRef(input.ref);
   if (input.goal !== undefined) patch.goal = cleanGoal(input.goal);
   if (input.issueKeys !== undefined) patch.issueKeys = cleanKeys(input.issueKeys);
-  if (input.releaseId !== undefined) patch.releaseId = await requireRelease(workspaceId, current.spaceId, input.releaseId);
+  if (input.releaseId !== undefined && (input.releaseId || null) !== current.releaseId) {
+    // Taking a stream that went out from its release would rewrite what shipped.
+    // One that did not go out was left there by an earlier version, and may leave.
+    if (current.releaseId && isMerged(current)) {
+      const from = await getRelease(workspaceId, current.releaseId);
+      if (from) assertPlanned(from);
+    }
+    patch.releaseId = await requireRelease(workspaceId, current.spaceId, input.releaseId);
+  }
   if (input.docsPageId !== undefined) patch.docsPageId = await requireDocsPage(workspaceId, current.spaceId, input.docsPageId);
   if (input.state !== undefined) {
     patch.state = input.state;
@@ -343,7 +394,7 @@ export async function updateStream(
       return row as StreamRecord;
     });
   } catch (error) {
-    if (uniqueRefConflict(error)) throw new PageServiceError('conflict', 'A stream for this branch already exists');
+    if (uniqueRefConflict(error)) throw new PageServiceError('conflict', 'A stream for this branch already exists', { reason: 'stream_exists' });
     throw error;
   }
 }
@@ -447,7 +498,7 @@ function hasReachedDefault(branch: BranchInfo, stream: StreamRecord | undefined)
 export async function syncStreams(workspaceId: string, spaceId: string, actor: PageActor): Promise<SyncResult> {
   const space = await requireSpace(workspaceId, spaceId);
   const settings = readRepositorySettings(space.settings);
-  if (!settings) throw new PageServiceError('validation', 'This space has no repository; link one in its settings first');
+  if (!settings) throw new PageServiceError('validation', 'This space has no repository; link one in its settings first', { reason: 'no_repository' });
 
   const now = new Date();
   const existing = await listStreams(workspaceId, spaceId);
@@ -538,6 +589,36 @@ function emptySnapshot(defaultBranch: string, now: Date): DevStreamBranch {
 /* Releases                                                            */
 /* ------------------------------------------------------------------ */
 
+export const MAX_RELEASE_NOTES = 20_000;
+const MAX_REASON = 500;
+
+function cleanDue(raw: string | null | undefined): string | null {
+  const dueOn = raw?.trim() || null;
+  if (dueOn !== null && (!DATE.test(dueOn) || Number.isNaN(Date.parse(dueOn)))) {
+    throw new PageServiceError('validation', 'A due date is YYYY-MM-DD', { reason: 'due_date' });
+  }
+  return dueOn;
+}
+
+function cleanNotes(raw: string): string {
+  const notes = raw.trim();
+  if (notes.length > MAX_RELEASE_NOTES) {
+    throw new PageServiceError('validation', `Release notes are at most ${MAX_RELEASE_NOTES} characters`, { reason: 'notes_length' });
+  }
+  return notes;
+}
+
+function cleanReason(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').slice(0, MAX_REASON);
+}
+
+function rethrowNameConflict(error: unknown): never {
+  if (uniqueRefConflict(error)) {
+    throw new PageServiceError('conflict', 'A release with this name already exists', { reason: 'release_exists' });
+  }
+  throw error;
+}
+
 export async function createRelease(
   workspaceId: string,
   spaceId: string,
@@ -545,14 +626,10 @@ export async function createRelease(
   input: { name: string; dueOn?: string | null; notes?: string },
 ): Promise<ReleaseRecord> {
   await requireSpace(workspaceId, spaceId);
-  const dueOn = input.dueOn?.trim() || null;
-  if (dueOn !== null && !DATE.test(dueOn)) throw new PageServiceError('validation', 'A due date is YYYY-MM-DD');
+  const values = { workspaceId, spaceId, name: cleanReleaseName(input.name), dueOn: cleanDue(input.dueOn), notes: cleanNotes(input.notes ?? '') };
   try {
     return await getDatabase().transaction(async (tx) => {
-      const [row] = await tx
-        .insert(devReleases)
-        .values({ workspaceId, spaceId, name: cleanReleaseName(input.name), dueOn, notes: (input.notes ?? '').trim().slice(0, 5000) })
-        .returning(releaseColumns);
+      const [row] = await tx.insert(devReleases).values(values).returning(releaseColumns);
       if (!row) throw new PageServiceError('conflict', 'The release could not be created');
       await recordAudit(
         { workspaceId, actorType: actor.type, actorId: actor.id, action: 'release.created', target: row.id, metadata: { name: row.name } },
@@ -561,49 +638,204 @@ export async function createRelease(
       return row as ReleaseRecord;
     });
   } catch (error) {
-    if (uniqueRefConflict(error)) throw new PageServiceError('conflict', 'A release with this name already exists');
-    throw error;
+    rethrowNameConflict(error);
+  }
+}
+
+/** The release, locked until the transaction ends, so two people cannot decide about it at once. */
+async function lockRelease(tx: DbExecutor, workspaceId: string, releaseId: string): Promise<ReleaseRecord> {
+  const [row] = await tx
+    .select(releaseColumns)
+    .from(devReleases)
+    .where(and(eq(devReleases.workspaceId, workspaceId), eq(devReleases.id, releaseId)))
+    .limit(1)
+    .for('update');
+  if (!row) throw new PageServiceError('not_found', 'Release not found', { reason: 'release_missing' });
+  await requireSpace(workspaceId, row.spaceId);
+  return row as ReleaseRecord;
+}
+
+/** Name and date while it is planned; notes at any time, since they are often finished after it went out. */
+export async function updateRelease(
+  workspaceId: string,
+  releaseId: string,
+  actor: PageActor,
+  input: { name?: string; dueOn?: string | null; notes?: string },
+): Promise<ReleaseRecord> {
+  try {
+    return await getDatabase().transaction(async (tx) => {
+      const current = await lockRelease(tx, workspaceId, releaseId);
+      const patch: Partial<typeof devReleases.$inferInsert> = {};
+      if (input.name !== undefined && cleanReleaseName(input.name) !== current.name) patch.name = cleanReleaseName(input.name);
+      if (input.dueOn !== undefined && cleanDue(input.dueOn) !== current.dueOn) patch.dueOn = cleanDue(input.dueOn);
+      if (patch.name !== undefined || patch.dueOn !== undefined) assertPlanned(current);
+      if (input.notes !== undefined && cleanNotes(input.notes) !== current.notes) patch.notes = cleanNotes(input.notes);
+      const fields = Object.keys(patch);
+      if (fields.length === 0) return current;
+      const [row] = await tx.update(devReleases).set(patch).where(eq(devReleases.id, current.id)).returning(releaseColumns);
+      await recordAudit(
+        {
+          workspaceId,
+          actorType: actor.type,
+          actorId: actor.id,
+          action: 'release.updated',
+          target: current.id,
+          metadata: {
+            fields,
+            ...(patch.name === undefined ? {} : { name: patch.name, was: current.name }),
+            ...(patch.dueOn === undefined ? {} : { due_on: patch.dueOn, due_was: current.dueOn }),
+          },
+        },
+        tx,
+      );
+      return row as ReleaseRecord;
+    });
+  } catch (error) {
+    rethrowNameConflict(error);
   }
 }
 
 /**
  * Marks a release shipped. Refused while any of its streams has not reached
- * the default branch, unless `force` — and then the streams left out are
- * named in the audit, so "we shipped without X" is on record.
+ * the default branch, unless `force`.
+ *
+ * What went out is kept with the release as it stood, the streams it went out
+ * without included. Those leave the release — to `carryTo` when it is given —
+ * because work filed under something already shipped is on nobody's list.
  */
 export async function shipRelease(
   workspaceId: string,
   releaseId: string,
   actor: PageActor,
-  force: boolean,
+  options: { force?: boolean; reason?: string; carryTo?: string | null } = {},
 ): Promise<{ release: ReleaseRecord; missing: string[] }> {
-  const db = getDatabase();
-  const [release] = await db
-    .select(releaseColumns)
-    .from(devReleases)
-    .where(and(eq(devReleases.workspaceId, workspaceId), eq(devReleases.id, releaseId)))
-    .limit(1);
-  if (!release) throw new PageServiceError('not_found', 'Release not found');
-  if (release.state === 'shipped') throw new PageServiceError('conflict', 'This release has already been shipped');
-  const streams = (await listStreams(workspaceId, release.spaceId)).filter(
-    (stream) => stream.releaseId === release.id && stream.state !== 'dropped',
-  );
-  const missing = streams.filter((stream) => !isMerged(stream)).map((stream) => stream.title);
-  if (missing.length > 0 && !force) {
-    throw new PageServiceError('conflict', 'Some streams of this release have not reached the default branch', { missing });
-  }
-  return db.transaction(async (tx) => {
+  return getDatabase().transaction(async (tx) => {
+    const release = await lockRelease(tx, workspaceId, releaseId);
+    assertPlanned(release);
+    const streams = (await tx
+      .select(streamColumns)
+      .from(devStreams)
+      .where(and(eq(devStreams.workspaceId, workspaceId), eq(devStreams.releaseId, release.id), ne(devStreams.state, 'dropped')))
+      .orderBy(asc(devStreams.title))
+      .for('update')) as StreamRecord[];
+    const left = streams.filter((stream) => !isMerged(stream));
+    const missing = left.map((stream) => stream.title);
+    if (missing.length > 0 && !options.force) {
+      throw new PageServiceError('conflict', 'Some streams of this release have not reached the default branch', {
+        reason: 'not_merged',
+        missing,
+      });
+    }
+    const carryTo = left.length > 0 ? await requireRelease(workspaceId, release.spaceId, options.carryTo) : null;
+    if (carryTo === release.id) {
+      throw new PageServiceError('validation', 'Streams cannot be carried over into the release being shipped', { reason: 'release_shipped' });
+    }
+    const reason = cleanReason(options.reason ?? '');
+    const items: DevShippedItem[] = streams.map((stream) => ({
+      stream_id: stream.id,
+      title: stream.title,
+      branch: stream.ref,
+      commit: stream.branch?.commit || null,
+      issue_keys: stream.issueKeys,
+      included: isMerged(stream),
+    }));
     const [row] = await tx
       .update(devReleases)
-      .set({ state: 'shipped', shippedAt: new Date() })
-      .where(and(eq(devReleases.id, release.id), ne(devReleases.state, 'shipped')))
+      .set({ state: 'shipped', shippedAt: new Date(), shippedBy: actor.id, shipReason: reason, shippedItems: items })
+      .where(eq(devReleases.id, release.id))
       .returning(releaseColumns);
-    if (!row) throw new PageServiceError('conflict', 'This release has already been shipped');
+    if (left.length > 0) {
+      await tx
+        .update(devStreams)
+        .set({ releaseId: carryTo, updatedAt: new Date() })
+        .where(inArray(devStreams.id, left.map((stream) => stream.id)));
+    }
     await recordAudit(
-      { workspaceId, actorType: actor.type, actorId: actor.id, action: 'release.shipped', target: release.id, metadata: { name: release.name, missing } },
+      {
+        workspaceId,
+        actorType: actor.type,
+        actorId: actor.id,
+        action: 'release.shipped',
+        target: release.id,
+        metadata: { name: release.name, missing, ...(reason ? { reason } : {}), ...(carryTo ? { carried_to: carryTo } : {}) },
+      },
       tx,
     );
     return { release: row as ReleaseRecord, missing };
+  });
+}
+
+/**
+ * Puts a shipped release back to planned: it was marked by mistake, or the
+ * release was withdrawn. Only the record changes; nothing is rolled back
+ * anywhere else. Streams it had gone out without come back, unless somebody
+ * has filed them elsewhere since.
+ */
+export async function reopenRelease(workspaceId: string, releaseId: string, actor: PageActor, rawReason: string): Promise<ReleaseRecord> {
+  const reason = cleanReason(rawReason);
+  if (reason === '') throw new PageServiceError('validation', 'Say why the release goes back to planned', { reason: 'reason_needed' });
+  return getDatabase().transaction(async (tx) => {
+    const release = await lockRelease(tx, workspaceId, releaseId);
+    if (release.state !== 'shipped') {
+      throw new PageServiceError('conflict', 'This release has not been shipped', { reason: 'release_not_shipped' });
+    }
+    const left = (release.shippedItems ?? []).filter((item) => !item.included).map((item) => item.stream_id);
+    if (left.length > 0) {
+      await tx
+        .update(devStreams)
+        .set({ releaseId: release.id })
+        .where(and(eq(devStreams.workspaceId, workspaceId), inArray(devStreams.id, left), isNull(devStreams.releaseId)));
+    }
+    const [row] = await tx
+      .update(devReleases)
+      .set({ state: 'planned', shippedAt: null, shippedBy: null, shipReason: '', shippedItems: null })
+      .where(eq(devReleases.id, release.id))
+      .returning(releaseColumns);
+    await recordAudit(
+      {
+        workspaceId,
+        actorType: actor.type,
+        actorId: actor.id,
+        action: 'release.reopened',
+        target: release.id,
+        metadata: { reason, shipped_at: release.shippedAt?.toISOString() ?? null },
+      },
+      tx,
+    );
+    return row as ReleaseRecord;
+  });
+}
+
+/** Calls a planned release off, or takes that back. Its streams go back to having no release, where they are seen. */
+export async function cancelRelease(workspaceId: string, releaseId: string, actor: PageActor, cancelled: boolean): Promise<ReleaseRecord> {
+  return getDatabase().transaction(async (tx) => {
+    const release = await lockRelease(tx, workspaceId, releaseId);
+    if (cancelled) assertPlanned(release);
+    else if (release.cancelledAt === null) return release;
+    const freed = cancelled
+      ? await tx
+          .update(devStreams)
+          .set({ releaseId: null, updatedAt: new Date() })
+          .where(and(eq(devStreams.workspaceId, workspaceId), eq(devStreams.releaseId, release.id)))
+          .returning({ title: devStreams.title })
+      : [];
+    const [row] = await tx
+      .update(devReleases)
+      .set({ cancelledAt: cancelled ? new Date() : null })
+      .where(eq(devReleases.id, release.id))
+      .returning(releaseColumns);
+    await recordAudit(
+      {
+        workspaceId,
+        actorType: actor.type,
+        actorId: actor.id,
+        action: cancelled ? 'release.cancelled' : 'release.restored',
+        target: release.id,
+        metadata: { name: release.name, ...(cancelled ? { streams: freed.map((stream) => stream.title) } : {}) },
+      },
+      tx,
+    );
+    return row as ReleaseRecord;
   });
 }
 

@@ -11,7 +11,7 @@ import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { consumeMessageBudget } from '@/lib/discussions/rate-limit';
 import { MAX_MESSAGE_BYTES, getDiscussionById, postDiscussionMessage } from '@/lib/discussions/service';
 import { toDiscussionMessageResource, toDiscussionStub } from '@/lib/discussions/serialize';
-import { authorizePagesRequest, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest } from '@/lib/pages-api';
 import { getSpaceById } from '@/lib/spaces/service';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +35,7 @@ const bodySchema = z.object({ body: z.string().min(1).max(MAX_MESSAGE_BYTES * 2)
  * refusal with an instruction rather than a silent truncation.
  */
 export async function POST(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);

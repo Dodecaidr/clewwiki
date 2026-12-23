@@ -188,6 +188,8 @@ jobs:
             test -w /data/repos
             test -w /data/files
             test -s /app/LICENSE
+            # Reaches the database through the driver in the bundle, and says there is no such account.
+            clewwiki reset-password nobody@example.com 2>&1 | grep -q "There is no account"
             # `set -e` does not act on a negated command, hence the explicit exits.
             if test -w /app/apps/web/server.js; then echo "application code is writable"; exit 1; fi
             if command -v npm > /dev/null; then echo "npm is present in the runtime image"; exit 1; fi

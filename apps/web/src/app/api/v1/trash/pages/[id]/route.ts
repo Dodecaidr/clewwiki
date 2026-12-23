@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
 import { authenticateRequest, canSeeSpace, requireScopes } from '@/lib/api-auth';
 import { getDeletedPage, purgePage } from '@/lib/pages/places';
-import { actorOf, isSpaceManager, WRITE_SCOPES } from '@/lib/pages-api';
+import { actorOf, isSpaceManager, DELETE_SCOPES } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +18,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const auth = await authenticateRequest(request);
   if (!auth.ok) return auth.response;
   const { identity } = auth;
-  const scopeError = requireScopes(identity, WRITE_SCOPES);
+  const scopeError = requireScopes(identity, DELETE_SCOPES);
   if (scopeError) return scopeError;
 
   const parsed = paramsSchema.safeParse(await context.params);

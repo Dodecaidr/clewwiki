@@ -197,6 +197,15 @@ describe('saving after an edit', () => {
 describe('serialising new content', () => {
   const style = { bullet: '-', emphasis: '*', strong: '*', rule: '-', fence: '`' } as const;
 
+  it('writes a mention plainly, and no spaces at the end of a line', () => {
+    const line = (text: string) =>
+      serializeNodes([{ type: 'paragraph', content: [{ type: 'text', text }] }], style).replace(/\n$/, '');
+    expect(line('Ask @[Ada Lovelace] ')).toBe('Ask @[Ada Lovelace]');
+    // Text that would turn into a link keeps its escape.
+    expect(line('@[Ada](https://example.com)')).not.toContain('@[Ada](');
+    expect(line('a [box] b')).toContain('\\[box]');
+  });
+
   it('writes callouts as GitHub alerts', () => {
     expect(
       serializeNodes(

@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
-import { canWriteSpace } from '@/lib/roles';
+import { canCommentSpace } from '@/lib/roles';
 import { listDiscussions, wasClosedForInactivity } from '@/lib/discussions/service';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getSessionContext } from '@/lib/session';
@@ -80,7 +80,7 @@ export default async function SpaceDiscussionsPage({ params, searchParams }: Pro
             })}
           </p>
         </div>
-        {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
+        {space.archivedAt || !canCommentSpace(session, space.id) ? null : (
           <Link href={newSpaceDiscussionHref(space.key)} className={buttonVariants({ size: 'sm' })}>
             {t('new')}
           </Link>
@@ -114,7 +114,7 @@ export default async function SpaceDiscussionsPage({ params, searchParams }: Pro
           <CardBody className="grid justify-items-start gap-4 text-sm">
             <p className="text-muted-foreground">{status ? t('emptyFiltered') : t('empty')}</p>
             <div className="flex flex-wrap items-center gap-4">
-              {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
+              {space.archivedAt || !canCommentSpace(session, space.id) ? null : (
                 <Link
                   href={newSpaceDiscussionHref(space.key)}
                   className={buttonVariants({ size: 'sm' })}

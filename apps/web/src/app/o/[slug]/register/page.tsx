@@ -35,7 +35,7 @@ export default async function RegisterPage({ params }: { params: Promise<{ slug:
   return (
     <Card className="mx-auto max-w-md">
       <CardHeader>
-        <CardTitle>{t('heading', { org: workspace.name })}</CardTitle>
+        <CardTitle as="h1">{t('heading', { org: workspace.name })}</CardTitle>
         <CardDescription>{user ? t('introSignedIn', { name: user.name }) : t('intro')}</CardDescription>
       </CardHeader>
       <CardBody className="grid gap-4">

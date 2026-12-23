@@ -145,8 +145,9 @@ self-registration either: the authentication library's public sign-up route is
 switched off: `/setup` creates this first account, and every later one comes
 from an invitation an administrator makes on the **Members** page (step 9).
 
-Store the password in a password manager. No mail transport is configured, so
-there is no reset email to fall back on.
+Store the password in a password manager. If you lose it while you are the only
+administrator, see
+[Recovering the last administrator](#recovering-the-last-administrator).
 
 **6. Put a reverse proxy in front of it** (servers only). Follow one of the
 three worked examples under [Reverse proxy](#reverse-proxy), then open your
@@ -222,7 +223,7 @@ WWW-Authenticate: Bearer realm="clewwiki"
 ```
 
 **9. Invite your team.** Open **Members**, enter a colleague's e-mail address
-and role, and send them the link it gives you — clewwiki sends no mail itself.
+and role, and send them the link it gives you — clewwiki does not mail it.
 The link works once, for seven days; they choose their own name and password.
 
 **10. Create a space.** Pages always live in a space, and a fresh instance has
@@ -257,7 +258,7 @@ is unchanged; only where the image comes from differs.
 
 ## Connecting an AI coding agent (MCP)
 
-Agents talk to clewwiki through the Model Context Protocol with forty-one
+Agents talk to clewwiki through the Model Context Protocol with forty-four
 tools — `wiki.list_spaces`, `wiki.format_guide`, `wiki.get_rules`,
 `wiki.list_skills`, `wiki.get_skill`, `wiki.search`,
 `wiki.get_page`, `wiki.create_page`, `wiki.claim`, `wiki.write_page`,
@@ -606,7 +607,7 @@ Each line is pass or fail, not a matter of judgement.
 - [ ] **`.env` is not in version control and not world-readable.** `git status`
       never lists it, and `ls -l .env` shows `-rw-------`.
 - [ ] **The administrator account has a strong, stored password.** It was
-      created interactively at first boot; there is no reset email configured.
+      created interactively at first boot.
 - [ ] **If single sign-on is on, the provider verifies addresses.** Confirm in
       the provider's own settings that a user cannot set an address they do not
       own. clewwiki refuses a profile without `email_verified`, which is the
@@ -663,7 +664,7 @@ container.
 | `POSTGRES_USER` | no | `clewwiki` | Database role name. |
 | `POSTGRES_DB` | no | `clewwiki` | Database name. |
 | `DATABASE_URL` | **yes** | built by compose | Connection string. Set it by hand only when running the app outside compose. |
-| `BETTER_AUTH_SECRET` | **yes** | none — required | Signs session cookies. Generate with `openssl rand -base64 48`. Changing it signs everyone out. |
+| `BETTER_AUTH_SECRET` | **yes** | none — required | Signs session cookies. Generate with `openssl rand -base64 48`. Changing it signs everyone out and makes two-step sign-in unreadable: turn it off for each account that uses it with `clewwiki disable-2fa`. |
 | `BETTER_AUTH_URL` | no | none — required | Public base URL as the browser sees it. Enables secure cookies when it starts with `https://`, and is the origin cookie-authenticated API writes must come from. |
 | `CLEWWIKI_SETUP_TOKEN` | **yes**, until setup | generated at start-up | One-time token `/setup` requires. Empty: a random one is printed to the log (`docker compose logs web \| grep "setup token"`). |
 | `TRUSTED_CLIENT_IP_HEADER` | no | `x-real-ip` | Header the reverse proxy overwrites with the client address. Login rate limits key on it; without it all clients share one bucket. |
@@ -680,6 +681,10 @@ container.
 | `OIDC_CLIENT_ID` | no | empty | The client this instance is registered as at the provider. |
 | `OIDC_CLIENT_SECRET` | no | empty | **Secret.** The client secret. Setting only some of these three refuses to start rather than starting without single sign-on. |
 | `OIDC_NAME` | no | `Single sign-on` | What the button on the sign-in page says. |
+| `SMTP_HOST`, `SMTP_PORT` | no | unset, `587` | The server for [outgoing mail](#outgoing-mail). Unset, none is sent. |
+| `SMTP_FROM` | with `SMTP_HOST` | unset | The sender: `clewwiki <wiki@example.com>`. |
+| `SMTP_TLS` | no | `starttls`; `implicit` on port 465 | `none` sends unencrypted and cannot be combined with a password. |
+| `SMTP_USER`, `SMTP_PASSWORD` | no | unset | The login, if the server wants one. Both or neither. |
 | `OIDC_SCOPES` | no | `openid profile email` | Scopes asked for. `openid` is always included. |
 | `OIDC_SIGN_UP` | no | `false` | Whether a person the provider vouches for who has no account here gets one on first sign-in. Off, single sign-on signs in people an administrator already invited and refuses everybody else. |
 | `OIDC_SIGN_UP_ROLE` | no | `viewer` | The role a provisioned account is given: `viewer`, `editor` or `admin`. |
@@ -811,30 +816,47 @@ docker compose start web
 still works, but every session has to sign in again; without
 `POSTGRES_PASSWORD` the application cannot reach a restored volume.
 
-## Recovering the last administrator
+## Outgoing mail
 
-Anybody's forgotten password is fixed by an administrator, with a reset link
-from **Members**. The exception is a workspace whose *only* administrator has
-lost theirs: there is nobody left to make the link, and clewwiki sends no mail.
-That account is recovered by whoever runs the server, from the database —
-which is the same trust the setup token rests on.
-
-Promote somebody who can still sign in, and let them make the reset link:
+Optional, and used for one thing: a link to choose a new password, sent to
+somebody who pressed **Forgot your password?** on the sign-in page. Add your mail
+server to `.env` and restart:
 
 ```sh
-docker compose exec -T postgres sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-update memberships set role = 'admin'
- where user_id = (select id from "user" where email = 'colleague@example.com');
-SQL
+SMTP_HOST=smtp.example.com
+SMTP_USER=wiki@example.com
+SMTP_PASSWORD=...
+SMTP_FROM=clewwiki <wiki@example.com>
 ```
 
-They open **Members**, press **Reset link** next to the locked-out
-administrator, and hand the link over. Demote them again afterwards if they
-should not stay an administrator. If the locked-out administrator is the only
-account there is, nobody can sign in at all: there is no supported way back in
-short of restoring a backup, so keep that password in a password manager, and
-invite a second administrator as soon as there is a second person.
+Port 587 with STARTTLS is assumed; for port 465 set `SMTP_PORT=465`. The server's
+certificate is checked, and a password is never sent without encryption. A
+half-written configuration stops the start with a message that names the
+variable. To try it, ask for a link for your own address: what the mail server
+refused is in `docker compose logs web`, on a line with `[mail]`.
+
+## Recovering the last administrator
+
+A forgotten password is usually fixed without you: by an administrator, with a
+reset link from **Members**, or by the person, when
+[outgoing mail](#outgoing-mail) is set up. When the only administrator is the
+one locked out and there is no mail, make the link on the server:
+
+```sh
+docker compose exec web clewwiki reset-password you@example.com
+```
+
+It prints a link that sets a new password for that account. The link works once,
+for an hour, and replaces any earlier one. Anybody who reads it can take the
+account, so do not leave it in a shared terminal log. Using it signs the account
+out everywhere. The audit log shows that the link came from the server.
+
+An administrator who lost the phone with the authenticator app and the backup
+codes gets back in with the password alone after:
+
+```sh
+docker compose exec web clewwiki disable-2fa you@example.com
+```
 
 ## Upgrading
 
@@ -876,6 +898,24 @@ files switched off — the application treats an unset `FILES_DRIVER` as `off` �
 until both lines are taken over. Add the volume before switching the driver on,
 never after: files written to the container's own filesystem are lost on the
 next update.
+
+**Going back to 0.9.0.** The surest way is the dump made before the upgrade:
+restore it and start the older image. What was written since is lost. To keep it,
+start the older image on the upgraded database, after one command. 0.9.0 does not
+know read-only spaces, named roles or the owners of tokens, so without it some
+people and agents could do more than they may now:
+
+```sh
+docker compose exec web clewwiki pre-rollback         # lists what it would do
+docker compose exec web clewwiki pre-rollback --yes   # does it
+```
+
+It hides a space from the writers who may only read it, makes a writer who may not
+delete a reader, and revokes the tokens of people who are not administrators. It
+also lists what looks different under 0.9.0, such as archived pages back in the
+tree. Then set `CLEWWIKI_VERSION=0.9.0` in `.env` and run `docker compose up -d`.
+Upgrading again later does not give these rights back: the audit log has what each
+person and space had, under `rollback.narrowed`.
 
 The compose file pins PostgreSQL to major version 16. Moving to another major
 version is a dump and restore into a fresh volume, not a tag change.

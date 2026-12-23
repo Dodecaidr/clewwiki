@@ -9,6 +9,7 @@ import { rememberOrganization } from '@/lib/orgs/cookie';
 import { getMembership, getMembershipForUser, getWorkspaceBySlug } from '@/lib/workspace';
 import { attemptLogin } from '@/lib/login';
 import { safeNext } from '@/lib/login-return';
+import { completeSecondStep } from '@/lib/members/two-factor';
 import { OIDC_PROVIDER_ID } from '@/lib/oidc';
 
 export interface LoginFormState {
@@ -41,22 +42,51 @@ export async function signInAction(
     password: parsed.data.password,
     headers: new Headers(await headers()),
   });
+  if (result.secondStep) {
+    const query = new URLSearchParams();
+    for (const name of ['org', 'next']) {
+      const value = formData.get(name);
+      if (typeof value === 'string' && value !== '') query.set(name, value);
+    }
+    redirect(query.size === 0 ? '/login/code' : `/login/code?${query}`);
+  }
   if (!result.ok || !result.userId) {
     return { error: 'invalid' };
   }
+  return enter(result.userId, formData);
+}
 
+/** Where somebody goes once they are in. */
+async function enter(userId: string, formData: FormData): Promise<never> {
   // Signed in through an organization's entrance: work in that organization.
   const org = formData.get('org');
   if (typeof org === 'string' && org !== '') {
     const workspace = await getWorkspaceBySlug(org.toLowerCase());
-    if (workspace && (await getMembership(result.userId, workspace.id))) {
+    if (workspace && (await getMembership(userId, workspace.id))) {
       await rememberOrganization(workspace.id);
     }
   }
   // An account still waiting for approval has nothing to open yet.
-  if (!(await getMembershipForUser(result.userId))) redirect('/pending');
+  if (!(await getMembershipForUser(userId))) redirect('/pending');
 
   redirect(safeNext(formData.get('next')));
+}
+
+export interface CodeFormState {
+  error?: 'code' | 'expired' | 'locked';
+}
+
+/** The second step: a code from the app, or one of the backup codes. */
+export async function signInCodeAction(_previous: CodeFormState, formData: FormData): Promise<CodeFormState> {
+  const code = formData.get('code');
+  if (typeof code !== 'string') return { error: 'code' };
+  const result = await completeSecondStep({
+    code,
+    trustDevice: formData.get('trust') === 'on',
+    headers: new Headers(await headers()),
+  });
+  if (!result.ok) return { error: result.reason };
+  return enter(result.userId, formData);
 }
 
 /**

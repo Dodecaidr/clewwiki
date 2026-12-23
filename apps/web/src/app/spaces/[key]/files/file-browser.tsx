@@ -33,6 +33,7 @@ export function FileBrowser({
   folders,
   canUpload,
   canWrite,
+  canDelete,
 }: {
   spaceKey: string;
   rows: FileRow[];
@@ -41,6 +42,7 @@ export function FileBrowser({
   folders: string[];
   canUpload: boolean;
   canWrite: boolean;
+  canDelete: boolean;
 }) {
   const t = useTranslations('files');
   const router = useRouter();
@@ -101,19 +103,21 @@ export function FileBrowser({
             <Button variant="outline" size="sm" className="max-lg:h-11" disabled={busy} onClick={() => setMoving(!moving)}>
               {t('moveChosen')}
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="max-lg:h-11"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(t('trashConfirm', { count: selected.length }))) {
-                  void each((row) => fetch(`/api/v1/files/${row.id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }));
-                }
-              }}
-            >
-              {t('trashChosen')}
-            </Button>
+            {canDelete ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-lg:h-11"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(t('trashConfirm', { count: selected.length }))) {
+                    void each((row) => fetch(`/api/v1/files/${row.id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }));
+                  }
+                }}
+              >
+                {t('trashChosen')}
+              </Button>
+            ) : null}
             <Button variant="ghost" size="sm" className="max-lg:h-11" onClick={() => setChosen([])}>
               {t('clearChosen')}
             </Button>

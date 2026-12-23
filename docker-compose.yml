@@ -75,6 +75,14 @@ services:
       OIDC_SIGN_UP: ${OIDC_SIGN_UP:-false}
       OIDC_SIGN_UP_ROLE: ${OIDC_SIGN_UP_ROLE:-viewer}
       OIDC_ALLOWED_EMAIL_DOMAINS: ${OIDC_ALLOWED_EMAIL_DOMAINS:-}
+      # Outgoing mail, for password reset links. Empty host means none is sent;
+      # see .env.example.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       # Images uploaded into pages live in the database. 0 switches uploads off.
       IMAGE_MAX_UPLOAD_MB: ${IMAGE_MAX_UPLOAD_MB:-5}
       IMAGE_STORE_MAX_MB: ${IMAGE_STORE_MAX_MB:-2048}

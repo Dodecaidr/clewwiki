@@ -1,19 +1,22 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { ActorName } from '@/components/actor-name';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/field';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
+import { listCustomRoles } from '@/lib/members/custom-roles';
 import { listInvitations, listMembers } from '@/lib/members/service';
 import { listPendingAccessRequests, readRegistrationMode } from '@/lib/orgs/access';
 import { getSessionContext } from '@/lib/session';
 import { formatDateTime } from '@/lib/utils';
 
 import { decideAccessAction, setRegistrationAction } from './access-actions';
-import { InviteForm, RemoveMemberButton, ResetLinkButton, RevokeInvitationButton, RoleForm } from './member-forms';
+import { InviteForm, RemoveMemberButton, RemoveTwoStepButton, ResetLinkButton, RevokeInvitationButton, RoleForm, RoleOptions } from './member-forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,10 +34,11 @@ export default async function MembersPage() {
   const t = await getTranslations('members');
   const format = await getFormatter();
   const isAdmin = session.role === 'admin';
-  const [members, invitations, requests] = await Promise.all([
+  const [members, invitations, requests, named] = await Promise.all([
     listMembers(session.workspace.id),
     isAdmin ? listInvitations(session.workspace.id) : Promise.resolve([]),
     isAdmin ? listPendingAccessRequests(session.workspace.id) : Promise.resolve([]),
+    isAdmin ? listCustomRoles(session.workspace.id) : Promise.resolve([]),
   ]);
   const registration = readRegistrationMode(session.workspace);
   const registerLink = `${getAuthBaseUrl().replace(/\/+$/, '')}/o/${session.workspace.slug}/register`;
@@ -44,6 +48,14 @@ export default async function MembersPage() {
       <div className="grid gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
+        {isAdmin ? (
+          <p className="text-sm">
+            <Link href="/settings/members/roles" className="underline underline-offset-2">
+              {t('rolesTitle')}
+            </Link>
+            {named.length > 0 ? `: ${named.map((role) => role.name).join(', ')}` : null}
+          </p>
+        ) : null}
       </div>
 
       {isAdmin ? (
@@ -53,7 +65,7 @@ export default async function MembersPage() {
             <CardDescription>{t('inviteIntro')}</CardDescription>
           </CardHeader>
           <CardBody className="grid gap-5">
-            <InviteForm />
+            <InviteForm named={named} />
             {invitations.length > 0 ? (
               <div className="grid gap-2">
                 <h3 className="text-sm font-medium">{t('pendingHeading')}</h3>
@@ -65,7 +77,7 @@ export default async function MembersPage() {
                     >
                       <span className="font-mono text-xs">{invitation.email}</span>
                       <span className="text-xs text-muted-foreground">
-                        {t(`role_${invitation.role}`)} ·{' '}
+                        {invitation.customRoleName ?? t(`role_${invitation.role}`)} ·{' '}
                         {invitation.state === 'expired'
                           ? t('expired')
                           : t('expiresAt', { when: formatDateTime(format, invitation.expiresAt) ?? '' })}
@@ -126,9 +138,7 @@ export default async function MembersPage() {
                           <input type="hidden" name="requestId" value={request.id} />
                           <input type="hidden" name="decision" value="approve" />
                           <Select name="role" defaultValue="viewer" aria-label={t('roleLabel')}>
-                            <option value="viewer">{t('role_viewer')}</option>
-                            <option value="editor">{t('role_editor')}</option>
-                            <option value="admin">{t('role_admin')}</option>
+                            <RoleOptions named={named} />
                           </Select>
                           <Button type="submit" size="sm">
                             {t('approve')}
@@ -166,7 +176,9 @@ export default async function MembersPage() {
               >
                 <div className="grid gap-0.5">
                   <span className="text-sm font-medium">
-                    {member.name}
+                    <ActorName type="user" id={member.userId}>
+                      {member.name}
+                    </ActorName>
                     {member.userId === session.userId ? (
                       <span className="ml-2 text-xs font-normal text-muted-foreground">{t('you')}</span>
                     ) : null}
@@ -174,6 +186,7 @@ export default async function MembersPage() {
                   <span className="font-mono text-xs text-muted-foreground">{member.email}</span>
                   <span className="text-xs text-muted-foreground">
                     {t('joinedAt', { when: formatDateTime(format, member.joinedAt) ?? '' })}
+                    {isAdmin && member.twoStep ? ` · ${t('twoStepBadge')}` : null}
                   </span>
                 </div>
                 <div className="ml-auto flex flex-wrap items-start gap-3">
@@ -181,22 +194,24 @@ export default async function MembersPage() {
                     <>
                       <RoleForm
                         // Remounted when the saved role changes, so the form shows what is stored.
-                        key={`${member.role}-${member.canCreateSpaces}-${member.canConnectAgents}`}
+                        key={`${member.customRole?.id ?? member.role}-${member.canCreateSpaces}-${member.canConnectAgents}`}
                         userId={member.userId}
                         name={member.name}
-                        role={member.role}
+                        role={member.customRole?.id ?? member.role}
+                        named={named}
                         canCreateSpaces={member.canCreateSpaces}
                         canConnectAgents={member.canConnectAgents}
                       />
                       {member.userId === session.userId ? null : (
                         <>
                           <ResetLinkButton userId={member.userId} name={member.name} />
+                          {member.twoStep ? <RemoveTwoStepButton userId={member.userId} name={member.name} /> : null}
                           <RemoveMemberButton userId={member.userId} name={member.name} agents={member.agents} />
                         </>
                       )}
                     </>
                   ) : (
-                    <span className="text-xs text-muted-foreground">{t(`role_${member.role}`)}</span>
+                    <span className="text-xs text-muted-foreground">{member.customRole?.name ?? t(`role_${member.role}`)}</span>
                   )}
                 </div>
               </li>

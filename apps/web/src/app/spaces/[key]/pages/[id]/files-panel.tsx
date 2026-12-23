@@ -62,6 +62,7 @@ export function FilesPanel({
   labels,
   canUpload,
   canWrite,
+  canDelete,
   spaceKey,
 }: {
   pageId: string;
@@ -70,8 +71,9 @@ export function FilesPanel({
   labels: FilesPanelLabels;
   /** False when uploads are switched off on the instance, or the page cannot be written. */
   canUpload: boolean;
-  /** True for somebody who may restore and remove. */
+  /** True for somebody who may put an earlier version back. */
   canWrite: boolean;
+  canDelete: boolean;
 }) {
   const t = useTranslations('files');
   const [note, setNote] = useState('');
@@ -102,7 +104,7 @@ export function FilesPanel({
         {files.length > 0 ? (
           <ul className="grid gap-3">
             {files.map((file) => (
-              <FileRow key={file.fileId} file={file} labels={labels} canWrite={canWrite} href={spaceFileHref(spaceKey, file.fileId)} />
+              <FileRow key={file.fileId} file={file} labels={labels} canWrite={canWrite} canDelete={canDelete} href={spaceFileHref(spaceKey, file.fileId)} />
             ))}
           </ul>
         ) : null}
@@ -140,11 +142,13 @@ function FileRow({
   file,
   labels,
   canWrite,
+  canDelete,
   href,
 }: {
   file: FilesPanelItem;
   labels: FilesPanelLabels;
   canWrite: boolean;
+  canDelete: boolean;
   /** The file's own page, where it is renamed and moved. */
   href: string;
 }) {
@@ -238,7 +242,7 @@ function FileRow({
               </li>
             ))}
           </ol>
-          {canWrite ? (
+          {canDelete ? (
             <Button
               variant="outline"
               size="sm"

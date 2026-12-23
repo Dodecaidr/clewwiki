@@ -144,7 +144,7 @@ describe.skipIf(!probe.reachable)('/mcp with a real agent token', () => {
     const listed = await POST(mcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, auth));
     expect(listed.status).toBe(200);
     const payload = (await listed.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(payload.result.tools).toHaveLength(43);
+    expect(payload.result.tools).toHaveLength(44);
     expect(payload.result.tools.map((tool) => tool.name)).toContain('wiki.format_guide');
     expect(payload.result.tools.map((tool) => tool.name)).toContain('wiki.claim');
     expect(payload.result.tools.map((tool) => tool.name)).toContain('wiki.create_page');

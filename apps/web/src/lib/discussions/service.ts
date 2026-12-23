@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, count, desc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { devStreams, discussionMessages, discussions, pages, spaces } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import type { ActorKind, DiscussionStatusValue, SpaceSettings } from '@clewwiki/db';
@@ -541,6 +541,26 @@ export async function getDiscussionById(
     .where(and(eq(discussions.id, discussionId), eq(discussions.workspaceId, workspaceId)))
     .limit(1);
   return row ?? null;
+}
+
+/** Whether anybody but `reader` has written in a thread since `from`. */
+export async function hasAnswerSince(
+  discussionId: string,
+  from: Date,
+  reader: { type: ActorKind; id: string },
+): Promise<boolean> {
+  const [row] = await getDatabase()
+    .select({ id: discussionMessages.id })
+    .from(discussionMessages)
+    .where(
+      and(
+        eq(discussionMessages.discussionId, discussionId),
+        gt(discussionMessages.createdAt, from),
+        or(ne(discussionMessages.authorType, reader.type), ne(discussionMessages.authorId, reader.id)),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 export interface DiscussionThread {

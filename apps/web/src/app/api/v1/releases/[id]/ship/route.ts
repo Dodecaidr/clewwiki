@@ -11,12 +11,15 @@ import { canView } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
 
-const bodySchema = z.object({ force: z.boolean().optional() }).strict();
+const bodySchema = z
+  .object({ force: z.boolean().optional(), reason: z.string().max(500).optional(), carry_to: z.uuid().nullish() })
+  .strict();
 
 /**
  * Marks a release shipped. People only: an agent prepares a release, a person
  * says it went out. A `409` with `missing` names the streams not yet in
- * the default branch; `{"force": true}` ships anyway and records them.
+ * the default branch; `{"force": true}` ships anyway, records them with
+ * `reason`, and moves them to the release `carry_to` or out of any.
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const auth = await authorizePagesRequest(request, WRITE_SCOPES);
@@ -41,7 +44,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       .where(and(eq(devReleases.id, id), eq(devReleases.workspaceId, auth.workspaceId)))
       .limit(1);
     if (!row || !canView(auth.identity, row.spaceId)) return apiError(404, 'not_found', 'Release not found');
-    const shipped = await shipRelease(auth.workspaceId, id, actorOf(auth.identity), parsed.data.force === true);
+    const shipped = await shipRelease(auth.workspaceId, id, actorOf(auth.identity), {
+      force: parsed.data.force === true,
+      reason: parsed.data.reason,
+      carryTo: parsed.data.carry_to,
+    });
     return apiJson({ release: releaseResource(shipped.release), shipped_without: shipped.missing }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);

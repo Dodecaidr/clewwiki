@@ -11,7 +11,7 @@ import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { toCommentResource } from '@/lib/comments/serialize';
 import { MAX_COMMENT_BYTES, getComment, replyToComment } from '@/lib/comments/service';
 import { consumeMessageBudget } from '@/lib/discussions/rate-limit';
-import { authorizePagesRequest, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest } from '@/lib/pages-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +26,7 @@ const bodySchema = z.object({ body: z.string().min(1).max(MAX_COMMENT_BYTES * 2)
  * thread — reopen it first.
  */
 export async function POST(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);

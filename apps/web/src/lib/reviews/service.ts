@@ -11,6 +11,7 @@ import { recordAudit } from '../audit';
 import { acquireClaim, releaseClaim } from '../claims/service';
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
+import { recordMentions } from '../mentions/service';
 import { PageServiceError, isPageServiceError } from '../pages/errors';
 import { getRevision, requirePage, updatePage } from '../pages/service';
 import type { PageRecord, RevisionRecord } from '../pages/service';
@@ -858,6 +859,14 @@ export async function acceptPageChanges(input: ReviewPageInput): Promise<ReviewP
       })
       .returning(reviewColumns);
     if (!review) throw new Error('review insert returned no row');
+    if (note !== null) {
+      await recordMentions(tx, {
+        workspaceId: input.workspaceId,
+        source: { reviewId: review.id },
+        author: { type: 'user', id: input.reviewer.id },
+        body: note,
+      });
+    }
 
     await recordAudit(
       {
@@ -1035,6 +1044,14 @@ export async function revertPageChanges(input: ReviewPageInput): Promise<ReviewP
       })
       .returning(reviewColumns);
     if (!row) throw new Error('review insert returned no row');
+    if (note !== null) {
+      await recordMentions(tx, {
+        workspaceId: input.workspaceId,
+        source: { reviewId: row.id },
+        author: { type: 'user', id: input.reviewer.id },
+        body: note,
+      });
+    }
 
     await recordAudit(
       {

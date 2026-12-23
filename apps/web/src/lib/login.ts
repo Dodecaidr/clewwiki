@@ -148,7 +148,9 @@ export interface LoginInput {
  * One sign-in attempt. Returns only whether it succeeded: the caller answers a
  * refusal by the limiter and a wrong password identically.
  */
-export async function attemptLogin(input: LoginInput): Promise<{ ok: boolean; userId?: string }> {
+export async function attemptLogin(
+  input: LoginInput,
+): Promise<{ ok: boolean; userId?: string; secondStep?: boolean }> {
   const account = normalizeAccount(input.email);
   const address = resolveClientAddress(input.headers);
   const gate = consumeLoginAttempt(account, clientKey(input.headers));
@@ -173,6 +175,9 @@ export async function attemptLogin(input: LoginInput): Promise<{ ok: boolean; us
       // and user agent the proxy reported rather than none at all.
       headers: input.headers,
     });
+    // The password was right and the account has a second step: there is no
+    // session yet, only a short-lived cookie that says who is half-way in.
+    if (result && 'twoFactorRedirect' in result) return { ok: false, secondStep: true };
     ok = Boolean(result?.user);
     userId = result?.user?.id;
   } catch {

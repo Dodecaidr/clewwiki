@@ -33,10 +33,12 @@ const OPEN_TO_VIEWERS: Record<string, string> = {
   'login/actions.ts': 'signing in: there is no session yet',
   'setup/actions.ts': 'first-run setup: there is no account yet',
   'join/[token]/actions.ts': 'accepting an invitation: there is no session yet',
+  'forgot/actions.ts': 'asking for a reset link: there is no session',
   'reset/[token]/actions.ts': 'using a reset link: there is no session',
   'inbox/actions.ts': "marking one's own inbox read",
   'settings/account/actions.ts': "one's own name and password",
   'settings/members/actions.ts': 'administrators only, checked by role in every action',
+  'settings/members/roles/actions.ts': 'administrators only, checked by role in every action',
   'tokens/actions.ts': 'administrators only, checked by role in every action',
   'settings/members/access-actions.ts': 'administrators only, checked by role in every action',
   'settings/trackers/actions.ts': 'administrators only, checked by role in every action',
@@ -60,15 +62,48 @@ describe('server actions and the viewer role', () => {
   it('asks for a writer wherever it asks for anybody', () => {
     const silent = actionFiles
       .filter((file) => !(relative(file) in OPEN_TO_VIEWERS))
-      .filter((file) => !/\bgetWriterSession\b/.test(readFileSync(file, 'utf8')))
+      .filter((file) => !/\bget(Writer|Commenter)Session\b/.test(readFileSync(file, 'utf8')))
       .map(relative);
     expect(silent).toEqual([]);
+  });
+
+  it('lets a viewer who may comment reach comments and threads, and nothing else', () => {
+    const open = actionFiles.flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split(/(?=export async function )/)
+        .filter((part) => /\bgetCommenterSession\(\)/.test(part))
+        .map((part) => `${relative(file)} ${/export async function (\w+)/.exec(part)?.[1]}`),
+    );
+    expect(open.sort()).toEqual([
+      'spaces/comment-actions.ts deleteCommentAction',
+      'spaces/comment-actions.ts openCommentAction',
+      'spaces/comment-actions.ts replyCommentAction',
+      'spaces/comment-actions.ts resolveCommentAction',
+      'spaces/discussion-actions.ts deleteDiscussionAction',
+      'spaces/discussion-actions.ts openDiscussionAction',
+      'spaces/discussion-actions.ts postDiscussionMessageAction',
+    ]);
+  });
+
+  it('asks whether the person may delete wherever an action deletes content', () => {
+    for (const [name, actions] of Object.entries({
+      'pages/actions.ts': ['deletePageAction', 'movePageAction'],
+      'pages/image-actions.ts': ['deleteImageAction'],
+      'spaces/skill-actions.ts': ['deleteSkillAction'],
+    })) {
+      const parts = readFileSync(path.join(root, name), 'utf8').split(/(?=export async function )/);
+      for (const action of actions) {
+        const body = parts.find((part) => part.startsWith(`export async function ${action}(`)) ?? '';
+        expect(body, action).toMatch(/\bmayDelete\(session\)/);
+      }
+    }
   });
 
   it('keeps the exceptions honest: the administrator-only ones check the role', () => {
     for (const name of [
       'settings/members/actions.ts',
       'settings/members/access-actions.ts',
+      'settings/members/roles/actions.ts',
       'settings/trackers/actions.ts',
       'tokens/actions.ts',
     ]) {

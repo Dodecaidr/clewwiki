@@ -1,0 +1,1 @@
+ALTER TABLE "password_resets" ADD COLUMN "origin" text DEFAULT 'admin' NOT NULL;

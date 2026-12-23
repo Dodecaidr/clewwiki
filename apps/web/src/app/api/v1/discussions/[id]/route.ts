@@ -1,17 +1,25 @@
 import { z } from 'zod';
 
-import { apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
+import { apiError, apiJson, serviceErrorResponse, validationError } from '@/lib/api-response';
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
-import { deleteDiscussion, getDiscussionById, getDiscussionThread } from '@/lib/discussions/service';
+import { listDiscussionCalls } from '@/lib/discussions/calls';
+import { deleteDiscussion, getDiscussionById, getDiscussionThread, hasAnswerSince } from '@/lib/discussions/service';
 import { toDiscussionMessageResource, toDiscussionResource } from '@/lib/discussions/serialize';
-import { authorizePagesRequest, isSpaceManager, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
+import { authorizeCommentRequest, authorizePagesRequest, isSpaceManager, READ_SCOPES } from '@/lib/pages-api';
 import { getSpaceById } from '@/lib/spaces/service';
+import { MAX_WAIT_SECONDS, waitUntil } from '@/lib/wait';
 
 export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
 const paramsSchema = z.object({ id: z.uuid() });
+const querySchema = z.object({
+  /** Hold the answer until somebody else writes, or the thread is resolved, for at most this many seconds. */
+  wait: z.coerce.number().int().min(0).max(MAX_WAIT_SECONDS).optional(),
+  /** The last message the caller has; anything later by somebody else ends the wait. */
+  after: z.uuid().optional(),
+});
 
 /**
  * One discussion with its messages, oldest first. `pages:read`.
@@ -26,9 +34,11 @@ export async function GET(request: Request, context: RouteContext) {
 
   const parsedParams = paramsSchema.safeParse(await context.params);
   if (!parsedParams.success) return apiError(404, 'not_found', 'Discussion not found');
+  const query = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  if (!query.success) return validationError(query.error);
 
   try {
-    const thread = await getDiscussionThread(auth.workspaceId, parsedParams.data.id);
+    let thread = await getDiscussionThread(auth.workspaceId, parsedParams.data.id);
     if (!thread) return apiError(404, 'not_found', 'Discussion not found');
 
     const mismatch = requireWorkspace(auth.identity, thread.discussion.workspaceId);
@@ -39,10 +49,35 @@ export async function GET(request: Request, context: RouteContext) {
     const space = await getSpaceById(auth.workspaceId, thread.discussion.spaceId);
     if (!space) return apiError(404, 'not_found', 'Discussion not found');
 
+    if (query.data.wait && thread.discussion.status === 'open') {
+      const { id, status } = thread.discussion;
+      const known = query.data.after ?? thread.messages.at(-1)?.id;
+      const from = thread.messages.find((message) => message.id === known)?.createdAt ?? new Date(0);
+      await waitUntil({
+        caller: `${auth.actor.type}:${auth.actor.id}`,
+        seconds: query.data.wait,
+        signal: request.signal,
+        ready: async () => {
+          const now = await getDiscussionById(auth.workspaceId, id);
+          return !now || now.status !== status || (await hasAnswerSince(id, from, auth.actor));
+        },
+      });
+      thread = await getDiscussionThread(auth.workspaceId, id);
+      if (!thread) return apiError(404, 'not_found', 'Discussion not found');
+    }
+    const calls = await listDiscussionCalls(auth.workspaceId, thread.discussion.id);
+
     return apiJson(
       {
         ...toDiscussionResource(thread.discussion, space),
         messages: thread.messages.map(toDiscussionMessageResource),
+        called: calls.map((call) => ({
+          type: call.type,
+          label: call.label,
+          message_id: call.messageId,
+          answered: call.answered,
+          seen: call.seen,
+        })),
       },
       auth.headers,
     );
@@ -64,7 +99,7 @@ export async function GET(request: Request, context: RouteContext) {
  * the row it describes no longer exists to be looked up.
  */
 export async function DELETE(request: Request, context: RouteContext) {
-  const auth = await authorizePagesRequest(request, WRITE_SCOPES);
+  const auth = await authorizeCommentRequest(request);
   if (!auth.ok) return auth.response;
 
   const parsedParams = paramsSchema.safeParse(await context.params);

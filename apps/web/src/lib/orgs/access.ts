@@ -2,11 +2,12 @@ import 'server-only';
 
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { accessRequests, memberships, users, workspaces } from '@clewwiki/db';
-import type { MembershipRole, Workspace } from '@clewwiki/db';
+import type { Workspace } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
+import { resolveRole } from '../members/custom-roles';
 import { normalizeEmail } from '../members/service';
 import { TokenBucketRateLimiter } from '../rate-limit';
 
@@ -233,7 +234,8 @@ export async function decideAccessRequest(input: {
   workspaceId: string;
   adminId: string;
   requestId: string;
-  decision: { approve: true; role: MembershipRole } | { approve: false };
+  /** `role` is a built-in one, or the id of one the organization named. */
+  decision: { approve: true; role: string } | { approve: false };
 }): Promise<void> {
   await getDatabase().transaction(async (tx) => {
     const [request] = await tx
@@ -251,17 +253,18 @@ export async function decideAccessRequest(input: {
     if (!request) throw new AccessError('notFound');
 
     const now = new Date();
-    if (input.decision.approve) {
+    const held = input.decision.approve ? await resolveRole(tx, input.workspaceId, input.decision.role) : null;
+    if (held) {
       await tx
         .insert(memberships)
-        .values({ workspaceId: input.workspaceId, userId: request.userId, role: input.decision.role })
+        .values({ workspaceId: input.workspaceId, userId: request.userId, ...held })
         .onConflictDoNothing();
     }
     await tx
       .update(accessRequests)
       .set({
         status: input.decision.approve ? 'approved' : 'rejected',
-        role: input.decision.approve ? input.decision.role : null,
+        role: held?.role ?? null,
         decidedAt: now,
         decidedBy: input.adminId,
       })
@@ -273,7 +276,7 @@ export async function decideAccessRequest(input: {
         actorId: input.adminId,
         action: input.decision.approve ? 'access.approved' : 'access.rejected',
         target: request.userId,
-        metadata: input.decision.approve ? { role: input.decision.role } : {},
+        metadata: held ? { role: held.role, ...(held.customRoleId === null ? {} : { custom_role: held.customRoleId }) } : {},
       },
       tx,
     );

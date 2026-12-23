@@ -3,8 +3,9 @@ import 'server-only';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { genericOAuth } from 'better-auth/plugins/generic-oauth';
+import { twoFactor } from 'better-auth/plugins/two-factor';
 import { nextCookies } from 'better-auth/next-js';
-import { accounts, sessions, users, verifications } from '@clewwiki/db';
+import { accounts, sessions, twoFactors, users, verifications } from '@clewwiki/db';
 
 import { getAuthBaseUrl, getAuthSecret, getTrustedClientIpHeader } from './env';
 import { getDatabase } from './db';
@@ -89,6 +90,7 @@ export const auth = betterAuth({
       session: sessions,
       account: accounts,
       verification: verifications,
+      twoFactor: twoFactors,
     },
   }),
   emailAndPassword: {
@@ -147,9 +149,26 @@ export const auth = betterAuth({
   // Password sign-in is closed for the same reason: the form calls it
   // server-side through `lib/login`, which limits attempts per account and
   // records them. The library's own route would go around both.
-  disabledPaths: ['/sign-up/email', '/sign-in/email'],
+  //
+  // The second step is called server-side too (`lib/members/two-factor`): its
+  // own routes would let a stolen session guess at the password, or at a code,
+  // outside the limits and the audit log.
+  disabledPaths: [
+    '/sign-up/email',
+    '/sign-in/email',
+    '/two-factor/enable',
+    '/two-factor/disable',
+    '/two-factor/get-totp-uri',
+    '/two-factor/verify-totp',
+    '/two-factor/send-otp',
+    '/two-factor/verify-otp',
+    '/two-factor/verify-backup-code',
+    '/two-factor/generate-backup-codes',
+  ],
   // `nextCookies` must stay last, so the provider plugin goes before it.
-  plugins: [...(oidc === null ? [] : [oidcPlugins(oidc)]), nextCookies()],
+  // Asked for after a password only: somebody who comes through the provider
+  // has been through whatever steps the provider asks for.
+  plugins: [...(oidc === null ? [] : [oidcPlugins(oidc)]), twoFactor({ issuer: 'clewwiki' }), nextCookies()],
 });
 
 export type Auth = typeof auth;

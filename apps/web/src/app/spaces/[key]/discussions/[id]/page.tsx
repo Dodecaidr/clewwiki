@@ -4,6 +4,8 @@ import { getFormatter, getLocale, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ComposeMessage, DeleteDiscussionButton, ResolveForm } from './thread-forms';
+import { ActorName } from '@/components/actor-name';
+import { MentionText } from '@/components/mentions/mention-text';
 import { MentionHint } from '@/components/mention-hint';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { isLocale } from '@/i18n/locale';
@@ -11,10 +13,11 @@ import type { Locale } from '@/i18n/locale';
 import { buttonVariants } from '@/components/ui/button';
 import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
+import { listDiscussionCalls } from '@/lib/discussions/calls';
 import { decisionsParentTemplate } from '@/lib/discussions/decision-page';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { wasClosedForInactivity } from '@/lib/discussions/service';
-import { canManageSpace, canWriteSpace } from '@/lib/roles';
+import { canCommentSpace, canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceDiscussionsHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
@@ -90,8 +93,12 @@ export default async function DiscussionThreadPage({ params }: Props) {
   const isOpener =
     thread.discussion.openedByType === 'user' &&
     thread.discussion.openedById === session.userId;
-  const mayDelete = canManageSpace(session, space.id) || (isOpener && canWriteSpace(session, space.id));
+  const mayDelete = canManageSpace(session, space.id) || (isOpener && canCommentSpace(session, space.id));
   const closedIdle = wasClosedForInactivity(thread.discussion);
+  const waitingFor =
+    thread.discussion.status === 'open'
+      ? (await listDiscussionCalls(session.workspace.id, thread.discussion.id)).filter((call) => !call.answered)
+      : [];
 
   return (
     <article className="grid gap-6">
@@ -154,6 +161,22 @@ export default async function DiscussionThreadPage({ params }: Props) {
           {t('noLiveUpdates')}
         </p>
 
+        {waitingFor.length > 0 ? (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-muted-foreground">{t('waitingFor')}</span>
+            {waitingFor.map((call) => (
+              <span key={`${call.type}-${call.id}`}>
+                <ActorName type={call.type} id={call.id}>
+                  {call.label}
+                </ActorName>
+                {call.seen === null ? null : (
+                  <span className="text-muted-foreground"> · {t(call.seen ? 'callSeen' : 'callNotSeen')}</span>
+                )}
+              </span>
+            ))}
+          </p>
+        ) : null}
+
         {closedIdle ? <Alert tone="info">{t('closedForInactivityNote')}</Alert> : null}
 
         {decisionPage ? (
@@ -176,7 +199,9 @@ export default async function DiscussionThreadPage({ params }: Props) {
               <CardBody className="grid gap-2">
                 <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span className="rounded-(--radius-base) border border-border px-2 py-0.5 font-medium text-foreground">
-                    {message.authorLabel}
+                    <ActorName type={message.authorType} id={message.authorId}>
+                      {message.authorLabel}
+                    </ActorName>
                   </span>
                   <span className="rounded-(--radius-base) bg-secondary px-2 py-0.5">
                     {message.authorType === 'agent' ? t('badgeAgent') : t('badgePerson')}
@@ -185,14 +210,16 @@ export default async function DiscussionThreadPage({ params }: Props) {
                 </p>
                 {/* Somebody else's words, shown as their words. Never rendered
                     as Markdown and never folded into a page. */}
-                <p className="whitespace-pre-wrap text-sm">{message.body}</p>
+                <p className="whitespace-pre-wrap text-sm">
+                  <MentionText text={message.body} />
+                </p>
               </CardBody>
             </Card>
           </li>
         ))}
       </ul>
 
-      {thread.discussion.status === 'open' && space.archivedAt === null && canWriteSpace(session, space.id) ? (
+      {thread.discussion.status === 'open' && space.archivedAt === null && canCommentSpace(session, space.id) ? (
         <>
           <Card>
             <CardHeader>
@@ -206,20 +233,23 @@ export default async function DiscussionThreadPage({ params }: Props) {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('resolveHeading')}</CardTitle>
-            </CardHeader>
-            <CardBody>
-              <ResolveForm
-                discussionId={thread.discussion.id}
-                title={thread.discussion.title}
-                decisionsParentTitle={
-                  decisionsParent?.title ?? decisionsParentTemplate(locale).title
-                }
-              />
-            </CardBody>
-          </Card>
+          {/* Resolving writes a page, which taking part in a thread does not allow. */}
+          {canWriteSpace(session, space.id) ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t('resolveHeading')}</CardTitle>
+              </CardHeader>
+              <CardBody>
+                <ResolveForm
+                  discussionId={thread.discussion.id}
+                  title={thread.discussion.title}
+                  decisionsParentTitle={
+                    decisionsParent?.title ?? decisionsParentTemplate(locale).title
+                  }
+                />
+              </CardBody>
+            </Card>
+          ) : null}
         </>
       ) : null}
 

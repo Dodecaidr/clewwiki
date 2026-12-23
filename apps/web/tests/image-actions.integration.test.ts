@@ -36,7 +36,7 @@ describe.skipIf(!probe.reachable)('removing an image from the page view', () => 
   let hiddenSpace = '';
 
   const as = (userId: string, spaceIds: string[] | null) => {
-    session.current = { userId, role: 'editor', workspace: { id: workspaceId }, workspaceId, spaceIds };
+    session.current = { userId, role: 'editor', canDelete: true, workspace: { id: workspaceId }, workspaceId, spaceIds };
   };
 
   async function remove(imageId: string) {
@@ -100,6 +100,11 @@ describe.skipIf(!probe.reachable)('removing an image from the page view', () => 
     expect(await exists(imageId)).toBe(true);
     as('author', null);
     expect(await remove(imageId)).toEqual({});
+  });
+
+  it('refuses somebody whose role does not delete', async () => {
+    session.current = { ...session.current, canDelete: false };
+    expect(await remove(randomUUID())).toEqual({ error: 'forbidden' });
   });
 
   it('needs a session, and an id that is one', async () => {
