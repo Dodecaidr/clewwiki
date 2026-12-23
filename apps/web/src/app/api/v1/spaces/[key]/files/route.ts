@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { apiError, apiJson, serviceErrorResponse, validationError } from '@/lib/api-response';
 import { toFileResource } from '@/lib/files/api';
-import { checkFolder, FILE_TYPE_FILTERS, listSpaceFiles, listSpaceFolders } from '@/lib/files/service';
+import { listSpaceFolders } from '@/lib/files/folders';
+import { checkFolder, FILE_TYPE_FILTERS, listSpaceFiles } from '@/lib/files/service';
 import { filesEnabled } from '@/lib/files/store';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
 import { resolveSpaceParam } from '@/lib/spaces/access';

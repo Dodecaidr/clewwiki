@@ -293,6 +293,51 @@ describe.skipIf(!probe.reachable)('where pages and files are', () => {
     expect((await list('')).folders).toEqual([{ path: 'brand', files: 0 }, { path: 'brand/2026', files: 1 }]);
   });
 
+  it('keeps an empty folder, and renames, moves and deletes one with what is in it', async () => {
+    const folder = (method: string, caller: Caller, payload?: unknown, query = '') =>
+      json('spaces/[key]/folders', method, caller, `/api/v1/spaces/MAIN/folders${query}`, { key: 'MAIN' }, payload);
+    const folders = async () =>
+      ((await json('spaces/[key]/files', 'GET', viewer, '/api/v1/spaces/MAIN/files', { key: 'MAIN' })).body.folders as JsonRecord[])
+        .filter((entry) => /^(kept|moved|other)/i.test(entry.path as string))
+        .map((entry) => [entry.path, entry.files]);
+
+    expect((await folder('POST', author, { path: 'kept/empty' })).body).toEqual({ path: 'kept/empty' });
+    expect((await folder('POST', author, { path: 'Kept' })).body.error.details.reason).toBe('name_taken');
+    expect((await folder('POST', viewer, { path: 'other' })).status).toBe(403);
+    expect((await folder('POST', author, { path: ' / ' })).status).toBe(400);
+    expect((await folder('POST', author, { path: '../up' })).status).toBe(400);
+    expect(await folders()).toEqual([['kept', 0], ['kept/empty', 0]]);
+
+    const file = (await upload(author, 'deep.txt', 'deep', 'kept/below')).body;
+    const id = file.file_id as string;
+    const gone = (await upload(author, 'gone.txt', 'gone', 'kept')).body.file_id as string;
+    await ofFile('DELETE', author, gone);
+    await folder('POST', author, { path: 'other' });
+    expect((await folder('PATCH', author, { path: 'kept', to: 'Other' })).status).toBe(409);
+    expect((await folder('PATCH', author, { path: 'kept', to: 'kept/below/in' })).status).toBe(400);
+    expect((await folder('PATCH', author, { path: 'nowhere', to: 'moved' })).status).toBe(404);
+    expect((await folder('PATCH', author, { path: 'kept', to: 'a/b/c/d/e/f/g/h' })).status).toBe(400);
+    expect((await folder('PATCH', viewer, { path: 'kept', to: 'moved' })).status).toBe(403);
+    expect((await folder('PATCH', author, { path: 'KEPT', to: 'other/Moved' })).body).toEqual({ path: 'other/Moved' });
+    expect(await folders()).toEqual([['other', 0], ['other/Moved', 0], ['other/Moved/below', 1], ['other/Moved/empty', 0]]);
+    // The same file at the same address; what was in the trash went along.
+    expect((await ofFile('GET', author, id)).body).toMatchObject({ folder: 'other/Moved/below', url: file.url });
+    expect((await trash(author)).find((item) => item.id === gone)).toMatchObject({ place: 'other/Moved' });
+
+    // Moving the last file out leaves the folder.
+    await ofFile('PATCH', author, id, { folder: 'other' });
+    expect(await folders()).toContainEqual(['other/Moved/below', 0]);
+    // `%` and `_` in a name are letters, not patterns.
+    await folder('POST', author, { path: 'other_' });
+
+    expect((await folder('DELETE', viewer, undefined, '?path=other')).status).toBe(403);
+    expect((await folder('DELETE', author, undefined, '?path=other')).body).toMatchObject({ files_deleted: 1 });
+    expect(await folders()).toEqual([['other_', 0]]);
+    expect((await folder('DELETE', author, undefined, '?path=other')).status).toBe(404);
+    expect((await json('files/[fileId]/undelete', 'POST', author, `/api/v1/files/${id}/undelete`, { fileId: id })).status).toBe(200);
+    expect(await folders()).toEqual([['other', 1], ['other_', 0]]);
+  });
+
   it('renames, moves and attaches a file, and says which pages link to it', async () => {
     const file = (await upload(author, 'plan.pdf', 'plan', 'docs')).body;
     const taken = (await upload(author, 'other.pdf', 'other', 'docs')).body;

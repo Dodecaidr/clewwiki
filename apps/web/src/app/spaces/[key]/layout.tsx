@@ -19,7 +19,7 @@ import { countOpenDiscussions } from '@/lib/discussions/service';
 import { countPendingPages } from '@/lib/reviews/service';
 import { buildOverview, listStreams } from '@/lib/development/service';
 import type { ClaimRecord } from '@/lib/claims/service';
-import { listSpaceFolders } from '@/lib/files/service';
+import { listSpaceFolders } from '@/lib/files/folders';
 import { getPageTree } from '@/lib/pages/service';
 import { TREE_KIND_COOKIE, readTreeKind } from '@/lib/pages/tree-filter';
 import { treeStorageKey } from '@/lib/pages/tree-view';
@@ -213,7 +213,7 @@ export default async function SpaceLayout({
           files={{
             label: tfiles('title'),
             href: spaceFilesHref(space.key),
-            content: <FolderNav spaceKey={space.key} folders={folders} />,
+            content: <FolderNav spaceKey={space.key} folders={folders} canCreate={canWrite} />,
           }}
           wiki={{
             label: ts('sectionWiki'),

@@ -16,6 +16,7 @@ import type { BlobRange } from '@clewwiki/files';
 import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
 import { PageServiceError } from '../pages/errors';
+import { holdFolders, registerFolder, within } from './folders';
 import { fileLimits, getFileStore } from './store';
 import { fileHref } from './urls';
 
@@ -247,6 +248,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
 
   try {
     return await getDatabase().transaction(async (tx) => {
+      await holdFolders(tx, input.home);
       await lockFileName(tx, input.home, name);
 
       const [existing] = await tx
@@ -318,6 +320,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
           .returning(fileColumns);
         if (!created) throw new Error('file insert returned no row');
         file = created;
+        await registerFolder(tx, input.workspaceId, input.home);
       }
 
       const [version] = await tx
@@ -363,7 +366,7 @@ export async function uploadFileVersion(input: UploadFileInput): Promise<UploadF
   }
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
 
 /**
  * The lock every writer of one file's versions takes, whatever it is doing —
@@ -655,6 +658,7 @@ export async function undeleteFile(input: { workspaceId: string; fileId: string;
     const home = homeOf(row);
     await lockFileName(tx, home, row.name);
     await refuseTakenName(tx, home, row.name);
+    await registerFolder(tx, input.workspaceId, home);
     await tx
       .update(pageFiles)
       .set({ deletedAt: null, deletedByType: null, deletedById: null, deletedByLabel: null, updatedAt: new Date() })
@@ -734,6 +738,7 @@ export async function moveFile(input: {
 }): Promise<void> {
   const name = input.name === undefined ? undefined : checkFileName(input.name);
   await getDatabase().transaction(async (tx) => {
+    if (input.home) await holdFolders(tx, input.home);
     const [row] = await tx
       .select({ pageId: pageFiles.pageId, spaceId: pageFiles.spaceId, folder: pageFiles.folder, name: pageFiles.name })
       .from(pageFiles)
@@ -745,6 +750,7 @@ export async function moveFile(input: {
     const next = name ?? row.name;
     await lockFileName(tx, home, next);
     await refuseTakenName(tx, home, next, input.fileId);
+    if (input.home) await registerFolder(tx, input.workspaceId, input.home);
     await tx
       .update(pageFiles)
       .set({
@@ -792,8 +798,10 @@ export interface ListSpaceFilesOptions {
   /** Part of a file's name. */
   query?: string;
   type?: FileTypeFilter;
-  /** Only the space's own files in this folder, not below it. */
+  /** Only the space's own files in this folder. */
   folder?: string;
+  /** With `folder`: also the files in the folders below it. */
+  below?: boolean;
   /** Only files attached to pages. */
   attached?: boolean;
   sort?: 'name' | 'updated' | 'size';
@@ -833,7 +841,11 @@ export async function listSpaceFiles(
         options.attached ? isNotNull(pageFiles.pageId) : undefined,
         options.folder === undefined
           ? undefined
-          : sql`${pageFiles.pageId} is null and lower(${pageFiles.folder}) = lower(${options.folder})`,
+          : sql`${pageFiles.pageId} is null and ${
+              options.below
+                ? within(pageFiles.folder, options.folder)
+                : sql`lower(${pageFiles.folder}) = lower(${options.folder})`
+            }`,
       ),
     )
     .orderBy(
@@ -866,29 +878,6 @@ export async function listOwnFiles(workspaceId: string, spaceId: string): Promis
     )
     .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.spaceId, spaceId), isNull(pageFiles.deletedAt)))
     .orderBy(asc(pageFiles.folder), asc(sql`lower(${pageFiles.name})`));
-}
-
-/** Every folder that has a file in it or below it, with how many are right in it. */
-export async function listSpaceFolders(
-  workspaceId: string,
-  spaceId: string,
-): Promise<Array<{ folder: string; count: number }>> {
-  const rows = await getDatabase()
-    .select({ folder: sql<string>`min(${pageFiles.folder})`, count: sql<number>`count(*)`.mapWith(Number) })
-    .from(pageFiles)
-    .where(and(eq(pageFiles.workspaceId, workspaceId), eq(pageFiles.spaceId, spaceId), isNull(pageFiles.deletedAt)))
-    .groupBy(sql`lower(${pageFiles.folder})`);
-  const folders = new Map<string, { folder: string; count: number }>();
-  for (const row of rows) {
-    const parts = row.folder === '' ? [] : row.folder.split('/');
-    for (let depth = 0; depth <= parts.length; depth += 1) {
-      const folder = parts.slice(0, depth).join('/');
-      const known = folders.get(folder.toLowerCase()) ?? { folder, count: 0 };
-      if (depth === parts.length) known.count += row.count;
-      folders.set(folder.toLowerCase(), known);
-    }
-  }
-  return [...folders.values()].sort((a, b) => a.folder.localeCompare(b.folder));
 }
 
 /** The live pages whose text links to a file, by its name on its page or by its id. */

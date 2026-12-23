@@ -535,9 +535,18 @@ histories of a third. Discussions leave it when they are cleaned up.
 ## Files
 
 A space has two sections, **Wiki** and **Files**, at the top of its sidebar.
-**Files** holds files that belong to no page, in folders, and also lists those
-attached to pages. Drop files on the list or press **Upload files**. A folder
-appears with its first file and is gone with its last. Select several files to
+**Files** opens like a disk: folders first, then the files outside any folder. It
+holds files that belong to no page. **All files in one list** and **On pages** are
+below the folders; the first shows everything at once, the second what is attached
+to pages.
+
+Press **+** beside **Folders**, or **New folder**, to make a folder inside the one
+that is open. It stays while it is empty. **⋯** renames, moves or deletes a folder;
+links to the files in it go on working when it is renamed or moved. Deleting it puts
+its files in the trash, and restoring one brings its folder back. A search inside a
+folder also looks in the folders below it.
+
+Drop files on the list or press **Upload files**. Select several files to
 move or delete them together; open one for its versions, for the pages that link
 to it, and to rename or move it. A renamed or moved file keeps its history.
 
