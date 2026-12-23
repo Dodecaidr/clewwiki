@@ -44,6 +44,12 @@ export function splitMentions(text: string): MentionPart[] {
   return parts;
 }
 
+/** The text as a reader should see it where a link has no place: `@Ada Lovelace`, without the brackets. */
+export const plainMentions = (text: string): string =>
+  splitMentions(text)
+    .map((part) => (part.name === null ? part.text : `@${part.name}`))
+    .join('');
+
 /** The names a text mentions, as written, once each, in the order they appear. */
 export function parseMentions(text: string): string[] {
   const prose = text.replace(FENCED, '\n').replace(INLINE_CODE, ' ').replace(MARKDOWN_ESCAPE, '$1');

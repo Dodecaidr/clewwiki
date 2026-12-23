@@ -13,6 +13,7 @@ import { ArchivePageButton } from './archive-button';
 import { DeletePageButton } from './delete-button';
 import { mentionLinker } from '@/lib/mentions/service';
 import { Breadcrumbs } from '@/components/breadcrumbs';
+import { PageOutline } from '@/components/page-outline';
 import { PageBody } from '@/components/page-body';
 import { PutAwayActions } from '@/components/put-away-actions';
 import { buttonVariants } from '@/components/ui/button';
@@ -34,6 +35,7 @@ import type { AnchorRecord } from '@/lib/anchors/service';
 import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/service';
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
+import type { Outline } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
 import { getPageReviewState, resolveActors } from '@/lib/reviews/service';
@@ -214,6 +216,7 @@ export default async function PageView({ params, searchParams }: Props) {
     (threadsByBlock[String(thread.anchor.blockIndex)] ??= []).push(thread.root.id);
   }
   const trackers = readTrackers(session.workspace);
+  const outline: Outline = { linkLabel: t('sectionLink'), entries: [] };
   const html = await renderMarkdown(
     page.body,
     await renderLabels(),
@@ -225,7 +228,10 @@ export default async function PageView({ params, searchParams }: Props) {
     },
     issueLinker(trackers),
     await mentionLinker(session.workspace.id),
+    outline,
   );
+  // Two headings are read at a glance; from three on it helps to see them listed.
+  const hasOutline = outline.entries.length >= 3;
   // The issues this page mentions, with their state where the tracker can be read.
   const issueKeys = findIssueKeys(page.body, trackers);
   const issueSummaries = issueKeys.length > 0 ? await getIssueSummaries(session.workspace, issueKeys) : new Map();
@@ -362,7 +368,7 @@ export default async function PageView({ params, searchParams }: Props) {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {page.archivedAt === null && canWriteSpace(session, space.id) ? (
+            {canChange ? (
               <Link href={spacePageEditHref(space.key, page.id)} className={cn(buttonVariants({ size: 'sm' }), 'max-lg:h-10')}>
                 {t('edit')}
               </Link>
@@ -569,18 +575,26 @@ export default async function PageView({ params, searchParams }: Props) {
         {page.summary ? <p className="text-sm text-muted-foreground">{page.summary}</p> : null}
       </header>
 
-      {page.body.trim() === '' ? (
-        <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
-      ) : !canChange ? (
-        <PageBody html={html} />
-      ) : (
-        <CommentableBody
-          html={html}
-          pageId={page.id}
-          version={page.version}
-          threadsByBlock={threadsByBlock}
-        />
-      )}
+      <div
+        className={cn(
+          'grid grid-cols-[minmax(0,1fr)] gap-6',
+          hasOutline && 'xl:grid-cols-[minmax(0,1fr)_14rem] xl:gap-10',
+        )}
+      >
+        {hasOutline ? <PageOutline entries={outline.entries} className="xl:order-last" /> : null}
+        {page.body.trim() === '' ? (
+          <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
+        ) : !canChange ? (
+          <PageBody html={html} />
+        ) : (
+          <CommentableBody
+            html={html}
+            pageId={page.id}
+            version={page.version}
+            threadsByBlock={threadsByBlock}
+          />
+        )}
+      </div>
 
       {issueKeys.length > 0 ? (
         <section className="grid gap-2 rounded-(--radius-base) border border-border p-4 text-sm">

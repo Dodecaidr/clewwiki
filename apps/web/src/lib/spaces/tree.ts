@@ -9,12 +9,13 @@ export interface FlatTreeEntry {
   title: string;
   path: string;
   depth: number;
+  kind: PageTreeNode['kind'];
 }
 
 export function flattenTree(nodes: readonly PageTreeNode[], depth = 0): FlatTreeEntry[] {
   const out: FlatTreeEntry[] = [];
   for (const node of nodes) {
-    out.push({ id: node.id, title: node.title, path: node.path, depth });
+    out.push({ id: node.id, title: node.title, path: node.path, depth, kind: node.kind });
     out.push(...flattenTree(node.children, depth + 1));
   }
   return out;

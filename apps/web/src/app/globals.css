@@ -560,6 +560,11 @@
   min-width: 0;
 }
 
+/* What gets focus must not end up under the bar with the save button. */
+html:has(.editor-bar) {
+  scroll-padding-block: 7rem 1rem;
+}
+
 .visual-editor-body img.ProseMirror-selectednode {
   outline: 2px solid var(--color-ring);
 }
@@ -597,6 +602,39 @@
 }
 .callout-dot-danger {
   background-color: var(--color-destructive);
+}
+
+/*
+ * A page being read. Lines of prose stop where the eye still finds the next
+ * one; tables, code and diagrams use the whole column.
+ */
+.page-text > :is(p, ul, ol, h1, h2, h3, h4, blockquote, .callout) {
+  max-width: 42rem;
+}
+
+.page-text > :is(h1, h2, h3, h4) {
+  scroll-margin-top: 1.5rem;
+}
+
+.page-text .heading-link {
+  margin-inline-start: 0.4em;
+  font-weight: 400;
+  color: var(--color-muted-foreground);
+  text-decoration: none;
+}
+
+.page-text .heading-link::before {
+  content: '#';
+}
+
+@media (hover: hover) {
+  .page-text .heading-link {
+    opacity: 0;
+  }
+  .page-text :is(h1, h2, h3, h4):hover .heading-link,
+  .page-text .heading-link:focus-visible {
+    opacity: 1;
+  }
 }
 
 /*

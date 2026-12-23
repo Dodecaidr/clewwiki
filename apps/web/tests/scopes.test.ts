@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_SCOPES, hasAllScopes, hasScope, isAgentScope, normalizeScopes } from '@/lib/scopes';
+import { AGENT_SCOPES, hasAllScopes, hasScope, isAgentScope, normalizeScopes, presetOf, SCOPE_PRESETS } from '@/lib/scopes';
 
 describe('normalizeScopes', () => {
   it('drops unknown scopes', () => {
@@ -90,5 +90,22 @@ describe('hasAllScopes', () => {
 
   it('is satisfied vacuously by an empty requirement', () => {
     expect(hasAllScopes([], [])).toBe(true);
+  });
+});
+
+describe('the ready sets of scopes', () => {
+  it('never include deleting, creating spaces or the audit log', () => {
+    for (const scopes of Object.values(SCOPE_PRESETS)) {
+      expect(scopes).not.toContain('pages:delete');
+      expect(scopes).not.toContain('spaces:create');
+      expect(scopes).not.toContain('audit:read');
+    }
+  });
+
+  it('are recognised only when a token holds exactly them', () => {
+    expect(presetOf(['pages:read', 'identity:read'])).toBe('read');
+    expect(presetOf(['identity:read', 'pages:read', 'pages:write'])).toBe('write');
+    expect(presetOf(['identity:read', 'pages:read', 'pages:delete'])).toBeNull();
+    expect(presetOf(['pages:read'])).toBeNull();
   });
 });

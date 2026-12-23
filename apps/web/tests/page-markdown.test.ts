@@ -30,6 +30,20 @@ describe('renderMarkdown', () => {
     expect(html).not.toContain('language-mermaid');
   });
 
+  it('gives headings an address of their own when asked for an outline, and only then', async () => {
+    const body = '# Setup\n\n## Базы данных\n\n## Setup\n\n> ## Quoted\n\n## `code` & <b>more</b>\n\n##### Small';
+    const outline = { linkLabel: 'Link "here"', entries: [] };
+    const html = await renderMarkdown(body, {}, undefined, null, null, outline);
+    expect(outline.entries).toEqual([
+      { id: 'h-setup', depth: 1, text: 'Setup' },
+      { id: 'h-базы-данных', depth: 2, text: 'Базы данных' },
+      { id: 'h-setup-2', depth: 2, text: 'Setup' },
+      { id: 'h-code-more', depth: 2, text: 'code & more' },
+    ]);
+    expect(html).toContain('<h2 id="h-setup-2">Setup<a href="#h-setup-2" class="heading-link" aria-label="Link &#x22;here&#x22;"');
+    expect(await renderMarkdown(body)).not.toContain('id=');
+  });
+
   it('does not execute or emit script tags written into a body', async () => {
     const html = await renderMarkdown('<script>alert(1)</script>\n\ntext');
     expect(html).not.toContain('<script');

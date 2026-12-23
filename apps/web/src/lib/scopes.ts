@@ -27,6 +27,27 @@ export const MAX_MEMBER_TOKEN_DAYS = 90;
 /** Scopes pre-selected in the token form; a narrower set is always allowed. */
 export const DEFAULT_AGENT_SCOPES: AgentScope[] = ['identity:read', 'pages:read'];
 
+/**
+ * The two sets nearly every agent needs, offered by name. Choosing one is a
+ * shorthand for ticking its scopes: what the token carries is the scopes.
+ */
+export const SCOPE_PRESETS = {
+  read: DEFAULT_AGENT_SCOPES,
+  write: ['identity:read', 'pages:read', 'pages:write'],
+} as const satisfies Record<string, readonly AgentScope[]>;
+export type ScopePreset = keyof typeof SCOPE_PRESETS;
+
+/** The set a token's scopes amount to exactly, or null when they were picked one by one. */
+export function presetOf(scopes: readonly string[]): ScopePreset | null {
+  const names = Object.keys(SCOPE_PRESETS) as ScopePreset[];
+  return (
+    names.find((name) => {
+      const preset: readonly string[] = SCOPE_PRESETS[name];
+      return preset.length === scopes.length && preset.every((scope) => scopes.includes(scope));
+    }) ?? null
+  );
+}
+
 export function isAgentScope(value: string): value is AgentScope {
   return (AGENT_SCOPES as readonly string[]).includes(value);
 }
@@ -63,4 +84,9 @@ export function hasScope(granted: readonly string[], required: string): boolean 
 /** True when `granted` covers every one of `required`. */
 export function hasAllScopes(granted: readonly string[], required: readonly string[]): boolean {
   return required.every((scope) => hasScope(granted, scope));
+}
+
+/** The message that says in words what a scope allows. */
+export function scopeKey(scope: string): string {
+  return `scope_${scope.replace(':', '_')}`;
 }

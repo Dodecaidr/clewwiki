@@ -1,53 +1,40 @@
 'use client';
 
-import { useActionState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { revokeAgentTokenAction, takeOverAgentTokenAction } from './actions';
-import type { TokenFormState } from './actions';
-import { Button } from '@/components/ui/button';
+import { ConfirmAction } from '@/components/confirm-action';
 
-const initialState: TokenFormState = {};
+import { revokeAgentTokenAction, takeOverAgentTokenAction } from './actions';
 
 export function RevokeButton({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
   const t = useTranslations('tokens');
-  const [, action, pending] = useActionState(revokeAgentTokenAction, initialState);
-
   return (
-    <form action={action}>
-      <input type="hidden" name="tokenId" value={tokenId} />
-      <Button
-        type="submit"
-        variant="outline"
-        size="sm"
-        disabled={pending}
-        aria-label={`${t('revoke')} — ${tokenName}`}
-      >
-        {t('revoke')}
-      </Button>
-    </form>
+    <ConfirmAction
+      action={revokeAgentTokenAction}
+      fields={{ tokenId }}
+      label={t('revoke')}
+      accessibleLabel={`${t('revoke')}: ${tokenName}`}
+      title={t('revokeAsk', { name: tokenName })}
+      description={t('revokeWhat')}
+      confirm={t('revokeConfirm')}
+      destructive
+      problem={(state) => (state.error ? t('revokeError') : null)}
+    />
   );
 }
 
 /** For an administrator: the agent answers to them from now on, and keeps its secret. */
 export function TakeOverButton({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
   const t = useTranslations('tokens');
-  const [state, action, pending] = useActionState(takeOverAgentTokenAction, initialState);
-
   return (
-    <form action={action}>
-      <input type="hidden" name="tokenId" value={tokenId} />
-      <Button
-        type="submit"
-        variant="outline"
-        size="sm"
-        disabled={pending}
-        title={t('takeOverHint')}
-        aria-label={`${t('takeOver')} — ${tokenName}`}
-      >
-        {t('takeOver')}
-      </Button>
-      {state.error ? <p className="mt-1 text-xs text-destructive">{t('takeOverError')}</p> : null}
-    </form>
+    <ConfirmAction
+      action={takeOverAgentTokenAction}
+      fields={{ tokenId }}
+      label={t('takeOver')}
+      accessibleLabel={`${t('takeOver')}: ${tokenName}`}
+      title={t('takeOverAsk', { name: tokenName })}
+      description={t('takeOverHint')}
+      problem={(state) => (state.error ? t('takeOverError') : null)}
+    />
   );
 }

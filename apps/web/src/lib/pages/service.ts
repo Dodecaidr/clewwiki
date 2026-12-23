@@ -2070,16 +2070,31 @@ export interface SearchHit {
   title: string;
   kind: PageKind;
   snippet: string;
+  /** The title and the snippet again, cut where the words that were searched for begin and end. */
+  marked: { title: MarkedText; snippet: MarkedText };
   contentHash: string;
   updatedAt: Date;
 }
 
-const HEADLINE_OPTIONS =
-  'StartSel=[[,StopSel=]],MaxWords=32,MinWords=12,MaxFragments=2,FragmentDelimiter= … ';
+export type MarkedText = Array<{ text: string; hit: boolean }>;
 
-/** Strips the headline markers, so a snippet is plain text and never markup. */
-function plainSnippet(value: string): string {
-  return value.replaceAll('[[', '').replaceAll(']]', '').trim();
+// From Unicode's private use area: characters no page has a reason to contain.
+const HIT_START = '\uE000';
+const HIT_END = '\uE001';
+const HIT_MARKS = `StartSel=${HIT_START},StopSel=${HIT_END}`;
+const HEADLINE_OPTIONS = `${HIT_MARKS},MaxWords=32,MinWords=12,MaxFragments=2,FragmentDelimiter=" … "`;
+const TITLE_OPTIONS = `${HIT_MARKS},HighlightAll=true`;
+
+/** Turns the marks into pieces of plain text, so that nothing found is ever put on a screen as markup. */
+export function readMarks(value: string): MarkedText {
+  const pieces: MarkedText = [];
+  let hit = false;
+  for (const piece of value.trim().split(/([\uE000\uE001])/)) {
+    if (piece === HIT_START) hit = true;
+    else if (piece === HIT_END) hit = false;
+    else if (piece !== '') pieces.push({ text: piece, hit });
+  }
+  return pieces;
 }
 
 interface SearchRow extends Record<string, unknown> {
@@ -2093,6 +2108,7 @@ interface SearchRow extends Record<string, unknown> {
   content_hash: string;
   updated_at: string | Date;
   snippet: string;
+  marked_title: string;
 }
 
 /**
@@ -2148,7 +2164,8 @@ export async function searchPages(
                coalesce(p.summary, '') || ' ' || p.body,
                q.query,
                ${HEADLINE_OPTIONS}
-             ) as snippet
+             ) as snippet,
+             ts_headline('russian', p.title, q.query, ${TITLE_OPTIONS}) as marked_title
       from pages p
       join spaces s on s.id = p.space_id and s.workspace_id = p.workspace_id,
       ${tsquery} as q(query)
@@ -2163,18 +2180,22 @@ export async function searchPages(
     `);
 
     const rows = Array.isArray(result) ? (result as SearchRow[]) : [];
-    return rows.map((row) => ({
-      pageId: row.id,
-      spaceId: row.space_id,
-      spaceKey: row.space_key,
-      spaceName: row.space_name,
-      path: row.path,
-      title: row.title,
-      kind: row.kind,
-      snippet: plainSnippet(row.snippet ?? ''),
-      contentHash: row.content_hash,
-      updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
-    }));
+    return rows.map((row) => {
+      const snippet = readMarks(row.snippet ?? '');
+      return {
+        pageId: row.id,
+        spaceId: row.space_id,
+        spaceKey: row.space_key,
+        spaceName: row.space_name,
+        path: row.path,
+        title: row.title,
+        kind: row.kind,
+        snippet: snippet.map((piece) => piece.text).join(''),
+        marked: { title: readMarks(row.marked_title), snippet },
+        contentHash: row.content_hash,
+        updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
+      };
+    });
   };
 
   const direct = await run(sql`plainto_tsquery('russian', ${query})`);

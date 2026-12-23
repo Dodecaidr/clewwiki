@@ -258,6 +258,54 @@ function rehypeBlockMarks() {
   };
 }
 
+export interface OutlineEntry {
+  id: string;
+  /** 1 to 4, the level of the heading. */
+  depth: number;
+  text: string;
+}
+
+/** Asks for headings that can be linked to; `entries` is filled in as the page is rendered. */
+export interface Outline {
+  /** What the link beside a heading is called. */
+  linkLabel: string;
+  entries: OutlineEntry[];
+}
+
+/** The start of every heading's id, so that none can be the id of a part of the interface. */
+const HEADING_ID = 'h-';
+
+/**
+ * Gives the headings of a page an address and a link to it. After sanitising:
+ * the ids are made here from the heading's own words, and the link is empty —
+ * its sign is drawn by the style sheet — so the heading's text stays its text.
+ */
+function rehypeOutline() {
+  return (tree: Root, file: { data: Record<string, unknown> }): void => {
+    const outline = file.data.outline as Outline | undefined;
+    if (!outline) return;
+    const taken = new Set<string>();
+    for (const node of tree.children) {
+      const depth = node.type === 'element' ? Number(/^h([1-4])$/.exec(node.tagName)?.[1] ?? 0) : 0;
+      if (node.type !== 'element' || depth === 0) continue;
+      const text = textOf(node).replace(/\s+/g, ' ').trim();
+      if (text === '') continue;
+      const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join('-').slice(0, 80) ?? 'section';
+      let id = `${HEADING_ID}${words}`;
+      for (let count = 2; taken.has(id); count += 1) id = `${HEADING_ID}${words}-${count}`;
+      taken.add(id);
+      node.properties = { ...node.properties, id };
+      node.children.push({
+        type: 'element',
+        tagName: 'a',
+        properties: { href: `#${id}`, className: ['heading-link'], ariaLabel: outline.linkLabel, title: outline.linkLabel },
+        children: [],
+      });
+      outline.entries.push({ id, depth, text });
+    }
+  };
+}
+
 /** Pieces of a text node: plain words, or a link to put in their place. */
 type TextPiece = { text: string; href?: string; className?: string; external?: boolean };
 
@@ -373,6 +421,7 @@ function createProcessor(labels: RenderLabels) {
       .use(rehypeBlockMarks)
       .use(rehypeIssueLinks)
       .use(rehypeMentionLinks)
+      .use(rehypeOutline)
       .use(rehypeStringify)
       .freeze()
   );
@@ -404,11 +453,13 @@ export async function renderMarkdown(
   blockMarks?: BlockMarks,
   issueLinker?: IssueLinker | null,
   mentionLinker?: MentionLinker | null,
+  outline?: Outline,
 ): Promise<string> {
   const data: Record<string, unknown> = {};
   if (blockMarks) data.blockMarks = blockMarks;
   if (issueLinker) data.issueLinker = issueLinker;
   if (mentionLinker) data.mentionLinker = mentionLinker;
+  if (outline) data.outline = outline;
   const file = await processorFor(labels).process(
     Object.keys(data).length > 0 ? { value: body, data } : body,
   );

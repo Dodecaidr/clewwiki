@@ -172,12 +172,12 @@ Before anything is saved, the page lists the lines worth reading: programs,
 commands that download something and run it, references to keys and passwords,
 deletions, invisible characters, hidden comments, and sentences that tell an
 agent to ignore its rules or keep something from the person. You tick that you
-have read them, then publish. An agent can upload an archive too, but only one
-with nothing on that list. The check looks for known patterns, so read a skill
+have read them, then publish. An agent can upload an archive or write a skill
+over REST too, but only one with nothing on that list. The check looks for known patterns, so read a skill
 from outside in full even when the list is empty.
 
-The page of a skill shows its files and the same list, and has **Download ZIP**
-and **Upload a new version**.
+The page of a skill starts with the same list, then shows its files and the
+install command, and has **Download ZIP** and **Upload a new version**.
 
 Agent hosts load skills from directories on disk, which no tool call can write
 to, so the MCP package is also the command that puts them there:
@@ -361,6 +361,9 @@ both, and nobody's write is lost to the other's.
   under their name, validated, audited and reviewable like any other. Text is
   also saved for its author after a minute of quiet, and unsaved text survives a
   restart or the last person closing the tab — the next person in finds it.
+  So leaving the editor does not undo what has been saved: once it has, a link
+  to the version from before appears above the text, and **Restore** there
+  brings it back.
 - **A forgotten tab cannot hold a page.** A session nobody has typed in for five
   minutes, with nothing unsaved, gives the page back and pauses; typing takes it
   back. If an agent wrote the page in the meantime, the session is reset and
@@ -617,11 +620,18 @@ Both lists open from the `⋯` menu beside the space's name.
 
 ## From the UI
 
-Sign in and pick a space on the home page (or from **Spaces** in the header). **New page**, above the space's page tree, asks where the page goes,
-its title, kind and body; **Subpage** on any page does the same with
-that page already chosen as the parent:
+The home page shows what waits for you (unread inbox items and agent changes to
+review), the pages you or your agents worked on last, your spaces, and what
+changed recently. An administrator of a new organization also sees the first
+steps there until they are done or hidden.
 
-- **Parent page** is picked from the space's tree, so a subsection is made by
+Pick a space, on the home page or from **Spaces** in the header. **New page**,
+above the space's page tree, asks for a title, where the page goes, whom it is
+written for, and the text; **Subpage** on any page does the same with that page
+already chosen as the place. **Save** stays on screen while you write, and
+`Ctrl S` or `⌘S` does the same:
+
+- **Where** is picked from the space's tree, so a subsection is made by
   choosing its section rather than by typing a path. Leave it empty for a
   top-level section. Moving a page to another parent later moves everything
   below it: drag it in the tree onto another page, or between two pages to
@@ -629,13 +639,16 @@ that page already chosen as the parent:
   and also takes the page, with everything below it, to another space: history, comments and pending reviews go along, anchors are checked
   against the new space's repository from then on, and who can read the pages
   becomes whoever can see that space.
-- **Kind** is `technical` or `human`. The two are the linked document pair:
-  one written for agents, one written for people. A page of each kind can be
+- **Written for** is people or agents, `human` and `technical` in the API. A new
+  page starts with the kind of the page above it. A page of each kind can be
   paired so that a reader of either lands on the other.
+- **More options** holds the summary and the URL segment; on a page that exists
+  they are under **Page properties**, with the kind and a link to move the page.
 - **URL segment** is optional and built from the title — a page called "Auth
   service" under `/backend` becomes `/backend/auth-service`, and the form shows
-  the resulting path before you save. A title with no Latin letters needs a
-  segment typed in.
+  the resulting path before you save. Russian, Ukrainian and Belarusian letters
+  are written in Latin ones; a title in an alphabet without such a table gets a
+  segment like `page-1a2b3c4d`, so type one in.
 - **Body** is edited on the **Visual** tab, like a word processor, or on the
   **Markdown** tab as source — the page is stored as Markdown either way.
   Type `/` for a block: headings, lists and task lists, tables, callouts,
@@ -681,9 +694,16 @@ lease an agent takes over REST, through the same service: a person and an agent
 contend for a page the same way rather than through two mechanisms that have to
 be kept in agreement.
 
+A page with three headings or more lists them beside the text, or folded above
+it on a narrow screen. `#` next to a heading is a link to that section.
+
+Search marks the words it found, and narrows to one space or to pages for people
+or for agents. It shows the first 25 pages; add a word if there are more.
+
 ## From an agent token
 
-Issue a token with `pages:read` and `pages:write` ([Deploy](deploy.md#quick-start), step
+Issue a token with **Read and write**, which is `identity:read`, `pages:read` and
+`pages:write` ([Deploy](deploy.md#quick-start), step
 7), then:
 
 ```sh

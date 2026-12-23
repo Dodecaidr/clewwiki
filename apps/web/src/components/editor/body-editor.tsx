@@ -261,7 +261,7 @@ export function BodyEditor({
       {mode === 'visual' && rawBlocks > 0 ? <Alert>{t('rawBlocksNotice', { count: rawBlocks })}</Alert> : null}
 
       {mode === 'visual' ? (
-        <div className="overflow-hidden rounded-(--radius-base) border border-input bg-card">
+        <div className="overflow-clip rounded-(--radius-base) border border-input bg-card">
           <VisualEditor
             key={visualKey}
             markdown={body}

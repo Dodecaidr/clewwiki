@@ -13,6 +13,8 @@ import { Alert } from '@/components/ui/card';
 interface Row {
   index: number;
   top: number;
+  /** Where the paragraph ends, so the button stands by it and not at the far edge. */
+  left: number;
 }
 
 interface Composing {
@@ -74,12 +76,12 @@ export function CommentableBody({
   const measure = useCallback(() => {
     const root = wrapper.current;
     if (!root) return;
-    const origin = root.getBoundingClientRect().top;
+    const origin = root.getBoundingClientRect();
     setRows(
-      Array.from(root.querySelectorAll<HTMLElement>('[data-block]')).map((element) => ({
-        index: Number(element.dataset.block),
-        top: element.getBoundingClientRect().top - origin,
-      })),
+      Array.from(root.querySelectorAll<HTMLElement>('[data-block]')).map((element) => {
+        const box = element.getBoundingClientRect();
+        return { index: Number(element.dataset.block), top: box.top - origin.top, left: box.right - origin.left + 8 };
+      }),
     );
   }, []);
 
@@ -126,7 +128,7 @@ export function CommentableBody({
     >
       <PageBody html={html} />
 
-      <div className="absolute inset-y-0 right-0 w-8" aria-label={t('gutterLabel')} role="group">
+      <div className="absolute left-0 top-0 h-0 w-0" aria-label={t('gutterLabel')} role="group">
         {rows.map((row) => {
           const threads = threadsByBlock[String(row.index)] ?? [];
           const visible = threads.length > 0 || hovered === row.index || composing?.index === row.index;
@@ -134,7 +136,7 @@ export function CommentableBody({
             <button
               key={row.index}
               type="button"
-              style={{ top: row.top }}
+              style={{ top: row.top, left: row.left }}
               // Only paragraphs that carry comments are tab stops: a page has
               // hundreds of paragraphs, and a keyboard user comments on the
               // page from the form below, quoting what they mean.
@@ -149,7 +151,7 @@ export function CommentableBody({
                 threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')
               }
               title={threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')}
-              className={`absolute right-0 flex h-6 min-w-6 items-center justify-center rounded-(--radius-base) border px-1 text-xs tabular-nums transition-opacity focus-visible:opacity-100 motion-reduce:transition-none ${
+              className={`absolute flex h-6 min-w-6 items-center justify-center rounded-(--radius-base) border px-1 text-xs tabular-nums transition-opacity focus-visible:opacity-100 motion-reduce:transition-none ${
                 threads.length > 0
                   ? 'border-warning bg-warning/15 font-medium'
                   : 'border-border bg-card text-muted-foreground hover:text-foreground'

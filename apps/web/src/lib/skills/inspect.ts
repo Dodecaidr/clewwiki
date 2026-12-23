@@ -31,6 +31,9 @@ export interface SkillFinding {
 
 const PROGRAM = /\.(sh|bash|zsh|fish|command|bat|cmd|ps1|py|rb|pl|php|lua|js|cjs|mjs|ts|cts|mts|jsx|tsx|go|rs|c|swift|applescript|scpt)$/i;
 
+/** Whether a file by this name is something to run. */
+export const isProgram = (path: string): boolean => PROGRAM.test(path);
+
 const LINE_RULES: Array<{ kind: SkillFindingKind; pattern: RegExp }> = [
   {
     kind: 'download_and_run',

@@ -128,7 +128,7 @@ const SECTIONS: Section[] = [
     blocks: [
       p('p1'),
       p('p2'),
-      ul('scopeIdentity', 'scopePagesRead', 'scopePagesWrite', 'scopePagesDelete', 'scopeAudit'),
+      ul('scopeIdentity', 'scopePagesRead', 'scopePagesWrite', 'scopePagesDelete', 'scopeSpaces', 'scopeAudit'),
       p('p3'),
       p('p4'),
       p('pSpaces'),
@@ -144,6 +144,10 @@ const SECTIONS: Section[] = [
   {
     id: 'two-step',
     blocks: [p('p1'), p('p2'), ul('codes', 'newPhone', 'lost', 'noPhone', 'sso')],
+  },
+  {
+    id: 'api',
+    blocks: [p('p1'), ul('health', 'me', 'spaces', 'pages', 'claims', 'presence', 'search'), p('p2')],
   },
   {
     id: 'more',

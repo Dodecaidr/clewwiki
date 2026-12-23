@@ -6,11 +6,12 @@ import { useTranslations } from 'next-intl';
 
 import { createAgentTokenAction } from './actions';
 import type { TokenFormState } from './actions';
+import { CopyBlock } from '@/components/copy-block';
 import { Alert } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, Input, Label, Select } from '@/components/ui/field';
-import { DEFAULT_AGENT_SCOPES, MAX_MEMBER_TOKEN_DAYS } from '@/lib/scopes';
-import type { AgentScope } from '@/lib/scopes';
+import { MAX_MEMBER_TOKEN_DAYS, SCOPE_PRESETS, scopeKey } from '@/lib/scopes';
+import type { AgentScope, ScopePreset } from '@/lib/scopes';
 
 const initialState: TokenFormState = {};
 
@@ -26,15 +27,29 @@ export function TokenForm({
   spaces,
   scopes,
   isAdmin,
+  preset,
 }: {
   spaces: TokenFormSpace[];
   /** What this person can hand on; the rest is not offered. */
   scopes: AgentScope[];
   isAdmin: boolean;
+  /** The set to start from; whoever fills the form in still decides. */
+  preset: ScopePreset;
 }) {
   const t = useTranslations('tokens');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(createAgentTokenAction, initialState);
+  // Never more than this person can hand on.
+  const offered = (name: ScopePreset): AgentScope[] => SCOPE_PRESETS[name].filter((scope) => scopes.includes(scope));
+  const mayWrite = scopes.includes('pages:write');
+  const choices = (['read', 'write', 'custom'] as const).filter((choice) => choice !== 'write' || mayWrite);
+  const [access, setAccess] = useState<ScopePreset | 'custom'>(preset === 'write' && mayWrite ? 'write' : 'read');
+  const [picked, setPicked] = useState<AgentScope[]>([]);
+  const choose = (next: ScopePreset | 'custom') => {
+    // Picking one by one starts from what was chosen a moment ago.
+    if (next === 'custom' && access !== 'custom') setPicked(offered(access));
+    setAccess(next);
+  };
   const [spaceAccess, setSpaceAccess] = useState<'all' | 'selected'>('all');
 
   return (
@@ -42,23 +57,14 @@ export function TokenForm({
       {state.issuedToken ? (
         <Alert tone="success" className="grid gap-2">
           <p className="font-medium">{t('secretHeading')}</p>
-          <code className="block overflow-x-auto rounded-(--radius-base) bg-card px-3 py-2 font-mono text-xs">
-            {state.issuedToken}
-          </code>
+          <CopyBlock code={state.issuedToken} label={state.issuedName} wrap />
           <p className="text-xs text-muted-foreground">{t('secretWarning')}</p>
-          <div className="grid gap-1 border-t border-success/30 pt-2">
-            <p className="font-medium">{t('nextStepsTitle')}</p>
-            <p className="text-xs">
-              {t.rich('nextSteps', {
-                code: (chunks) => <code className="font-mono">{chunks}</code>,
-                link: (chunks) => (
-                  <Link href="/connect" className="underline underline-offset-2">
-                    {chunks}
-                  </Link>
-                ),
-              })}
-            </p>
-          </div>
+          <p className="text-xs">
+            {t.rich('nextSteps', { code: (chunks) => <code className="font-mono">{chunks}</code> })}
+          </p>
+          <Link href="/connect" className={buttonVariants({ variant: 'outline', size: 'sm', className: 'justify-self-start max-lg:h-11' })}>
+            {t('nextConnect')}
+          </Link>
         </Alert>
       ) : null}
 
@@ -73,6 +79,52 @@ export function TokenForm({
       {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
 
       <form action={action} className="grid gap-5">
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">{t('scopes')}</legend>
+          {choices.map((choice) => (
+            <label
+              key={choice}
+              className="flex min-h-11 items-start gap-3 rounded-(--radius-base) border border-border px-3 py-2.5 text-sm has-checked:border-primary has-checked:bg-secondary"
+            >
+              <input
+                type="radio"
+                name="access"
+                value={choice}
+                checked={access === choice}
+                onChange={() => choose(choice)}
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <span className="grid gap-0.5">
+                <span className="font-medium">{t(`access_${choice}`)}</span>
+                <span className="text-xs text-muted-foreground">{t(`access_${choice}_hint`)}</span>
+              </span>
+            </label>
+          ))}
+          {access === 'custom' ? (
+            <div className="grid gap-1 pl-3">
+              {scopes.map((scope) => (
+                <label key={scope} className="flex min-h-9 items-start gap-3 py-1.5 text-sm max-lg:min-h-11">
+                  <input
+                    type="checkbox"
+                    name="scopes"
+                    value={scope}
+                    checked={picked.includes(scope)}
+                    onChange={(event) =>
+                      setPicked((held) => (event.target.checked ? [...held, scope] : held.filter((one) => one !== scope)))
+                    }
+                    className="mt-0.5 size-4 shrink-0"
+                  />
+                  <span>
+                    {t(scopeKey(scope))} <code className="font-mono text-xs text-muted-foreground">{scope}</code>
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            offered(access).map((scope) => <input key={scope} type="hidden" name="scopes" value={scope} />)
+          )}
+        </fieldset>
+
         <Field label={t('name')} htmlFor="name" hint={t('nameHint')}>
           <Input id="name" name="name" required maxLength={100} />
         </Field>
@@ -90,30 +142,6 @@ export function TokenForm({
           </Select>
         </Field>
 
-        <fieldset className="grid gap-2">
-          <legend className="text-sm font-medium">{t('scopes')}</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {scopes.map((scope) => (
-              <div key={scope} className="flex items-center gap-2">
-                <input
-                  id={`scope-${scope}`}
-                  type="checkbox"
-                  name="scopes"
-                  value={scope}
-                  defaultChecked={DEFAULT_AGENT_SCOPES.includes(scope)}
-                  className="size-4"
-                />
-                <Label htmlFor={`scope-${scope}`} className="font-mono text-xs">
-                  {scope}
-                </Label>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t('scopesHint')}
-            {scopes.includes('spaces:create') ? ` ${t('scopesHintCreate')}` : null}
-          </p>
-        </fieldset>
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">{t('spaceAccess')}</legend>

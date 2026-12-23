@@ -187,7 +187,7 @@ export default async function ReleasePage({ params }: { params: Promise<{ key: s
           {writer ? (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-start gap-2">
-                {missing.length === 0 ? <ShipReleaseForm spaceKey={space.key} releaseId={release.id} primary={own.length > 0} /> : null}
+                {missing.length === 0 ? <ShipReleaseForm spaceKey={space.key} releaseId={release.id} name={release.name} primary={own.length > 0} /> : null}
                 {hasRepository ? <SyncButton spaceKey={space.key} /> : null}
               </div>
               {missing.length === 0 ? <p className="text-xs text-muted-foreground">{t('shipNote')}</p> : null}
