@@ -141,6 +141,9 @@ issue tracker of your own.
   authenticator app after the password, ten backup codes, and an option not to ask
   on the same device for 30 days. An administrator can turn it off for somebody
   who lost the phone; `clewwiki disable-2fa <email>` does it on the server.
+- **One section of a page can be read and written by itself**, over REST and with
+  `outline` and `section` in `wiki.get_page` and `wiki.write_page`. Agents spend
+  fewer tokens on long pages, and two of them can work on two sections at once.
 - **News of a space in a chat.** A space's settings take the address of an incoming
   webhook in Slack, Mattermost, Rocket.Chat or Discord, or of a program of your
   own, and choose what to report.
@@ -196,6 +199,9 @@ issue tracker of your own.
   `GET /api/v1/pages/{id}/backlinks`.
 
 ### Changed
+
+- **MCP answers and tool descriptions are shorter**, so a connected agent has more
+  room for the work itself.
 
 - **The interface is redrawn**, in light and dark: large headings, straight lines,
   and red kept for the page you are on and what needs a decision. On a phone the

@@ -903,12 +903,24 @@ Two section claims coexist while they name different sections. A page-level
 claim excludes every section claim on that page, and every section claim
 excludes a page-level one.
 
-A section claim controls *who may write*, not *which bytes they may write*:
-the server does not check a body against section boundaries, so a write under
-a section claim still replaces the whole body.
-Two holders of different sections writing at once are separated by the content
-hash instead — the second one is refused with `stale_base`, re-reads, and
-writes again. Nothing is lost either way.
+The section is named by the words of its heading, as in the link beside it on the
+page; `GET /api/v1/pages/$PAGE_ID/sections` lists the names. Read it with its own
+hash and write it back by itself:
+
+```sh
+curl -sS -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/sections/api-reference"
+
+curl -sS -X PATCH "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/sections/api-reference" \
+     -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"claim_id": "8b41…", "base_section_hash": "77ab…", "body": "## API reference\n\n…"}'
+```
+
+It is refused with `stale_base` only when that section has changed, so holders of
+two sections do not get in each other's way. A `PATCH` of the page itself still
+replaces the whole body, also under a claim on a section, and then the content
+hash of the page decides.
 
 ## Presence and notes
 

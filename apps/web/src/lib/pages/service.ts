@@ -30,6 +30,7 @@ import { getDatabase } from '../db';
 import { recordMentions } from '../mentions/service';
 import { attachUploadedImages } from '../images/attach';
 import type { DbExecutor, Transaction } from '../db';
+import { replaceSection } from './section-edit';
 
 /**
  * The page service.
@@ -873,6 +874,11 @@ export interface UpdatePageInput {
    * claim is checked against the caller.
    */
   claimActor?: PageActor;
+  /**
+   * Writes one section instead of the body. `baseContentHash` is then the hash
+   * of the section, so a change elsewhere on the page does not refuse it.
+   */
+  section?: { id: string; text: string };
   /** Why, in the author's words. Shown in the history. */
   note?: string | null;
   origin?: RevisionOrigin;
@@ -960,7 +966,15 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       actor: input.claimActor ?? input.actor,
     });
 
-    if (input.baseContentHash !== current.contentHash) {
+    // A claim on one section is no permission to write another.
+    if (input.section && claim.sectionId !== null && claim.sectionId !== input.section.id) {
+      throw new PageServiceError('conflict', 'Claim covers another section', {
+        reason: 'claim_section_mismatch',
+        section_id: claim.sectionId,
+      });
+    }
+
+    if (!input.section && input.baseContentHash !== current.contentHash) {
       throw new PageServiceError('stale_base', 'Page has changed since it was read', {
         current_content_hash: current.contentHash,
         your_base_hash: input.baseContentHash,
@@ -972,7 +986,9 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       throw new PageServiceError('validation', 'Title must not be empty');
     }
 
-    const body = input.body ?? current.body;
+    const body = input.section
+      ? replaceSection(current.body, input.section.id, input.baseContentHash, input.section.text)
+      : (input.body ?? current.body);
     // Only a body that changes is checked. A page stored before a rule existed
     // must still accept a rename or a move without first being rewritten.
     if (body !== current.body) {
@@ -1081,7 +1097,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
           moved,
           result: 'success',
           claimId: claim.id,
-          sectionId: claim.sectionId,
+          sectionId: input.section?.id ?? claim.sectionId,
           previousPath: moved ? current.path : undefined,
           previousContentHash: current.contentHash,
         },

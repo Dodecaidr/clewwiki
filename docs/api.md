@@ -99,6 +99,9 @@
 | `DELETE /api/v1/comments/{id}` | session or token | `pages:write` | Remove a comment, and its replies if it opens a thread. Its author or a workspace administrator. |
 | `GET /api/v1/spaces/{key}/comments` | session or token | `pages:read` | The comment threads of a space, newest first, each with its page. Takes `status` (default `open`) and `limit`. |
 | `POST /api/v1/pages/{id}/link` | session or token | `pages:write` | Pair a technical page with a human one of the same space, or unpair them. |
+| `GET /api/v1/pages/{id}/sections` | session or token | `pages:read` | The headings of a page with the name, level and size of each section, without the text. |
+| `GET /api/v1/pages/{id}/sections/{section}` | session or token | `pages:read` | One section, from its heading to the next of the same level, with its own `section_hash`. `404` lists the names there are. |
+| `PATCH /api/v1/pages/{id}/sections/{section}` | session or token | `pages:write` | Replace one section: `claim_id` (a claim on the page or on this section), `base_section_hash`, `body` from the heading on, optional `note`. `stale_base` only when this section has changed. An empty `body` removes it. |
 | `POST /api/v1/pages/{id}/claims` | session or token | `pages:write` | Take a claim on the page, or on a section of it. `201` when granted, `200` with `extended: true` when it extends a lease the caller already held, `409` when someone else holds it. |
 | `GET /api/v1/pages/{id}/claims` | session or token | `pages:read` | The live claims on one page. |
 | `PATCH /api/v1/claims/{claimId}` | session or token | `pages:write` | Heartbeat: extends a lease the caller holds. |
