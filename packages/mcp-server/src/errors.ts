@@ -129,7 +129,7 @@ interface RestErrorBody {
  * status, so a caller is never handed a bare transport failure it cannot
  * classify.
  */
-export function toolErrorFromRest(status: number, body: unknown): ClewwikiToolError {
+export function toolErrorFromRest(status: number, body: unknown, headers?: Headers): ClewwikiToolError {
   const envelope = (typeof body === 'object' && body !== null ? (body as RestErrorBody).error : undefined) ?? {};
   const code = typeof envelope.code === 'string' ? envelope.code : undefined;
   const message =
@@ -141,5 +141,11 @@ export function toolErrorFromRest(status: number, body: unknown): ClewwikiToolEr
       ? withoutRemoteOutput(envelope.details as Record<string, unknown>)
       : undefined;
 
-  return new ClewwikiToolError(mapRestErrorCode(code, status), message, details);
+  const mapped = mapRestErrorCode(code, status);
+  // How long to wait is in a header, which an agent does not see.
+  const wait = Number(headers?.get('retry-after') ?? '');
+  if (mapped === 'RATE_LIMITED' && Number.isFinite(wait) && wait > 0) {
+    return new ClewwikiToolError(mapped, `${message}. Try again in ${wait} seconds`, { ...details, retry_after_seconds: wait });
+  }
+  return new ClewwikiToolError(mapped, message, details);
 }
