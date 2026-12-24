@@ -20,7 +20,7 @@ import {
 /** Longest page body the API accepts, in characters. */
 export const PAGE_BODY_MAX_LENGTH = 1_000_000;
 
-export const FORMAT_GUIDE_VERSION = 1;
+export const FORMAT_GUIDE_VERSION = 2;
 
 export interface FormatConstruct {
   name: string;
@@ -133,9 +133,15 @@ export function buildFormatGuide() {
         'Use Mermaid sequence, class, state and ER diagrams where they state a protocol or a data model more precisely than prose.',
       ],
       human: [
-        'Written for people: the why, the context and the trade-offs, in plain language.',
-        'Explain with diagrams and charts: a flowchart or sequence diagram for how something works, a chart block for numbers, a table for comparisons.',
-        'Use callouts for the one or two things a reader must not miss, not for every paragraph.',
+        'Written for people. Before you write, name who opens the page, with what question, and what they do next. Look for a page that already answers it and repair that one.',
+        'The first lines hold the answer itself, with the choice or the danger if there is one. No introduction about the page.',
+        'The title and the headings say what is inside in the words of the reader: "Release to production", not "General information".',
+        'One page, one task of the reader. Aim at 500 words without code and tables. Never drop a condition, a limit or an exception to be shorter.',
+        'A step is a condition, an action and what the reader will see. Decide inside the step, and put a danger where the harm would happen. Conditions are measurable: "above 5% for 10 minutes", not "many".',
+        'State each fact once. Keep subject and verb together, name who acts, and give one thing one name.',
+        'Leave out the story of your work and everything you could not confirm, or mark it "not checked". Do not invent an owner, a date or a number.',
+        'Use a diagram for links between things, a chart for a trend, a table for exact values, and say the main point in words beside it. Use a callout for the one or two things a reader must not miss.',
+        'A space may publish skills for this: look for readable-tasks, readable-docs, readable-reports and readable-slides in wiki.list_skills.',
       ],
       pairing: [
         'A technical page and a human page on the same subject belong in the same space and section, paired with link_to_page_id on wiki.create_page or with wiki.link_docs.',

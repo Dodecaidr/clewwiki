@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   // The app lives in a workspace, so tracing has to start at the repo root or
   // the standalone bundle misses the linked packages.
   outputFileTracingRoot: path.join(rootDir, '..', '..'),
+  // Read from disk by the page that offers them, so nothing imports them.
+  outputFileTracingIncludes: { '/spaces/*/skills/new/shipped': ['./skills/**/*'] },
   transpilePackages: [
     '@clewwiki/db',
     '@clewwiki/anchors',

@@ -53,6 +53,11 @@ export function spaceSkillRevisionHref(spaceKey: string, slug: string, number: n
   return `${spaceSkillHref(spaceKey, slug)}/revisions/${number}`;
 }
 
+/** The skills that come with clewwiki, offered to this space. */
+export function shippedSkillsHref(spaceKey: string): string {
+  return `${spaceSkillsHref(spaceKey)}/new/shipped`;
+}
+
 export function newSpaceSkillHref(spaceKey: string): string {
   return `${spaceSkillsHref(spaceKey)}/new`;
 }
