@@ -578,6 +578,13 @@ export const spaces = pgTable(
 );
 
 /**
+ * The ids of the pages a text links to. An SQL function made by migration 0036,
+ * so that "who links here" is an index lookup kept current by PostgreSQL itself,
+ * whichever path wrote the text.
+ */
+export const pageLinkIds = (body: AnyPgColumn) => sql<string[]>`page_link_ids(${body})`;
+
+/**
  * Wiki pages.
  *
  * The tree is stored twice on purpose: `parent_id` is the edge a move has to
@@ -660,6 +667,7 @@ export const pages = pgTable(
     index('pages_space_path_idx').on(table.spaceId, table.path),
     index('pages_workspace_updated_idx').on(table.workspaceId, table.updatedAt),
     index('pages_search_idx').using('gin', table.searchVector),
+    index('pages_links_idx').using('gin', sql`page_link_ids(${table.body})`),
   ],
 );
 

@@ -154,6 +154,11 @@ issue tracker of your own.
   one person's agents have at most five in use. MCP: `wiki.create_space`.
 - `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
   where it can work before it tries.
+- **A link to a page is made by its title.** The link dialog finds pages as you
+  type and still takes an address.
+- **Linked from** on a page lists the pages that link to it, and deleting a page
+  says whose links it would break. Over REST:
+  `GET /api/v1/pages/{id}/backlinks`.
 
 ### Changed
 

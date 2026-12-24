@@ -10,6 +10,7 @@ import type { FilesPanelItem } from './files-panel';
 import { ImagePanel } from './image-panel';
 import type { AnchorPanelItem, AnchorPanelLabels } from './anchor-panel';
 import { ArchivePageButton } from './archive-button';
+import { BacklinksSection } from './backlinks-section';
 import { DeletePageButton } from './delete-button';
 import { mentionLinker } from '@/lib/mentions/service';
 import { Icon } from '@/components/icons';
@@ -44,6 +45,7 @@ import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/serv
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import type { Outline } from '@/lib/pages/markdown';
+import { listBacklinks } from '@/lib/pages/backlinks';
 import { countPagesBelow } from '@/lib/pages/places';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
@@ -191,6 +193,7 @@ export default async function PageView({ params, searchParams }: Props) {
     watchingPage,
     nameOf,
     below,
+    backlinks,
   ] = await Promise.all([
       listPageComments(session.workspace.id, page.id, 'all'),
       page.linkedPageId
@@ -212,6 +215,7 @@ export default async function PageView({ params, searchParams }: Props) {
       isWatching(session.workspace.id, { type: 'user', id: session.userId }, { kind: 'page', id: page.id }),
       resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]),
       countPagesBelow(page),
+      listBacklinks(page, { spaceIds: session.spaceIds }),
     ]);
   const editedBy = nameOf({ type: page.updatedByType, id: page.updatedById });
 
@@ -365,6 +369,8 @@ export default async function PageView({ params, searchParams }: Props) {
   // An archived page is read; what can be done with it is taking it out.
   const canChange = mayWrite && page.archivedAt === null;
   const canDelete = mayWrite && canDeleteInSpace(session, space.id);
+  // What a deletion would break: with subpages, links to those count as well.
+  const brokenByDelete = !canDelete ? [] : below === 0 ? backlinks : await listBacklinks(page, { spaceIds: session.spaceIds, subtree: true });
   const canComment = !space.archivedAt && page.archivedAt === null && canCommentSpace(session, space.id);
 
   const watch = (
@@ -456,7 +462,12 @@ export default async function PageView({ params, searchParams }: Props) {
                       </>
                     ) : null}
                     {canDelete ? (
-                      <DeletePageButton pageId={page.id} title={page.title} below={below} />
+                      <DeletePageButton
+                        pageId={page.id}
+                        title={page.title}
+                        below={below}
+                        linkedFrom={brokenByDelete.map((link) => link.title)}
+                      />
                     ) : null}
                   </>
                 ) : null}
@@ -648,6 +659,8 @@ export default async function PageView({ params, searchParams }: Props) {
           </ul>
         </Section>
       ) : null}
+
+      <BacklinksSection links={backlinks} spaceKey={space.key} />
 
       <FilesPanel
         pageId={page.id}

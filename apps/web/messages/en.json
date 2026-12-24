@@ -156,7 +156,14 @@
     "deleteAsk": "{below, plural, =0 {Delete “{title}”?} one {Delete “{title}” and # page below it?} other {Delete “{title}” and # pages below it?}}",
     "deleteWhat": "{below, plural, =0 {The page goes to the trash with its history and comments. It can be restored from there.} other {They go to the trash with their history and comments. They can be restored from there.}}",
     "deleteYes": "{count, plural, =1 {Delete} other {Delete # pages}}",
-    "claimEditedBy": "Being edited by {name} since {since}"
+    "claimEditedBy": "Being edited by {name} since {since}",
+    "backlinks": "Linked from: {count}",
+    "backlinksNote": "Pages with a link to this one",
+    "backlinksAll": "Show all: {count}",
+    "backlinkArchived": "in the archive",
+    "deleteLinked": "{count, plural, one {A link from the page {names} will stop working.} other {Links from # pages will stop working: {names}.}}",
+    "deleteLinkedMore": "{names} and {count} more",
+    "quoted": "“{name}”"
   },
   "spaces": {
     "settings": "Space settings",
@@ -363,8 +370,8 @@
     "blockEdit": "Edit",
     "blockDelete": "Delete",
     "linkTitle": "Link",
-    "linkUrl": "Address",
-    "linkHint": "A web address, mailto:, or a path on this wiki such as /spaces/API.",
+    "linkUrl": "Page or address",
+    "linkHint": "Start typing the title of a page, or paste an address.",
     "linkInvalid": "Use an http(s) or mailto: address, or a path on this wiki.",
     "linkApply": "Apply",
     "linkRemove": "Remove link",
@@ -518,7 +525,10 @@
     "leaveSave": "Save and close",
     "leaveKeep": "Close, keep the draft",
     "leaveDrop": "Close without saving",
-    "leaveStay": "Keep editing"
+    "leaveStay": "Keep editing",
+    "linkPages": "Pages found",
+    "linkNoPages": "No page with such a title or text.",
+    "linkSearchFailed": "Pages could not be searched. Paste the address of the page instead."
   },
   "movePage": {
     "title": "Move page",

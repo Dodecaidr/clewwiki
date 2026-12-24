@@ -4,7 +4,6 @@ import { checkMermaidSource, MERMAID_TEMPLATES } from '@clewwiki/content/mermaid
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
-import { isAllowedLinkTarget } from './commands';
 import { EditorDialog } from './editor-dialog';
 import { MermaidPreview } from './mermaid-preview';
 import { isAllowedImageSource } from './schema';
@@ -154,86 +153,8 @@ function MermaidDialogBody({
 }
 
 /* ------------------------------------------------------------------ */
-/* Link and image                                                      */
+/* Image                                                               */
 /* ------------------------------------------------------------------ */
-
-export function LinkDialog({
-  open,
-  initialHref,
-  onCancel,
-  onSave,
-}: {
-  open: boolean;
-  initialHref: string;
-  onCancel: () => void;
-  onSave: (href: string) => void;
-}) {
-  if (!open) return null;
-  return <LinkDialogBody initialHref={initialHref} onCancel={onCancel} onSave={onSave} />;
-}
-
-function LinkDialogBody({
-  initialHref,
-  onCancel,
-  onSave,
-}: {
-  initialHref: string;
-  onCancel: () => void;
-  onSave: (href: string) => void;
-}) {
-  const t = useTranslations('editor');
-  const [href, setHref] = useState(initialHref);
-  const valid = href.trim() === '' || isAllowedLinkTarget(href);
-
-  const submit = () => {
-    if (valid) onSave(href);
-  };
-
-  return (
-    <EditorDialog
-      open
-      onClose={onCancel}
-      title={t('linkTitle')}
-      footer={
-        <>
-          {initialHref ? (
-            <Button variant="ghost" size="sm" onClick={() => onSave('')}>
-              {t('linkRemove')}
-            </Button>
-          ) : null}
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            {t('dialogCancel')}
-          </Button>
-          <Button size="sm" disabled={!valid || href.trim() === ''} onClick={submit}>
-            {t('linkApply')}
-          </Button>
-        </>
-      }
-    >
-      <Field label={t('linkUrl')} htmlFor="link-href" hint={valid ? t('linkHint') : undefined}>
-        <Input
-          id="link-href"
-          value={href}
-          autoFocus
-          placeholder="https://"
-          aria-invalid={!valid}
-          onChange={(event) => setHref(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              submit();
-            }
-          }}
-        />
-      </Field>
-      {!valid ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {t('linkInvalid')}
-        </p>
-      ) : null}
-    </EditorDialog>
-  );
-}
 
 export function ImageDialog({
   open,

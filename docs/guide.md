@@ -666,7 +666,9 @@ already chosen as the place. **Save** stays on screen while you write, and
   a template, and charts drawn from a table of data. A page opened and saved
   without edits is stored byte for byte as it was, and an edit rewrites only
   the blocks it touched; a page the editor cannot promise that for opens on the
-  Markdown tab and says so. The same constructs in Markdown:
+  Markdown tab and says so. **Link** finds a page by its title, or takes an
+  address; with nothing selected it writes the title as the text of the link.
+  The same constructs in Markdown:
 
   ````markdown
   > [!WARNING]
