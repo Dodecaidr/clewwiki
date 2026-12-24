@@ -364,6 +364,13 @@ partly in place, the gap is named rather than implied away.
   `account.password_changed`, `account.renamed`, `password_reset.created`,
   `password_reset.requested` and `password_reset.completed` — never with a
   password in the row.
+- **Webhooks of spaces.** Set by whoever runs the space. Requests go only to
+  `https` and public addresses, or hosts the operator listed in
+  `WEBHOOK_PRIVATE_HOSTS`; the address is checked where the connection is made, and
+  redirects are not followed. The webhook's address and signing key are encrypted
+  with `BETTER_AUTH_SECRET`, and the interface shows the host alone. Messages carry
+  titles, names and links, never page text. Audited as `space.webhook_set` and
+  `space.webhook_removed`.
 - **Two-step sign-in.** Optional, per account: a six-digit code (TOTP) after the
   password, or one of ten backup codes that work once each. A right password then
   creates no session, only a signed cookie that lives for ten minutes. One

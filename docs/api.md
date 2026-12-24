@@ -148,3 +148,47 @@ been released", `forbidden` is "that claim belongs to someone else", and
 `stale_base` is "the page moved under you". `repository_unavailable` is a `502`:
 the space's source repository could not be reached or read, which is this
 instance's dependency failing rather than anything wrong with the request.
+
+## Webhooks
+
+A space can send its news to one `https` address, set under **Settings → News in
+a chat**. At most once a minute it gets a `POST` with everything since the last
+one:
+
+```json
+{
+  "text": "Payments\nAda Lovelace: changed the page “Refunds”\nhttps://wiki.example.com/spaces/PAY/pages/…",
+  "space": { "key": "PAY", "name": "Payments" },
+  "events": [
+    {
+      "event": "page.updated",
+      "at": "2026-12-24T10:15:00.000Z",
+      "by": { "type": "user", "name": "Ada Lovelace" },
+      "title": "Refunds",
+      "url": "https://wiki.example.com/spaces/PAY/pages/…"
+    }
+  ]
+}
+```
+
+`text` is what a chat shows, in the language of whoever set it up; a program reads
+`events`. The events are `page.created`, `page.updated`, `page.archived`,
+`page.unarchived`, `page.deleted`, `page.restored`, `page.moved_to_space`,
+`page.review_accepted`, `page.review_reverted`, `page.review_declined`,
+`comment.opened`, `comment.replied`, `discussion.opened`, `discussion.resolved`
+and `release.shipped`. Several saves of one page by one author are one event, at
+the time of the last. One message carries up to 200 changes.
+
+Any `2xx` counts as received; redirects are not followed. Otherwise the same news
+is sent again after five minutes, for up to a day back, so a program may see an
+event twice.
+
+`X-Clewwiki-Signature` is `sha256=` and the hex HMAC-SHA256 of the
+`X-Clewwiki-Timestamp` header, a dot and the raw body, with the signing key shown
+when the address was saved:
+
+```js
+const expected = createHmac('sha256', key).update(`${timestamp}.${rawBody}`).digest('hex');
+```
+
+Compare in constant time, and refuse a timestamp more than a few minutes old.

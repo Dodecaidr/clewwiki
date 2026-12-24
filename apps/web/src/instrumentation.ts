@@ -35,6 +35,24 @@ export async function register(): Promise<void> {
   startImageSweep();
   startFileSweep();
   startMailDigest();
+  startWebhooks();
+}
+
+/** The news of spaces, once a minute: often enough for a chat, and an agent saving a page ten times is one line. */
+function startWebhooks(): void {
+  const timer = setInterval(() => {
+    void (async () => {
+      if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+      try {
+        const { sendDueWebhooks } = await import('./lib/webhooks/service');
+        await sendDueWebhooks();
+      } catch (error) {
+        console.error('[webhook] the sweep failed', error);
+      }
+    })();
+  }, 60 * 1000);
+
+  timer.unref?.();
 }
 
 /**

@@ -106,6 +106,21 @@ not asked here: their provider decides.
 until they have, sessions already open included. Set it up for yourself first.
 Agents keep working.
 
+## News in a chat
+
+A space can report what happens in it to Slack, Mattermost, Rocket.Chat or
+Discord. Create an incoming webhook there, then paste its address under
+**Settings → News in a chat** of the space, choose what to report and press
+**Send a test message**. Whoever runs the space can set this up. For Discord, add
+`/slack` to the end of the address.
+
+News goes out at most once a minute, everything since the last time in one
+message. It carries titles, names and links and never the text of a page, and
+everybody in the chat sees it, also when the space is restricted. If the address
+stops answering, the wiki tries every five minutes and then sends the last 24
+hours; after three days it stops and the settings say so. For a program of your
+own, see [the format](api.md#webhooks).
+
 ## Restricted spaces
 
 A space is open to everybody in the workspace unless an administrator restricts

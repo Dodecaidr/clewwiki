@@ -13,6 +13,7 @@ import { readDigestHour } from '@/lib/mail/digest-hour';
 import { mailConfigured } from '@/lib/mail/settings';
 import { getSessionContext } from '@/lib/session';
 
+import { isEmailVerified } from '@/lib/members/verified';
 import { getTwoStepState } from '@/lib/members/two-factor';
 
 import { MailForm, NameForm, PasswordForm } from './account-forms';
@@ -84,7 +85,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
       {mail ? (
         <Section id="mail" title={t('mailHeading')} note={<p>{t('mailIntro')}</p>}>
-          <MailForm enabled={await digestEnabled(session.userId)} email={session.email} />
+          {(await isEmailVerified(session.userId)) ? (
+            <MailForm enabled={await digestEnabled(session.userId)} email={session.email} />
+          ) : (
+            <p className="[overflow-wrap:anywhere]">{t('mailUnverified', { email: session.email })}</p>
+          )}
         </Section>
       ) : null}
     </div>

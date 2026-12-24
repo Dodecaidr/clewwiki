@@ -8,10 +8,12 @@ import { DiscussionSettingsForm } from './discussions-form';
 import { RepositoryForm } from './repository-form';
 import { RulesForm } from './rules-form';
 import { SpaceDetailsForm } from './space-form';
+import { WebhookForm } from './webhook-form';
 import { PageHead } from '@/components/page-head';
 import { Alert } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
 import { Section } from '@/components/ui/section';
+import { readWebhook } from '@/lib/webhooks/service';
 import { loginHref } from '@/lib/login-href';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getPageTree } from '@/lib/pages/service';
@@ -55,6 +57,7 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
   const tr = await getTranslations('repository');
   const trules = await getTranslations('rules');
   const timp = await getTranslations('imports');
+  const twh = await getTranslations('webhook');
   const tdis = await getTranslations('discussions');
 
   if (!canManageSpace(session, space.id)) {
@@ -73,6 +76,7 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
   ]);
 
   const repository = readRepositorySettings(space.settings);
+  const webhook = await readWebhook(space.id);
   const policy = readDiscussionPolicy(space.settings);
   const pages = flattenTree(await getPageTree(session.workspace.id, space.id));
 
@@ -162,6 +166,10 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
             decisionsPageId: policy.decisionsPageId ?? '',
           }}
         />
+      </Section>
+
+      <Section id="webhook" className="scroll-mt-20" title={twh('heading')} note={<p>{twh('intro')}</p>}>
+        <WebhookForm key={webhook?.host ?? ''} spaceKey={space.key} current={webhook} />
       </Section>
 
       <Section title={timp('title')} note={<p>{timp('settingsIntro')}</p>}>

@@ -1893,6 +1893,36 @@ export const inboxMarks = pgTable(
 );
 
 /**
+ * Where a space's news goes: one address per space, a chat's incoming webhook or
+ * a program of the team's own.
+ *
+ * Nothing is queued. The audit log already has a row for everything that
+ * happened, written in the same transaction as the change; `sentUntil` is how far
+ * into it the address has been told, and stays put while the address is down.
+ */
+export const spaceWebhooks = pgTable('space_webhooks', {
+  spaceId: uuid('space_id')
+    .primaryKey()
+    .references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+  /** Encrypted: whoever has a chat's webhook address can write to the chat. */
+  urlSealed: text('url_sealed').notNull(),
+  /** Shown instead of the address. */
+  host: text('host').notNull(),
+  /** Encrypted key the messages are signed with. */
+  secretSealed: text('secret_sealed').notNull(),
+  /** Which kinds of news; see `lib/webhooks/events`. */
+  topics: text('topics').array().notNull(),
+  /** The language of the sentences, that of whoever set it up. */
+  locale: text('locale').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  sentUntil: timestamp('sent_until', { withTimezone: true }).notNull(),
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  failingSince: timestamp('failing_since', { withTimezone: true }),
+  /** A short reason, never the answer's body. */
+  lastError: text('last_error'),
+});
+
+/**
  * The daily message about what waits for a person, where the instance sends mail.
  * No row means nothing was sent or decided yet, and the message is on.
  */

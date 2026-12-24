@@ -362,6 +362,14 @@ export function getTrackerPrivateHosts(): string[] {
     .filter((host) => host !== '');
 }
 
+/** Host names a space's webhook may be sent to on a private network. The same rule as `TRACKER_PRIVATE_HOSTS`. */
+export function getWebhookPrivateHosts(): string[] {
+  return (process.env.WEBHOOK_PRIVATE_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter((host) => host !== '');
+}
+
 /** Git server host names the operator allows on a private network. The same rule as `TRACKER_PRIVATE_HOSTS`. */
 export function getGitPrivateHosts(): string[] {
   return (process.env.GIT_PRIVATE_HOSTS ?? '')

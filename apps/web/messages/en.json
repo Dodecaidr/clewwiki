@@ -994,7 +994,8 @@
     "mailOff": "No daily message.",
     "mailStop": "Do not send",
     "mailStart": "Send once a day",
-    "mailSaved": "Saved."
+    "mailSaved": "Saved.",
+    "mailUnverified": "No mail goes to {email}: no administrator has vouched for this address."
   },
   "about": {
     "title": "About clewwiki",
@@ -2543,7 +2544,9 @@
       "page_review_declined": "Page by an agent declined",
       "page_confirmed": "Page confirmed as up to date",
       "anchor_space_checked": "Links to code checked in a whole space",
-      "workspace_two_step_rule_changed": "Second step for everybody switched"
+      "workspace_two_step_rule_changed": "Second step for everybody switched",
+      "space_webhook_set": "News of the space sent to an address",
+      "space_webhook_removed": "News of the space no longer sent"
     }
   },
   "whatChanged": {
@@ -2626,5 +2629,53 @@
     "intro": "{count, plural, one {# item in your clewwiki inbox is} other {# items in your clewwiki inbox are}} unread since the last message:",
     "more": "{count} more in the inbox:\n{url}",
     "stop": "This message comes at most once a day. To stop it:\n{url}"
+  },
+  "webhook": {
+    "heading": "News in a chat",
+    "intro": "What happens in the space goes to a chat or to a program of yours, at most once a minute. Titles, names and links are sent, not the text of pages. Everybody in that chat sees them, also when the space is restricted.",
+    "url": "Webhook address",
+    "urlHint": "Create an incoming webhook in Slack, Mattermost or Rocket.Chat and paste its address. For Discord add /slack to the end.",
+    "urlKeep": "Leave empty to keep the current one. It is not shown again, because whoever has it can write to the chat.",
+    "goesTo": "The news goes to {host}.",
+    "failing": "{host} is not taking the messages ({reason}). The wiki keeps trying every five minutes and sends the last 24 hours when it answers.",
+    "stopped": "{host} did not answer for three days ({reason}), so sending stopped. Save the form to start again.",
+    "topics": "Report",
+    "topic_pages": "Pages created, changed, moved, archived and deleted",
+    "topic_reviews": "Decisions about agents’ changes",
+    "topic_comments": "Comments",
+    "topic_discussions": "Discussions opened and resolved",
+    "topic_releases": "Releases shipped",
+    "save": "Save",
+    "sendTest": "Send a test message",
+    "remove": "Stop and forget the address",
+    "secret": "If the address is a program of yours, check the signature with this key. A chat does not need it. It is shown once.",
+    "secretLabel": "Signing key",
+    "done_saved": "Saved. News from now on goes there.",
+    "done_tested": "Sent. Look for it in the chat.",
+    "done_removed": "The address is forgotten and nothing more is sent.",
+    "error_url": "This is not an address that starts with https://.",
+    "error_topics": "Choose at least one thing to report.",
+    "error_rateLimited": "Too many test messages. Try again in a few minutes.",
+    "error_failed": "The address did not take the message: {detail}. Check it, and that the server can reach it.",
+    "error_forbidden": "Only those who run the space can change this.",
+    "error_generic": "It did not work. The reason is in the server log.",
+    "test": "clewwiki is connected. News from “{space}” will come here.",
+    "more": "and {count} more",
+    "page_created": "created the page “{title}”",
+    "page_updated": "changed the page “{title}”",
+    "page_archived": "archived the page “{title}”",
+    "page_unarchived": "took the page “{title}” out of the archive",
+    "page_deleted": "deleted the page “{title}”",
+    "page_restored": "restored the page “{title}”",
+    "page_moved_to_space": "moved the page “{title}” into this space",
+    "page_review_accepted": "accepted the changes to “{title}”",
+    "page_review_reverted": "reverted the changes to “{title}”",
+    "page_review_declined": "declined the page “{title}”",
+    "comment_opened": "commented on “{title}”",
+    "comment_replied": "answered a comment on “{title}”",
+    "discussion_opened": "opened the discussion “{title}”",
+    "discussion_resolved": "resolved the discussion “{title}”",
+    "release_shipped": "shipped the release “{title}”",
+    "noAnswer": "no answer"
   }
 }

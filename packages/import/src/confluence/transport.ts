@@ -27,6 +27,7 @@
 import { lookup as dnsLookup } from 'node:dns';
 import type { LookupAddress } from 'node:dns';
 import { request as httpsRequest } from 'node:https';
+import { isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
 
 import { ImportError } from '../limits';
@@ -108,7 +109,8 @@ const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 
 /**
  * A `fetch` for `https:` URLs that connects to public addresses only, follows
- * no redirect, and reads no more than `maxResponseBytes`.
+ * no redirect, and reads no more than `maxResponseBytes`. A request body may be
+ * a string and nothing else.
  */
 export function createGuardedFetch(options: GuardedFetchOptions): typeof fetch {
   const lookup = createGuardedLookup(options.resolve, options.privateHosts);
@@ -119,6 +121,13 @@ export function createGuardedFetch(options: GuardedFetchOptions): typeof fetch {
       const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
       if (url.protocol !== 'https:') {
         reject(new ImportError('validation', 'The Confluence address must use https'));
+        return;
+      }
+
+      // A literal address is dialled without a lookup, so it is checked here.
+      const literal = url.hostname.replace(/^\[|\]$/g, '');
+      if (isIP(literal) !== 0 && !isAddressAllowed(literal, literal, options.privateHosts ?? NO_PRIVATE_HOSTS)) {
+        reject(new ImportError('validation', NON_PUBLIC_MESSAGE));
         return;
       }
 
@@ -225,7 +234,7 @@ export function createGuardedFetch(options: GuardedFetchOptions): typeof fetch {
         // an error body is a place details leak.
         reject(new ImportError('unavailable', 'Confluence could not be reached'));
       });
-      outgoing.end();
+      outgoing.end(typeof init?.body === 'string' ? init.body : undefined);
     });
 
   return guarded as typeof fetch;
