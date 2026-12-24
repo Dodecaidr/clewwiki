@@ -193,6 +193,20 @@ describe('pairing rewritten lines', () => {
     expect(alignSimilar([], ['a'], same, 0.5)).toEqual([]);
   });
 
+  it('takes no time over one very long line replaced by many', () => {
+    const json = `${'{"id":17,"name":"ada"},'.repeat(9_000)}\n`;
+    const rows = Array.from({ length: 1_900 }, (_, index) => `"k${index}": "ada" "ada" "ada"\n`).join('');
+    const started = performance.now();
+    expect(diffText(json, rows).stats).toEqual({ added: 1_900, removed: 1 });
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
+  it('leaves the words alone when only the counts are asked for', () => {
+    const { stats, hunks } = diffText('a b c', 'a b d', { words: false });
+    expect(stats).toEqual({ added: 1, removed: 1 });
+    expect(hunks[0]!.lines.some((line) => line.segments)).toBe(false);
+  });
+
   it('marks words in a paragraph longer than two thousand characters', () => {
     const long = 'word '.repeat(600);
     const { hunks } = diffText(`${long}ten`, `${long}twenty`);
