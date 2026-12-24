@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import { PageHead } from '@/components/page-head';
 import { Alert } from '@/components/ui/card';
 import { Section } from '@/components/ui/section';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
@@ -43,35 +44,39 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <NameForm name={session.name} />
       </Section>
 
-      <Section title={t('passwordHeading')} note={<p>{t('passwordIntro')}</p>}>
-        <div className="grid gap-4">
-          {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
-          <PasswordForm email={session.email} />
-        </div>
-      </Section>
+      {passwordSignInAllowed() ? (
+        <>
+          <Section title={t('passwordHeading')} note={<p>{t('passwordIntro')}</p>}>
+            <div className="grid gap-4">
+              {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
+              <PasswordForm email={session.email} />
+            </div>
+          </Section>
 
-      <Section
-        id="two-step"
-        title={t('twoStepHeading')}
-        note={
-          <>
-            <p>{t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}</p>
+          <Section
+            id="two-step"
+            title={t('twoStepHeading')}
+            note={
+              <>
+                <p>{t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}</p>
+                {twoStep.hasPassword ? (
+                  <Link href="/guide#two-step" className="tlink">
+                    {t('twoStepGuide')}
+                  </Link>
+                ) : null}
+              </>
+            }
+          >
             {twoStep.hasPassword ? (
-              <Link href="/guide#two-step" className="tlink">
-                {t('twoStepGuide')}
-              </Link>
+              <div className="grid gap-4">
+                {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
+                {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
+                {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
+              </div>
             ) : null}
-          </>
-        }
-      >
-        {twoStep.hasPassword ? (
-          <div className="grid gap-4">
-            {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
-            {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
-            {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
-          </div>
-        ) : null}
-      </Section>
+          </Section>
+        </>
+      ) : null}
     </div>
   );
 }

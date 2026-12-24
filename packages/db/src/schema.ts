@@ -145,6 +145,8 @@ export interface WorkspaceSettings {
    * `off` means joining is by invitation only.
    */
   registration?: 'off' | 'approval';
+  /** Members who sign in with a password must have a second step. */
+  require_two_step?: boolean;
   /** Issue trackers whose keys are linked in pages and whose issues agents can read. */
   trackers?: TrackerSettings[];
 }

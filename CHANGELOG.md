@@ -135,6 +135,10 @@ issue tracker of your own.
   authenticator app after the password, ten backup codes, and an option not to ask
   on the same device for 30 days. An administrator can turn it off for somebody
   who lost the phone; `clewwiki disable-2fa <email>` does it on the server.
+- **An organization can require the second step** from everybody who signs in with
+  a password, on **Members**. Until it is set up, the wiki shows only that screen.
+- **Passwords can be switched off** where there is single sign-on:
+  `PASSWORD_SIGN_IN=off`.
 - **A page tree that folds.** It remembers what was open, filters by title, and
   works from the keyboard. On a phone it opens as a panel.
 - `Ctrl K` or `⌘K` opens search from any screen.

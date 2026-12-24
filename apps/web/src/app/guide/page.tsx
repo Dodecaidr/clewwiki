@@ -144,7 +144,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'two-step',
-    blocks: [p('p1'), p('p2'), ul('codes', 'newPhone', 'lost', 'noPhone', 'sso')],
+    blocks: [p('p1'), p('p2'), ul('codes', 'newPhone', 'lost', 'noPhone', 'sso', 'required')],
   },
   {
     id: 'api',

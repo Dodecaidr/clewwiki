@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import type { MembershipRole, Workspace } from '@clewwiki/db';
 
 import { auth } from './auth';
+import { lacksTwoStep } from './members/two-step-rule';
 import { canWrite, mayComment } from './roles';
 import type { SpaceRights } from './roles';
 import { ORG_COOKIE, getActiveMembership, getWorkspaceById } from './workspace';
@@ -36,9 +37,22 @@ export interface SessionContext extends SpaceRights {
  *
  * Every page that renders workspace data calls this rather than reading the
  * session alone: a signed-in account with no membership has no workspace to
- * show, and that distinction has to be visible to the caller.
+ * show, and that distinction has to be visible to the caller. Neither does a
+ * member whose organization asks for a second step they have not set up.
  */
 export async function getSessionContext(): Promise<SessionContext | null> {
+  const session = await getAccountSession();
+  if (!session || (await lacksTwoStep(session.workspace, session.userId))) return null;
+  return session;
+}
+
+/**
+ * The same without the organization's rule about the second step. For the
+ * actions on one's own account and the screen where the second step is set up,
+ * which somebody the rule shuts out has to reach; nothing of the organization
+ * may be read or changed with it.
+ */
+export async function getAccountSession(): Promise<SessionContext | null> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) return null;
 
@@ -63,6 +77,15 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     canDelete: membership.canDelete,
     ...(await spaceRightsForUser(workspace.id, session.user.id, membership.role)),
   };
+}
+
+/**
+ * True for a member the rule about the second step shuts out. What is shown or
+ * done by account rather than by organization — running the instance — asks this.
+ */
+export async function awaitsTwoStep(): Promise<boolean> {
+  const session = await getAccountSession();
+  return session !== null && (await lacksTwoStep(session.workspace, session.userId));
 }
 
 /**

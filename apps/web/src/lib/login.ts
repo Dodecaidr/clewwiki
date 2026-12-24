@@ -8,6 +8,7 @@ import { getAuditSampler } from './audit-sampler';
 import { auth } from './auth';
 import { clientKey, resolveClientAddress } from './client-address';
 import { getDatabase } from './db';
+import { passwordSignInAllowed } from './password-sign-in';
 import { TokenBucketRateLimiter } from './rate-limit';
 import { getDefaultWorkspace, getMembershipForUser } from './workspace';
 
@@ -173,6 +174,7 @@ export interface LoginInput {
 export async function attemptLogin(
   input: LoginInput,
 ): Promise<{ ok: boolean; userId?: string; secondStep?: boolean }> {
+  if (!passwordSignInAllowed()) return { ok: false };
   const account = normalizeAccount(input.email);
   const address = resolveClientAddress(input.headers);
   const gate = consumeLoginAttempt(account, clientKey(input.headers));

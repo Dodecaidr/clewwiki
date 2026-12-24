@@ -10,7 +10,7 @@ import type { TwoStepSetup } from '@/lib/members/two-factor';
 import { MemberError } from '@/lib/members/service';
 import { qrPath } from '@/lib/qr';
 import type { MemberErrorCode } from '@/lib/members/service';
-import { getSessionContext } from '@/lib/session';
+import { getAccountSession } from '@/lib/session';
 
 export interface AccountFormState {
   error?: MemberErrorCode;
@@ -25,7 +25,7 @@ function failure(error: unknown): AccountFormState {
 
 /** Both actions act on the session's own account and take no id: there is nobody else they could reach. */
 export async function changeNameAction(_previous: AccountFormState, formData: FormData): Promise<AccountFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const name = formData.get('name');
   if (typeof name !== 'string') return { error: 'name' };
@@ -40,7 +40,7 @@ export async function changeNameAction(_previous: AccountFormState, formData: Fo
 }
 
 export async function changePasswordAction(_previous: AccountFormState, formData: FormData): Promise<AccountFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const currentPassword = formData.get('currentPassword');
   const newPassword = formData.get('newPassword');
@@ -67,7 +67,7 @@ export interface TwoStepFormState extends AccountFormState {
 }
 
 export async function startTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const password = formData.get('password');
   if (typeof password !== 'string') return { error: 'currentPassword' };
@@ -83,7 +83,7 @@ export async function startTwoStepAction(_previous: TwoStepFormState, formData: 
 }
 
 export async function confirmTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const code = formData.get('code');
   if (typeof code !== 'string') return { error: 'code' };
@@ -97,7 +97,7 @@ export async function confirmTwoStepAction(_previous: TwoStepFormState, formData
 }
 
 export async function stopTwoStepAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const password = formData.get('password');
   if (typeof password !== 'string') return { error: 'currentPassword' };
@@ -110,7 +110,7 @@ export async function stopTwoStepAction(_previous: TwoStepFormState, formData: F
 }
 
 export async function renewCodesAction(_previous: TwoStepFormState, formData: FormData): Promise<TwoStepFormState> {
-  const session = await getSessionContext();
+  const session = await getAccountSession();
   if (!session) return { error: 'forbidden' };
   const password = formData.get('password');
   if (typeof password !== 'string') return { error: 'currentPassword' };

@@ -11,7 +11,16 @@ import { Field, Input } from '@/components/ui/field';
 
 const initialState: JoinFormState = {};
 
-export function JoinForm({ token, email }: { token: string; email: string }) {
+export function JoinForm({
+  token,
+  email,
+  sso,
+}: {
+  token: string;
+  email: string;
+  /** The provider's name, where it is the only way to sign in. */
+  sso: string | null;
+}) {
   const t = useTranslations('join');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(acceptInvitationAction, initialState);
@@ -27,17 +36,21 @@ export function JoinForm({ token, email }: { token: string; email: string }) {
       <Field label={t('name')} htmlFor="join-name" hint={t('nameHint')}>
         <Input id="join-name" name="name" required maxLength={100} autoComplete="name" />
       </Field>
-      <Field label={t('password')} htmlFor="join-password" hint={t('passwordHint')}>
-        <Input
-          id="join-password"
-          name="password"
-          type="password"
-          required
-          minLength={12}
-          maxLength={256}
-          autoComplete="new-password"
-        />
-      </Field>
+      {sso === null ? (
+        <Field label={t('password')} htmlFor="join-password" hint={t('passwordHint')}>
+          <Input
+            id="join-password"
+            name="password"
+            type="password"
+            required
+            minLength={12}
+            maxLength={256}
+            autoComplete="new-password"
+          />
+        </Field>
+      ) : (
+        <p className="text-muted-foreground">{t('noPassword', { name: sso })}</p>
+      )}
       <div>
         <Button type="submit" disabled={pending}>
           {pending ? tc('loading') : t('submit')}

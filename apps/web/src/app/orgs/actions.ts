@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { rememberOrganization } from '@/lib/orgs/cookie';
 import { OrgError, createOrganization } from '@/lib/orgs/service';
 import type { OrgErrorCode } from '@/lib/orgs/service';
-import { getSignedInUser } from '@/lib/session';
+import { awaitsTwoStep, getSignedInUser } from '@/lib/session';
 import { getMembership } from '@/lib/workspace';
 
 export async function switchOrganizationAction(formData: FormData): Promise<void> {
@@ -30,7 +30,7 @@ export async function createOrganizationAction(
   formData: FormData,
 ): Promise<CreateOrgState> {
   const user = await getSignedInUser();
-  if (!user) return { error: 'forbidden' };
+  if (!user || (await awaitsTwoStep())) return { error: 'forbidden' };
   let created: { id: string };
   try {
     created = await createOrganization({

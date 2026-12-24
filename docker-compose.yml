@@ -75,6 +75,7 @@ services:
       OIDC_SIGN_UP: ${OIDC_SIGN_UP:-false}
       OIDC_SIGN_UP_ROLE: ${OIDC_SIGN_UP_ROLE:-viewer}
       OIDC_ALLOWED_EMAIL_DOMAINS: ${OIDC_ALLOWED_EMAIL_DOMAINS:-}
+      PASSWORD_SIGN_IN: ${PASSWORD_SIGN_IN:-on}
       # Outgoing mail, for password reset links. Empty host means none is sent;
       # see .env.example.
       SMTP_HOST: ${SMTP_HOST:-}

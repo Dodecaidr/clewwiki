@@ -4,6 +4,7 @@ import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { accessRequests, memberships, users, workspaces } from '@clewwiki/db';
 import type { Workspace } from '@clewwiki/db';
 
+import { passwordSignInAllowed } from '../password-sign-in';
 import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
@@ -129,6 +130,7 @@ export async function requestAccess(input: RequestAccessInput): Promise<{ userId
     return { userId };
   }
 
+  if (!passwordSignInAllowed()) throw new AccessError('closed');
   const name = input.name.trim();
   if (name === '' || name.length > 100) throw new AccessError('name');
   if (input.password.length < 12 || input.password.length > 256) throw new AccessError('password');

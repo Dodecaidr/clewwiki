@@ -139,7 +139,7 @@ when there is more than one. Errors share one envelope:
 
 The codes are `validation`, `not_found`, `conflict`, `stale_base`,
 `forbidden`, `insufficient_scope`, `unauthenticated`, `invalid_token`,
-`rate_limited` and `repository_unavailable`. A `repository_unavailable` carries
+`rate_limited`, `two_step_required` and `repository_unavailable`. A `repository_unavailable` carries
 a fixed message only; git's own output, which the remote server writes, goes to
 the server log. On the write path they mean
 particular things: `conflict` is

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { SignIn } from '@/components/sign-in';
 import { loginHref } from '@/lib/login-href';
 import { listOwnPendingRequests } from '@/lib/orgs/access';
-import { getSessionContext, getSignedInUser } from '@/lib/session';
+import { getAccountSession, getSessionContext, getSignedInUser } from '@/lib/session';
 import { formatDateTime } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +23,8 @@ export default async function PendingPage() {
   const user = await getSignedInUser();
   if (!user) redirect(await loginHref());
   if (await getSessionContext()) redirect('/');
+  // A member after all, shut out until the second step is set up.
+  if (await getAccountSession()) redirect('/two-step');
 
   const t = await getTranslations('pending');
   const tc = await getTranslations('common');

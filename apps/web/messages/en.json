@@ -716,7 +716,8 @@
     "joinExisting": "Join {workspace}",
     "wrongAccount": "You are signed in as {signedIn}, but the invitation is for {invited}. Sign out and open the link again.",
     "existingSignIn": "{email} already has an account on this wiki.",
-    "signInToJoin": "Sign in to join"
+    "signInToJoin": "Sign in to join",
+    "noPassword": "You do not need a password here. From now on you sign in with {name}."
   },
   "reset": {
     "title": "Choose a new password",
@@ -912,7 +913,15 @@
     "resetCreate": "Create a link",
     "twoStepAsk": "Turn off the second step for {name}?",
     "removeAsk": "Remove {name} from the organization?",
-    "removeWhat": "They leave this organization and their sessions here end. An account that belongs to no other organization is deleted. What they wrote stays under their name."
+    "removeWhat": "They leave this organization and their sessions here end. An account that belongs to no other organization is deleted. What they wrote stays under their name.",
+    "error_ownTwoStep": "Set up two-step sign-in for your own account first, in Settings.",
+    "twoStepRuleHeading": "Second step",
+    "twoStepRuleIntro": "For everybody who signs in with a password. Single sign-on and agents are not affected.",
+    "twoStepRuleOn": "Every member must have two-step sign-in. Whoever has not set it up sees only that screen.",
+    "twoStepRuleOff": "Each member decides whether to use two-step sign-in.",
+    "twoStepRuleWithout": "{count, plural, one {# member has} other {# members have}} not set it up. If you require it, they will be asked the next time they open a page.",
+    "twoStepRuleTurnOn": "Require it from everybody",
+    "twoStepRuleTurnOff": "Stop requiring it"
   },
   "account": {
     "title": "Your account",
@@ -1176,7 +1185,8 @@
       "newPhone": "<strong>New phone.</strong> While the old one still works, move the entries with the app’s own transfer feature. Or turn two-step sign-in off and set it up again.",
       "lost": "<strong>Lost phone.</strong> Sign in with a backup code, turn two-step sign-in off and set it up with the new phone. With no codes either, an administrator turns the second step off on “Members”.",
       "noPhone": "<strong>No smartphone.</strong> Computer programs show codes too, such as Passwords on a Mac or 1Password.",
-      "sso": "<strong>Signing in through your organisation.</strong> The second step is set up there, and clewwiki does not ask for one."
+      "sso": "<strong>Signing in through your organisation.</strong> The second step is set up there, and clewwiki does not ask for one.",
+      "required": "<strong>Required by the organization.</strong> An administrator can ask it of everybody who signs in with a password, on “Members”. Until you set it up you see only that screen."
     },
     "more": {
       "title": "Search, export and the audit log",
@@ -2525,7 +2535,8 @@
       "workspace_registration_changed": "Sign-up by request changed",
       "page_review_declined": "Page by an agent declined",
       "page_confirmed": "Page confirmed as up to date",
-      "anchor_space_checked": "Links to code checked in a whole space"
+      "anchor_space_checked": "Links to code checked in a whole space",
+      "workspace_two_step_rule_changed": "Second step for everybody switched"
     }
   },
   "whatChanged": {
@@ -2596,5 +2607,10 @@
     "usedOf": "{used} of {limit}",
     "nearlyFull": "almost full",
     "nothing": "0"
+  },
+  "twoStepRule": {
+    "title": "One more step",
+    "lead": "{org} asks its members for two-step sign-in. Set it up here and you are in: after the password you will also enter a code from an app on your phone.",
+    "otherOrg": "Open another organization"
   }
 }

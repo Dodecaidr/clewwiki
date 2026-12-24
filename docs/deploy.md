@@ -571,6 +571,20 @@ OIDC_SIGN_UP_ROLE=viewer
 They are then given that role in the workspace on first sign-in, and the join is
 written to the audit log like any other.
 
+**Without passwords.** Once everybody signs in through the provider, passwords
+can be switched off:
+
+```sh
+PASSWORD_SIGN_IN=off
+```
+
+The sign-in page then shows the provider's button alone, a password is refused
+even when it is right, invitations ask for a name only, and there are no reset
+links. Sign in through the provider yourself first. It is a variable rather than
+a setting so that the provider being down does not lock you out: remove the line,
+restart, and the passwords people had work again. Without `OIDC_ISSUER` the
+server refuses to start with it.
+
 **What is required of the provider.** The profile must carry an address and
 `email_verified`. A sign-in without either is refused: the address is what
 matches an identity at the provider to an account here, so an unverified one
@@ -685,6 +699,7 @@ container.
 | `SMTP_FROM` | with `SMTP_HOST` | unset | The sender: `clewwiki <wiki@example.com>`. |
 | `SMTP_TLS` | no | `starttls`; `implicit` on port 465 | `none` sends unencrypted and cannot be combined with a password. |
 | `SMTP_USER`, `SMTP_PASSWORD` | no | unset | The login, if the server wants one. Both or neither. |
+| `PASSWORD_SIGN_IN` | no | `on` | `off` leaves single sign-on as the only way in. Needs `OIDC_ISSUER`; see [Without passwords](#single-sign-on). |
 | `OIDC_SCOPES` | no | `openid profile email` | Scopes asked for. `openid` is always included. |
 | `OIDC_SIGN_UP` | no | `false` | Whether a person the provider vouches for who has no account here gets one on first sign-in. Off, single sign-on signs in people an administrator already invited and refuses everybody else. |
 | `OIDC_SIGN_UP_ROLE` | no | `viewer` | The role a provisioned account is given: `viewer`, `editor` or `admin`. |

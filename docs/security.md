@@ -375,7 +375,10 @@ partly in place, the gap is named rather than implied away.
   password changes. A password reset does not switch the second step off, so
   access to somebody's mailbox is not enough. An administrator can switch it off
   for a member under the same rule as for a reset link, and `clewwiki disable-2fa`
-  does it on the server. Single sign-on is not asked for a code. Agent tokens are
+  does it on the server. An organization can
+  require the second step from every member with a password: until it is set up,
+  pages, actions and REST refuse the session (`two_step_required`), whenever it
+  was opened. Audited as `workspace.two_step_rule_changed`. Single sign-on is not asked for a code. Agent tokens are
   a separate credential and are not affected. Audited as `two_factor.enabled`,
   `two_factor.disabled`, `two_factor.codes_renewed`, `two_factor.removed` and
   `auth.code_failed`: somebody had the password and not the code.

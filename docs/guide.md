@@ -101,6 +101,11 @@ the phone and the codes are both gone, an administrator turns the second step of
 on **Members**. People who come in through the organization's single sign-on are
 not asked here: their provider decides.
 
+**An administrator can require it from everybody** who signs in with a password:
+**Members → Second step**. Whoever has not set it up sees only the setup screen
+until they have, sessions already open included. Set it up for yourself first.
+Agents keep working.
+
 ## Restricted spaces
 
 A space is open to everybody in the workspace unless an administrator restricts

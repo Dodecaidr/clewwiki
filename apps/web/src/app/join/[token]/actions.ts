@@ -1,8 +1,11 @@
 'use server';
 
+import { randomBytes } from 'node:crypto';
+
 import { redirect } from 'next/navigation';
 
 import { MemberError, acceptInvitation, acceptInvitationAsMember } from '@/lib/members/service';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { rememberOrganization } from '@/lib/orgs/cookie';
 import { getSignedInUser } from '@/lib/session';
 
@@ -18,7 +21,8 @@ export interface JoinFormState {
 export async function acceptInvitationAction(_previous: JoinFormState, formData: FormData): Promise<JoinFormState> {
   const token = formData.get('token');
   const name = formData.get('name');
-  const password = formData.get('password');
+  // Where nobody signs in with a password the account gets one nobody knows.
+  const password = passwordSignInAllowed() ? formData.get('password') : randomBytes(32).toString('base64url');
   if (typeof token !== 'string' || typeof name !== 'string' || typeof password !== 'string') {
     return { error: 'generic' };
   }

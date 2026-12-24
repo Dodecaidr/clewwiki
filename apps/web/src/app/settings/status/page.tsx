@@ -8,7 +8,7 @@ import { Section } from '@/components/ui/section';
 import { When } from '@/components/when';
 import { readableSize } from '@/lib/files/size';
 import { loginHref } from '@/lib/login-href';
-import { getSignedInUser } from '@/lib/session';
+import { awaitsTwoStep, getSignedInUser } from '@/lib/session';
 import { isNearlyFull, readServerStatus } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { isInstanceAdmin } from '@/lib/workspace';
@@ -37,6 +37,7 @@ function Facts({ rows }: { rows: Array<[label: string, value: ReactNode]> }) {
 export default async function StatusPage() {
   const user = await getSignedInUser();
   if (!user) redirect(await loginHref());
+  if (await awaitsTwoStep()) redirect('/two-step');
   if (!(await isInstanceAdmin(user.id))) notFound();
 
   const t = await getTranslations('status');

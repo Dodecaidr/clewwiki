@@ -8,7 +8,7 @@ import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { listAllOrganizations } from '@/lib/orgs/service';
-import { getSessionContext, getSignedInUser } from '@/lib/session';
+import { awaitsTwoStep, getSessionContext, getSignedInUser } from '@/lib/session';
 import { isInstanceAdmin, listMembershipsForUser } from '@/lib/workspace';
 
 import { switchOrganizationAction } from './actions';
@@ -33,7 +33,7 @@ export default async function OrganizationsPage() {
   const t = await getTranslations('orgs');
   const [mine, admin, session] = await Promise.all([
     listMembershipsForUser(user.id),
-    isInstanceAdmin(user.id),
+    isInstanceAdmin(user.id).then(async (yes) => yes && !(await awaitsTwoStep())),
     getSessionContext(),
   ]);
   const all = admin ? await listAllOrganizations(user.id) : [];
