@@ -91,6 +91,45 @@ async function disableTwoStep(sql, [rawEmail]) {
   console.log(`${account.email} now signs in with a password only. Set the second step up again in the account settings.`);
 }
 
+/** Hands the server itself to somebody: Server status and Organizations are for instance administrators. */
+async function instanceAdmin(sql, args) {
+  const remove = args.includes('--remove');
+  const email = (args.find((arg) => !arg.startsWith('--')) ?? '').trim().toLowerCase();
+  const unknown = args.find((arg) => arg.startsWith('--') && arg !== '--remove');
+  if (unknown) throw new Refusal(`Unknown option ${unknown}. The only one is --remove.`);
+  if (email === '') throw new Refusal('Whom? clewwiki instance-admin you@example.com');
+  if (args.filter((arg) => !arg.startsWith('--')).length > 1) throw new Refusal('One address at a time.');
+  const [account] = await sql`
+    select u.id, u.email,
+      coalesce((select m.workspace_id from memberships m where m.user_id = u.id order by m.created_at limit 1),
+        (select w.id from workspaces w order by w.created_at limit 1)) as workspace_id
+    from "user" u where lower(u.email) = ${email} limit 1`;
+  if (!account) throw new Refusal(`There is no account with the address ${email}.`);
+  await sql.begin(async (tx) => {
+    // One at a time, so that two removals cannot leave the server with nobody.
+    await tx`lock table instance_admins in share row exclusive mode`;
+    const holders = await tx`select user_id from instance_admins`;
+    const holds = holders.some((row) => row.user_id === account.id);
+    if (holds !== remove) {
+      console.log(`${account.email} ${holds ? 'already runs' : 'does not run'} this server. Nothing has been changed.`);
+      return;
+    }
+    if (remove && holders.length === 1) {
+      throw new Refusal(`${account.email} is the only one who runs this server. Name somebody else first.`);
+    }
+    if (remove) await tx`delete from instance_admins where user_id = ${account.id}`;
+    else await tx`insert into instance_admins (user_id) values (${account.id})`;
+    await tx`
+      insert into audit_log (workspace_id, actor_type, actor_id, action, target, metadata)
+      values (${account.workspace_id}, 'user', 'operator', ${remove ? 'instance_admin.removed' : 'instance_admin.added'}, ${account.id}, ${tx.json({ by: 'server command' })})`;
+    console.log(
+      remove
+        ? `${account.email} no longer runs this server.`
+        : `${account.email} now runs this server: they see Server status and can create organizations.`,
+    );
+  });
+}
+
 /**
  * Before going back to 0.9.0 or earlier. That code reads this database, but not
  * the columns that narrow what somebody may do, so under it some people and
@@ -212,6 +251,7 @@ async function preRollback(sql, args) {
       left.cancelled > 0 && `${left.cancelled} cancelled release(s) are shown as planned.`,
       left.skills > 0 && `${left.skills} skill(s) are installed without their files. The files are kept.`,
       steps > 0 && `${steps} account(s) with two-step sign-in are opened by the password alone.`,
+      ['off', 'false'].includes((process.env.PASSWORD_SIGN_IN ?? '').trim().toLowerCase()) && 'Signing in with a password works again, although PASSWORD_SIGN_IN is off.',
       'Search in languages other than English finds less.',
     ].filter(Boolean);
     console.log(`\nWhat this command does not change. Under 0.9.0:\n${notes.map((note) => `  - ${note}`).join('\n')}`);
@@ -224,12 +264,17 @@ async function preRollback(sql, args) {
   );
 }
 
-const COMMANDS = { 'reset-password': resetPassword, 'disable-2fa': disableTwoStep, 'pre-rollback': preRollback };
+const COMMANDS = {
+  'reset-password': resetPassword,
+  'disable-2fa': disableTwoStep,
+  'instance-admin': instanceAdmin,
+  'pre-rollback': preRollback,
+};
 
 const [name, ...args] = process.argv.slice(2);
 const command = Object.hasOwn(COMMANDS, name ?? '') ? COMMANDS[name] : null;
 if (!command) {
-  console.error('Usage:\n  clewwiki reset-password <email>   print a link to choose a new password\n  clewwiki disable-2fa <email>      turn off the second step of signing in\n  clewwiki pre-rollback [--yes]     take away rights that 0.9.0 would widen, before going back to it');
+  console.error('Usage:\n  clewwiki reset-password <email>   print a link to choose a new password\n  clewwiki disable-2fa <email>      turn off the second step of signing in\n  clewwiki instance-admin <email> [--remove]\n                                    give somebody the server itself, or take it away\n  clewwiki pre-rollback [--yes]     take away rights that 0.9.0 would widen, before going back to it');
   process.exit(name === undefined || name === 'help' || name === '--help' ? 0 : 2);
 }
 if (!process.env.DATABASE_URL) {
