@@ -1,6 +1,7 @@
 import { alignSimilar, diffSequence } from '@clewwiki/content/diff';
 import type { Element, ElementContent, Root } from 'hast';
 
+import { boundedText } from '@/lib/bounded';
 import { markdownTree, treeToHtml } from '@/lib/pages/markdown';
 import type { RenderLabels } from '@/lib/pages/markdown';
 
@@ -301,6 +302,10 @@ function mergeChildren(before: ElementContent[], after: ElementContent[]): Eleme
 /** Null when the pages are too long to compare this way. */
 export async function renderedDiff(before: string, after: string, labels: RenderLabels = {}): Promise<RenderedDiff | null> {
   const [oldTree, newTree] = await Promise.all([markdownTree(before, labels), markdownTree(after, labels)]);
+  return boundedText('compare', `${before}\0${after}`, () => compareTrees(oldTree, newTree, before !== after));
+}
+
+function compareTrees(oldTree: Root, newTree: Root, edited: boolean): RenderedDiff | null {
   const oldBlocks = oldTree.children.filter(isElement);
   const newBlocks = newTree.children.filter(isElement);
   if (Math.max(oldBlocks.length, newBlocks.length) > MAX_RENDERED_BLOCKS) return null;
@@ -317,5 +322,5 @@ export async function renderedDiff(before: string, after: string, labels: Render
     ];
   });
   const changes = blocks.filter((block) => block.kind !== 'same').length;
-  return { blocks, changes, sourceOnly: changes === 0 && before !== after };
+  return { blocks, changes, sourceOnly: changes === 0 && edited };
 }

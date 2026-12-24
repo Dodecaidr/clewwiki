@@ -350,7 +350,7 @@ async function countOldChanges(
     const body = bodies.get(version);
     const previous = version === 1 ? '' : bodies.get(version - 1);
     if (body !== undefined && previous !== undefined) {
-      counts.set(version, diffText(previous, body, { context: 0 }).stats);
+      counts.set(version, diffText(previous, body, { context: 0, words: false }).stats);
     }
   }
   return counts;
@@ -694,7 +694,7 @@ export async function listPendingPages(
       revisionCount: own.length,
       authors,
       created: row.baseline === 0,
-      stats: countable ? diffText(before, row.body, { context: 0 }).stats : null,
+      stats: countable ? diffText(before, row.body, { context: 0, words: false }).stats : null,
     };
   });
 }

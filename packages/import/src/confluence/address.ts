@@ -12,6 +12,34 @@ function ipv4Octets(address: string): number[] | null {
   return octets.every((octet) => Number.isInteger(octet) && octet <= 255) ? octets : null;
 }
 
+/** The eight groups of an IPv6 address `isIP` has accepted. */
+function ipv6Groups(address: string): number[] {
+  const bare = (address.split('%')[0] ?? '').replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_all, a, b, c, d) =>
+    [(Number(a) << 8) | Number(b), (Number(c) << 8) | Number(d)].map((group) => group.toString(16)).join(':'),
+  );
+  const [head = '', tail] = bare.split('::');
+  const parse = (part: string) => (part === '' ? [] : part.split(':').map((group) => Number.parseInt(group, 16)));
+  const start = parse(head);
+  const end = tail === undefined ? [] : parse(tail);
+  return [...start, ...Array<number>(8 - start.length - end.length).fill(0), ...end];
+}
+
+/**
+ * The IPv4 address an IPv6 one leads to, in whichever notation it was written:
+ * mapped and compatible addresses, NAT64 and 6to4.
+ */
+function embeddedIpv4(address: string): string | null {
+  const groups = ipv6Groups(address);
+  const dotted = (high = 0, low = 0) => [high >> 8, high & 255, low >> 8, low & 255].join('.');
+  const zeros = (from: number, to: number) => groups.slice(from, to).every((group) => group === 0);
+  if (groups[0] === 0x2002) return dotted(groups[1], groups[2]);
+  const last = dotted(groups[6], groups[7]);
+  if (zeros(0, 5) && groups[5] === 0xffff) return last;
+  if (zeros(0, 6)) return last;
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && zeros(2, 6)) return last;
+  return null;
+}
+
 /**
  * What an operator may open up, and what nobody may.
  *
@@ -42,8 +70,8 @@ export function classifyAddress(address: string): AddressClass {
   }
   if (version === 6) {
     const lower = address.toLowerCase().split('%')[0] ?? '';
-    const mapped = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-    if (mapped?.[1]) return classifyAddress(mapped[1]);
+    const embedded = embeddedIpv4(lower);
+    if (embedded !== null) return classifyAddress(embedded);
     return /^f[cd]/.test(lower) ? 'private' : 'forbidden';
   }
   return 'forbidden';
@@ -102,11 +130,11 @@ export function isNonPublicAddress(address: string): boolean {
   }
   if (version === 6) {
     const lower = address.toLowerCase().split('%')[0] ?? '';
-    const mapped = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-    if (mapped?.[1]) return isNonPublicAddress(mapped[1]);
-    if (lower === '::' || lower === '::1') return true;
-    // Hex-form IPv4-mapped addresses, unique local, link-local, multicast.
-    return /^(?:::ffff:|f[cd]|fe[89ab]|ff)/.test(lower);
+    // `::` and `::1` are 0.0.0.0 and 0.0.0.1 here, which are refused as well.
+    const embedded = embeddedIpv4(lower);
+    if (embedded !== null) return isNonPublicAddress(embedded);
+    // NAT64 a network runs for itself, unique local, link-local, multicast.
+    return /^(?:64:ff9b:1:|f[cd]|fe[89ab]|ff)/.test(lower);
   }
   return true;
 }

@@ -87,10 +87,10 @@ export default async function MovePage({ params, searchParams }: Props) {
   const backHref = spacePageHref(space.key, page.id);
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: page.title, href: spacePageHref(space.key, page.id) }, { label: t('title') }]} />
       <Section title={page.title}>
-        <div className="grid gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <p className="text-sm text-muted-foreground">
             {t('summary', { space: space.name, path: page.path, below })}
           </p>
@@ -99,7 +99,7 @@ export default async function MovePage({ params, searchParams }: Props) {
               lines up with the select rather than with the hint. */}
           {others.length === 0 ? null : (
             <form method="get" className="grid gap-1.5">
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,35rem)_auto] sm:items-end sm:justify-start">
                 <Field label={t('space')} htmlFor="to">
                   <Select id="to" name="to" defaultValue={(target ?? space).key}>
                     {candidates.map((candidate) => (

@@ -30,10 +30,12 @@ export function Who({
   children?: ReactNode;
   className?: string;
 }) {
+  const t = useTranslations('common');
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-2 text-sm text-muted-foreground', className)}>
       <Mark type={type} name={name} />
       <span className="min-w-0 [overflow-wrap:anywhere]">
+        {type === 'agent' ? <span className="sr-only">{t('agentWord')} </span> : null}
         {id ? (
           <ActorName type={type} id={id} className="above">
             {name}

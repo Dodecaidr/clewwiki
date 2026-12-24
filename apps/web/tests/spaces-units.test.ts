@@ -252,15 +252,17 @@ describe('space export', () => {
     expect(convert(`[a]: /pages/${id}`)).toBe('[a]: ../guides/set%20up.md');
     expect(convert(`[f](${file})`)).toBe('[f](../guides/set%20up.files/a%281%29.pdf)');
     for (const same of [
-      `[old](${file}?version=2)`,
       `[a](https://other.example.com/pages/${id})`,
-      '[a](/pages/00000000-0000-4000-8000-0000000000aa)',
+      '[a](//other.example.com/x)',
       `\`[a](/pages/${id})\``,
       `\`\`\`md\n[a](/pages/${id})\n\`\`\`\n`,
       `plain /pages/${id} text`,
     ]) {
       expect(convert(same)).toBe(same);
     }
+    // What is not in the archive is still on the wiki, and is named in full.
+    expect(convert(`[old](${file}?version=2)`)).toBe(`[old](https://wiki.example.com${file}?version=2)`);
+    expect(convert('[a](/spaces/DEMO)')).toBe('[a](https://wiki.example.com/spaces/DEMO)');
     expect(convert(`\`\`\`\ncode\n\`\`\`\n[a](/pages/${id})`)).toContain('](../guides/set%20up.md)');
   });
 

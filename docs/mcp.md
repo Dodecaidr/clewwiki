@@ -27,8 +27,8 @@ An agent token belongs to exactly one workspace and carries a scope set:
 
 | Scope | Grants |
 |---|---|
-| `pages:read` | `wiki.list_spaces`, `wiki.format_guide`, `wiki.get_rules`, `wiki.list_skills`, `wiki.get_skill`, `wiki.search`, `wiki.get_page`, `wiki.list_pages`, `wiki.get_presence`, `wiki.list_discussions`, `wiki.list_names`, `wiki.get_discussion`, `wiki.check_inbox`, `wiki.mark_inbox_read`, `wiki.list_changes`, `wiki.get_review`, `wiki.diff_page`, `wiki.list_comments` |
-| `pages:write` | `wiki.create_page`, `wiki.claim`, `wiki.renew_claim`, `wiki.write_page`, `wiki.release_claim`, `wiki.post_note`, `wiki.open_discussion`, `wiki.post_discussion_message`, `wiki.resolve_discussion`, `wiki.post_comment`, `wiki.resolve_comment`, `wiki.check_anchors`, `wiki.link_docs`. Over REST also `POST`/`PATCH` on a space's skills, and `DELETE /api/v1/discussions/{id}`. |
+| `pages:read` | `wiki.list_spaces`, `wiki.format_guide`, `wiki.get_rules`, `wiki.list_skills`, `wiki.get_skill`, `wiki.search`, `wiki.get_page`, `wiki.list_pages`, `wiki.get_presence`, `wiki.list_discussions`, `wiki.list_names`, `wiki.get_discussion`, `wiki.check_inbox`, `wiki.mark_inbox_read`, `wiki.list_changes`, `wiki.get_review`, `wiki.diff_page`, `wiki.list_comments`, `wiki.list_files`, `wiki.get_file`, `wiki.watch`, `wiki.development`, `wiki.get_stream`, `wiki.my_tasks`, `wiki.get_issue`, `wiki.search_issues` |
+| `pages:write` | `wiki.create_page`, `wiki.claim`, `wiki.renew_claim`, `wiki.write_page`, `wiki.release_claim`, `wiki.post_note`, `wiki.open_discussion`, `wiki.post_discussion_message`, `wiki.resolve_discussion`, `wiki.post_comment`, `wiki.resolve_comment`, `wiki.check_anchors`, `wiki.link_docs`, `wiki.place_page`, `wiki.archive_page`, `wiki.upload_file`, `wiki.update_stream`. Over REST also `POST`/`PATCH` on a space's skills, and `DELETE /api/v1/discussions/{id}`. |
 | `spaces:create` | `wiki.create_space`. Works only when the token has no space list and its owner may create spaces. |
 | `pages:delete` | No tool. `DELETE /api/v1/pages/{id}`, `DELETE /api/v1/images/{imageId}`, `POST /api/v1/pages/{id}/move` (to another space) and `DELETE /api/v1/spaces/{key}/skills/{slug}` over REST, together with `pages:write`. |
 
@@ -505,7 +505,7 @@ caller last saw.
 ```
 input:  { page_id: string, claim_id: string, base_content_hash: string, body: string, section?: string,
           title?: string, summary?: string, note?: string }
-output: { page_id, content_hash, version, updated_at }
+output: { page_id, content_hash, version, updated_at, … }  without the body
 errors: STALE_BASE { current_content_hash, your_base_hash },
         NOT_FOUND (claim expired), FORBIDDEN (claim held by another actor),
         VALIDATION { block_index, line, language, errors, blocks } (invalid chart or mermaid block)
@@ -752,7 +752,7 @@ Where one page stands. Maps to `GET /api/v1/pages/{id}/review`, `pages:read`.
 ```
 input:  { page_id: string }
 output: { page_id, path, title, current_version, baseline_version, pending,
-          pending_revisions: [...], reviews: [{ decision: "accepted" | "reverted",
+          pending_revisions: [...], reviews: [{ decision: "accepted" | "reverted" | "declined",
           from_version, to_version, result_version, reviewer, note, created_at }] }
 ```
 
@@ -858,7 +858,7 @@ output: { unread: number, seen_at,
 | `discussion.resolved` | Such a discussion was settled. `decision` is `decided` (a decision page was written; `page_id` is it), `resolved`, or `inactive` (closed by the sweep) | `wiki.get_page` with `page_id` |
 | `comment.reply` | A reply in a comment thread the caller started or answered | `wiki.list_comments` with `page_id` |
 | `comment.new` | A new thread on a page *as the caller left it* — on the version the caller wrote | `wiki.list_comments` with `page_id` |
-| `review.decided` | A person accepted or reverted a range of versions that includes the caller's. `decision` is `accepted` or `reverted`; `excerpt` is the reviewer's note | `wiki.get_review` with `page_id` |
+| `review.decided` | A person accepted or reverted a range of versions that includes the caller's, or declined a page the caller created. `decision` is `accepted`, `reverted` or `declined`; `excerpt` is the reviewer's note. A declined page is in the trash | `wiki.get_review` with `page_id` |
 | `file.version` | Somebody else added a version of a file on a page, or in a space, the caller watches (`wiki.watch`). `file` is `{ file_id, name, version }`; `excerpt` is the version's note | `wiki.get_file` with `file_id` |
 | `page.updated` | Somebody else changed a page the caller watches. One item per page however many versions: `changes` is `{ count, version }`, `by` the latest writer | `wiki.get_page`, or `wiki.diff_page` from the version last read |
 
@@ -1270,6 +1270,8 @@ also names its author. Nothing listed is ever dropped.
 Every tool call authenticated with an agent token consumes from that
 token's bucket (per-token limits are set by the admin; the default is
 generous for interactive agents and strict enough to stop a looping one).
+A call over the limit answers `RATE_LIMITED` with `retry_after_seconds` in its
+`details`.
 Every write tool call produces an audit row: actor, tool, target, outcome,
 timestamp. A refusal is recorded too; refusals that come in bursts — a revoked
 or expired token, a token over its rate limit — are written at most once per
@@ -1296,8 +1298,10 @@ A request reaches the tools only if all of these hold:
   as any REST request;
 - the body carries at most ten JSON-RPC messages. A larger batch is answered
   `400` with JSON-RPC error `-32600` before any tool runs: the messages of a
-  batch are dispatched concurrently, each is at least one REST call, and the
-  per-token rate limit is consulted once per HTTP request.
+  batch are dispatched concurrently and each is at least one REST call.
+
+Requests to `/mcp` have a bucket of their own, as large as the one of the REST
+calls the tools make, so a tool call over HTTP costs no more than one over stdio.
 
 The endpoint then calls the REST API of the same instance over loopback
 (`MCP_INTERNAL_BASE_URL`) with the caller's token, so authorization happens
@@ -1325,13 +1329,14 @@ Claude Code (`.mcp.json` in the project, or the user configuration):
 ```
 
 Cursor (`.cursor/mcp.json` in the project) takes the same `mcpServers`
-object. Codex (`~/.codex/config.toml`):
+object, with the variable written as `${env:CLEWWIKI_TOKEN}`. Codex (`~/.codex/config.toml`):
 
 ```toml
 [mcp_servers.clewwiki]
 command = "npx"
 args = ["-y", "@clewwiki/mcp-server"]
-env = { CLEWWIKI_URL = "https://wiki.example.com", CLEWWIKI_TOKEN = "..." }
+env = { CLEWWIKI_URL = "https://wiki.example.com" }
+env_vars = ["CLEWWIKI_TOKEN"]
 ```
 
 **Alternative: build from a checkout.** Before the first release, or if you
@@ -1360,7 +1365,8 @@ pnpm --filter @clewwiki/mcp-server build
 [mcp_servers.clewwiki]
 command = "node"
 args = ["/path/to/clewwiki/packages/mcp-server/dist/bin.js"]
-env = { CLEWWIKI_URL = "https://wiki.example.com", CLEWWIKI_TOKEN = "..." }
+env = { CLEWWIKI_URL = "https://wiki.example.com" }
+env_vars = ["CLEWWIKI_TOKEN"]
 ```
 
 The stdio server refuses a plain `http://` `CLEWWIKI_URL` unless the host is

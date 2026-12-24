@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 
+import { closeMenu } from '@/components/confirm-action';
 import { EditorDialog } from '@/components/editor/editor-dialog';
 import { Icon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
@@ -195,8 +196,8 @@ export function FolderMenu({
     }
     return problem;
   }
-  const ask = (what: 'rename' | 'move' | 'delete') => (event: React.MouseEvent) => {
-    event.currentTarget.closest('details')?.removeAttribute('open');
+  const ask = (what: 'rename' | 'move' | 'delete') => (event: React.MouseEvent<HTMLElement>) => {
+    closeMenu(event.currentTarget);
     setName(nameOf(path));
     setTarget(parentOf(path));
     setDoing(what);

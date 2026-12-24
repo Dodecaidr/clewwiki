@@ -12,6 +12,7 @@ import {
   createStream,
   ensureDocsPage,
   getRelease,
+  getStream,
   reopenRelease,
   shipRelease,
   syncStreams,
@@ -118,6 +119,15 @@ async function releaseContext(formData: FormData) {
   return release && release.spaceId === ctx.space.id ? { ...ctx, release } : null;
 }
 
+/** The stream a form names, on the same terms. */
+async function streamContext(formData: FormData) {
+  const ctx = await context(formData);
+  const id = z.uuid().safeParse(text(formData, 'streamId'));
+  if (!ctx || !id.success) return null;
+  const stream = await getStream(ctx.session.workspace.id, id.data);
+  return stream && stream.spaceId === ctx.space.id ? { ...ctx, stream } : null;
+}
+
 export async function shipReleaseAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
   const ctx = await releaseContext(formData);
   if (!ctx) return { error: 'forbidden' };
@@ -175,7 +185,6 @@ export async function decideReleaseAction(_previous: DevelopmentFormState, formD
 }
 
 const updateSchema = z.object({
-  streamId: z.uuid(),
   title: z.string().optional(),
   branch: z.string().optional(),
   state: z.enum(STREAM_STATES).optional(),
@@ -185,11 +194,10 @@ const updateSchema = z.object({
 });
 
 export async function updateStreamAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
-  const ctx = await context(formData);
+  const ctx = await streamContext(formData);
   if (!ctx) return { error: 'forbidden' };
   const field = (name: string) => (formData.has(name) ? text(formData, name) : undefined);
   const parsed = updateSchema.safeParse({
-    streamId: text(formData, 'streamId'),
     title: field('title'),
     branch: field('branch'),
     state: field('state') || undefined,
@@ -199,7 +207,7 @@ export async function updateStreamAction(_previous: DevelopmentFormState, formDa
   });
   if (!parsed.success) return { error: 'validation', message: parsed.error.issues[0]?.message };
   try {
-    await updateStream(ctx.session.workspace.id, parsed.data.streamId, ctx.actor, {
+    await updateStream(ctx.session.workspace.id, ctx.stream.id, ctx.actor, {
       title: parsed.data.title,
       ref: parsed.data.branch === undefined ? undefined : parsed.data.branch || null,
       state: parsed.data.state,
@@ -215,13 +223,11 @@ export async function updateStreamAction(_previous: DevelopmentFormState, formDa
 }
 
 export async function ensureDocsPageAction(_previous: DevelopmentFormState, formData: FormData): Promise<DevelopmentFormState> {
-  const ctx = await context(formData);
+  const ctx = await streamContext(formData);
   if (!ctx) return { error: 'forbidden' };
-  const streamId = z.uuid().safeParse(text(formData, 'streamId'));
-  if (!streamId.success) return { error: 'not_found' };
   const t = await getTranslations('development');
   try {
-    await ensureDocsPage(ctx.session.workspace.id, streamId.data, ctx.actor, {
+    await ensureDocsPage(ctx.session.workspace.id, ctx.stream.id, ctx.actor, {
       rootTitle: t('docsRootTitle'),
       rootBody: t('docsRootBody'),
       pageTitle: (name) => t('docsPageTitle', { name }),
@@ -230,7 +236,7 @@ export async function ensureDocsPageAction(_previous: DevelopmentFormState, form
   } catch (error) {
     return failure(error);
   }
-  revalidatePath(spaceStreamHref(ctx.space.key, streamId.data));
+  revalidatePath(spaceStreamHref(ctx.space.key, ctx.stream.id));
   revalidatePath('/', 'layout');
   return {};
 }

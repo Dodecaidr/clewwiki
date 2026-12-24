@@ -22,6 +22,10 @@ import { randomId } from '@/lib/random-id';
  *   flight. A typing burst becomes a handful of requests, and a refusal — the
  *   session is paused because somebody else holds the page — stops the queue
  *   with the edits still in it instead of dropping them.
+ * - **Two documents are never merged.** A browser that comes back may find the
+ *   page changed, or the session begun again without it. Its document is then a
+ *   different one: what was typed in it is handed to the server to be set aside,
+ *   and the editor starts from the page as it is.
  * - **Names and colours come from the server.** Awareness carries cursors; who
  *   a cursor belongs to is read from the participant list the server sends,
  *   keyed by Yjs client id, never from what another browser says about itself.
@@ -63,10 +67,25 @@ export interface SessionProviderOptions {
   /** Builds the shared document's first state from the page's Markdown. */
   buildInitialState: (markdown: string) => Uint8Array;
   onChange: (snapshot: SessionSnapshot) => void;
+  /** This document is out of date and holds nothing unsaved: join again with a new one. */
+  onStale?: () => void;
 }
 
 const FLUSH_AFTER_MS = 80;
 const AWARENESS_AFTER_MS = 120;
+/** How long after a request that did not arrive it is sent again. */
+const RETRY_AFTER_MS = 3_000;
+/** How long after the server refused the stream it is asked for again. */
+const RECONNECT_AFTER_MS = 5_000;
+
+/** True when `doc` already holds everything in `update`, deletions included. */
+function holds(state: Uint8Array, update: Uint8Array): boolean {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, state);
+  const has = Y.snapshotContainsUpdate(Y.snapshot(doc), update);
+  doc.destroy();
+  return has;
+}
 
 const toBase64 = (bytes: Uint8Array): string => {
   let binary = '';
@@ -104,7 +123,12 @@ export class SessionProvider {
   private sending = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private awarenessTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  /** The version this document was built from or last saved as. */
+  private own: { version: number; contentHash: string } | null = null;
+  /** True while this document may hold text that no revision has. */
+  private typed = false;
 
   constructor(private readonly options: SessionProviderOptions) {
     this.url = `/api/v1/pages/${options.pageId}/collab`;
@@ -134,6 +158,8 @@ export class SessionProvider {
   /* ---------------- incoming ---------------- */
 
   private connect(): void {
+    this.reconnectTimer = null;
+    if (this.destroyed) return;
     const source = new EventSource(`${this.url}?client=${this.clientId}&y=${this.doc.clientID}`);
     this.source = source;
     const on = (name: string, handler: (data: Record<string, unknown>) => void): void =>
@@ -154,7 +180,10 @@ export class SessionProvider {
       this.set({ status: data.status as SessionStatus, heldBy: (data.held_by as string | null) ?? null });
       if (data.status === 'live') this.scheduleFlush();
     });
-    on('saved', (data) =>
+    on('saved', (data) => {
+      this.own = { version: Number(data.version), contentHash: String(data.content_hash) };
+      // The server speaks of the document it has: what has not reached it yet was not saved.
+      this.typed = Boolean(data.unsaved) || this.outgoing.length > 0 || this.sending;
       this.set({
         base: {
           version: Number(data.version),
@@ -162,26 +191,79 @@ export class SessionProvider {
           body: String(data.body),
           title: String(data.title),
         },
-        unsaved: Boolean(data.unsaved),
+        unsaved: this.typed,
         lastSavedBy: String((data.by as { name?: string } | undefined)?.name ?? ''),
-      }),
-    );
+      });
+    });
     on('reset', () => {
       this.set({ status: 'reset', ready: false });
       this.close();
     });
 
     source.onerror = () => {
-      // The browser retries by itself; a closed source means the server said no.
-      if (this.snapshot.status === 'reset') return;
-      if (source.readyState === EventSource.CLOSED) this.set({ status: 'offline' });
-      else if (this.snapshot.status !== 'connecting') this.set({ status: 'offline' });
+      if (this.snapshot.status === 'reset' || source !== this.source) return;
+      // The browser retries a dropped stream by itself. A closed one was refused,
+      // which a proxy also does while the server restarts, so it is asked again.
+      if (source.readyState === EventSource.CLOSED) this.reconnect();
+      if (source.readyState === EventSource.CLOSED || this.snapshot.status !== 'connecting') this.set({ status: 'offline' });
     };
+  }
+
+  private reconnect(): void {
+    this.close();
+    if (this.reconnectTimer || this.destroyed) return;
+    this.reconnectTimer = setTimeout(() => this.connect(), RECONNECT_AFTER_MS);
+  }
+
+  /** True when this browser holds a document that did not grow from the same one as `state`. */
+  private foreign(state: Uint8Array): boolean {
+    const mine = Y.decodeStateVector(Y.encodeStateVector(this.doc));
+    if (mine.size === 0) return false;
+    // Whoever builds a document leaves their id in it, and so in every copy of it.
+    for (const client of Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state)).keys()) {
+      if (mine.has(client)) return false;
+    }
+    return true;
+  }
+
+  /** Leaves a document that is out of date, after handing over what was typed in it. */
+  private async leaveStale(): Promise<void> {
+    if (!this.typed || !this.own) {
+      this.close();
+      if (this.options.onStale) this.options.onStale();
+      else this.set({ status: 'reset', ready: false });
+      return;
+    }
+    this.set({ status: 'offline', ready: false });
+    const response = await this.post({
+      kind: 'aside',
+      version: this.own.version,
+      update: toBase64(Y.encodeStateAsUpdate(this.doc)),
+    });
+    if (this.destroyed) return;
+    if (!response?.ok) {
+      // Still only here: greeted again, it is offered again.
+      this.reconnect();
+      return;
+    }
+    this.close();
+    this.set({ status: 'reset', ready: false });
   }
 
   private onHello(data: Record<string, unknown>): void {
     const base = data.base as { version: number; content_hash: string; body: string; title: string };
     const state = typeof data.state === 'string' ? fromBase64(data.state) : null;
+    const empty = Y.encodeStateVector(this.doc).byteLength <= 1;
+    // With a document on the server, only another document is out of date: one
+    // that grew from the same is brought up to date below. With none there, this
+    // one may stand in for it only while the page is what it was built from.
+    if (!empty && (state ? this.foreign(state) : this.own?.contentHash !== base.content_hash)) {
+      void this.leaveStale();
+      return;
+    }
+    this.own = { version: base.version, contentHash: base.content_hash };
+    // With a document on the server, what it lacks of this one is found below.
+    this.typed = Boolean(data.unsaved) || (this.typed && !state);
     if (state) Y.applyUpdate(this.doc, state, this);
     if (typeof data.awareness === 'string') {
       applyAwarenessUpdate(this.awareness, fromBase64(data.awareness), this);
@@ -193,7 +275,7 @@ export class SessionProvider {
       participants: data.participants as Participant[],
       base: { version: base.version, contentHash: base.content_hash, body: base.body, title: base.title },
       ready: Boolean(data.seeded),
-      unsaved: Boolean(data.unsaved),
+      unsaved: this.typed,
     });
 
     if (state) this.sendMissingFrom(state);
@@ -203,6 +285,11 @@ export class SessionProvider {
   }
 
   private onRemoteUpdate(update: Uint8Array): void {
+    // Somebody else has built the document this browser was waiting for.
+    if (!this.snapshot.ready && this.foreign(update)) {
+      void this.leaveStale();
+      return;
+    }
     Y.applyUpdate(this.doc, update, this);
     // The server passes nothing on before the document exists, so the first
     // update to reach a browser that was told to wait is the document itself.
@@ -216,8 +303,10 @@ export class SessionProvider {
    * document and not in the server's. Sends exactly that.
    */
   private sendMissingFrom(state: Uint8Array): void {
-    const missing = Y.encodeStateAsUpdate(this.doc, Y.encodeStateVectorFromUpdate(state));
-    if (missing.byteLength > 2) this.enqueue(missing);
+    if (holds(state, Y.encodeStateAsUpdate(this.doc))) return;
+    this.typed = true;
+    this.set({ unsaved: true });
+    this.enqueue(Y.encodeStateAsUpdate(this.doc, Y.encodeStateVectorFromUpdate(state)));
   }
 
   /** Builds the document from the page, or offers the one this browser already has. */
@@ -229,7 +318,7 @@ export class SessionProvider {
     // document is the session, and building a second one would double the page.
     const update = local.byteLength > 2 ? local : this.options.buildInitialState(base.body);
     if (local.byteLength <= 2) Y.applyUpdate(this.doc, update, this);
-    void this.post({ kind: 'seed', update: toBase64(update) }).then((response) => {
+    void this.post({ kind: 'seed', update: toBase64(update), unsaved: this.typed }).then((response) => {
       if (!response?.ok) return;
       this.set({ ready: true });
       // Typed while the seed was on its way.
@@ -241,6 +330,7 @@ export class SessionProvider {
 
   private onDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === this) return;
+    this.typed = true;
     this.enqueue(update);
     this.set({ unsaved: true });
   };
@@ -250,12 +340,12 @@ export class SessionProvider {
     this.scheduleFlush();
   }
 
-  private scheduleFlush(): void {
+  private scheduleFlush(after = FLUSH_AFTER_MS): void {
     if (this.flushTimer || this.destroyed) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush();
-    }, FLUSH_AFTER_MS);
+    }, after);
   }
 
   private async flush(): Promise<void> {
@@ -278,9 +368,15 @@ export class SessionProvider {
         // The server no longer knows this connection; the stream's reconnect
         // will greet it again and the queue goes out after that.
         this.set({ status: 'offline' });
+      } else if (!response || response.status >= 500) {
+        // The stream may not have noticed yet, or may never: say so now, and
+        // keep trying rather than wait to be greeted.
+        this.set({ status: 'offline' });
+        this.scheduleFlush(RETRY_AFTER_MS);
       }
       return;
     }
+    if (this.snapshot.status === 'offline' && this.source?.readyState === 1) this.set({ status: 'live' });
     if (this.outgoing.length > 0) this.scheduleFlush();
   }
 
@@ -340,23 +436,24 @@ export class SessionProvider {
     return this.post({
       kind: 'save',
       body,
-      state_vector: toBase64(Y.encodeStateVector(this.doc)),
+      state_vector: this.stateVector(),
       ...fields,
     });
   }
 
-  /** The state vector of this browser's document, for a save made through the page form. */
+  /** Which document this is, deletions included, for a save made through the page form. */
   stateVector(): string {
-    return toBase64(Y.encodeStateVector(this.doc));
+    return toBase64(Y.encodeSnapshot(Y.snapshot(this.doc)));
   }
 
-  /** Sends what is queued now; the page form calls it before it submits. */
-  async drain(): Promise<void> {
+  /** Sends what is queued now; the page form calls it before it submits. False when it could not be sent. */
+  async drain(): Promise<boolean> {
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
     await this.flush();
+    return this.snapshot.status !== 'offline';
   }
 
   private close(): void {
@@ -368,6 +465,7 @@ export class SessionProvider {
     this.destroyed = true;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     if (this.awarenessTimer) clearTimeout(this.awarenessTimer);
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.close();
     this.doc.off('update', this.onDocUpdate);
     this.awareness.off('update', this.onAwarenessUpdate);

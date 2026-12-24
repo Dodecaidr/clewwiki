@@ -93,6 +93,8 @@ export interface TextDiff {
 export interface DiffOptions {
   /** Unchanged lines kept around each change. Defaults to three. */
   context?: number;
+  /** False when only the counts are wanted: the words of rewritten lines are then not compared. */
+  words?: boolean;
 }
 
 type EditKind = 'equal' | 'insert' | 'delete';
@@ -363,22 +365,36 @@ export function alignSimilar<T>(
   return pairs;
 }
 
-/** Shared words over all words: cheap enough to try every pair in a run. */
-function lineLikeness(a: string, b: string): number {
-  const left = tokenize(a).filter((token) => token.trim() !== '');
-  const right = tokenize(b).filter((token) => token.trim() !== '');
-  if (left.length === 0 || right.length === 0) return 0;
-  const counts = new Map<string, number>();
-  for (const token of left) counts.set(token, (counts.get(token) ?? 0) + 1);
-  let shared = 0;
-  for (const token of right) {
-    const count = counts.get(token) ?? 0;
-    if (count === 0) continue;
-    shared += 1;
-    counts.set(token, count - 1);
-  }
-  return (2 * shared) / (left.length + right.length);
+/** The words of a line, counted. */
+interface Bag {
+  size: number;
+  counts: Map<string, number>;
 }
+
+/** Null for a line too long to be marked word by word: it is not looked at any closer. */
+function bagOf(line: string): Bag | null {
+  if (line.length > MAX_INLINE_LENGTH) return null;
+  const counts = new Map<string, number>();
+  let size = 0;
+  for (const token of tokenize(line)) {
+    if (token.trim() === '') continue;
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+    size += 1;
+  }
+  return { size, counts };
+}
+
+/** Shared words over all words: cheap enough to try every pair in a run. */
+function lineLikeness(a: Bag | null, b: Bag | null): number {
+  if (!a || !b || a.size === 0 || b.size === 0) return 0;
+  const [few, many] = a.counts.size <= b.counts.size ? [a, b] : [b, a];
+  let shared = 0;
+  for (const [token, count] of few.counts) shared += Math.min(count, many.counts.get(token) ?? 0);
+  return (2 * shared) / (a.size + b.size);
+}
+
+/** Most words looked up over one comparison to find which line replaced which; past it lines stay unpaired. */
+const MAX_LOOKUPS = 4_000_000;
 
 /**
  * Pairs each run of removed lines with the run of added lines that follows it,
@@ -386,6 +402,7 @@ function lineLikeness(a: string, b: string): number {
  */
 function markRewrittenLines(lines: DiffLine[]): void {
   let index = 0;
+  let lookups = 0;
   while (index < lines.length) {
     if (lines[index]!.kind !== 'removed') {
       index += 1;
@@ -396,19 +413,27 @@ function markRewrittenLines(lines: DiffLine[]): void {
     const addedStart = index;
     while (index < lines.length && lines[index]!.kind === 'added') index += 1;
 
+    const removedBags = lines.slice(removedStart, addedStart).map((line) => bagOf(line.text));
+    const addedBags = lines.slice(addedStart, index).map((line) => bagOf(line.text));
+    const words = (bags: Array<Bag | null>) => bags.reduce((sum, bag) => sum + (bag?.counts.size ?? 0), 0);
+    if (removedBags.length * addedBags.length <= MAX_ALIGNED * MAX_ALIGNED) {
+      lookups += Math.min(removedBags.length * words(addedBags), addedBags.length * words(removedBags));
+      if (lookups > MAX_LOOKUPS) return;
+    }
+
     const pairs = alignSimilar(
-      lines.slice(removedStart, addedStart).map((line) => line.text),
-      lines.slice(addedStart, index).map((line) => line.text),
+      removedBags,
+      addedBags,
       lineLikeness,
       MIN_INLINE_SIMILARITY,
     );
     for (const [from, to] of pairs) {
       const removed = lines[removedStart + from]!;
       const added = lines[addedStart + to]!;
-      const words = diffWords(removed.text, added.text);
-      if (!words) continue;
-      removed.segments = words.removed;
-      added.segments = words.added;
+      const marked = diffWords(removed.text, added.text);
+      if (!marked) continue;
+      removed.segments = marked.removed;
+      added.segments = marked.added;
     }
   }
 }
@@ -463,7 +488,7 @@ export function diffText(before: string, after: string, options: DiffOptions = {
     return { ...empty, identical: false, onlyLineEndings: true };
   }
 
-  if (!coarse) markRewrittenLines(lines);
+  if (!coarse && options.words !== false) markRewrittenLines(lines);
 
   // A line belongs to a hunk when it is a change or within `context` lines of
   // one; hunks whose context would touch are one hunk.

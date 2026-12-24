@@ -38,11 +38,24 @@ export function DetailsMenu({ children, ...props }: ComponentProps<'details'>) {
       if (event.target instanceof Element && event.target.closest('a')) menu.open = false;
     };
 
+    // What hangs on a button near one edge may cross the other on a narrow screen.
+    const onToggle = () => {
+      const panel = menu.lastElementChild;
+      if (!menu.open || !(panel instanceof HTMLElement) || panel.tagName === 'SUMMARY') return;
+      panel.style.translate = '';
+      const { left, right } = panel.getBoundingClientRect();
+      const edge = document.documentElement.clientWidth - 8;
+      const shift = left < 8 ? 8 - left : right > edge ? Math.max(edge - right, 8 - left) : 0;
+      if (shift !== 0) panel.style.translate = `${shift}px`;
+    };
+
+    menu.addEventListener('toggle', onToggle);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
     menu.addEventListener('focusout', onFocusOut);
     menu.addEventListener('click', onClick);
     return () => {
+      menu.removeEventListener('toggle', onToggle);
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
       menu.removeEventListener('focusout', onFocusOut);

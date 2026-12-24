@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { agentTokens, memberships, spaces, users } from '@clewwiki/db';
 import type { AgentToken } from '@clewwiki/db';
 
@@ -153,7 +153,10 @@ export async function revokeAgentToken(
  *
  * It must not reach further afterwards than it did before. A token with no space
  * list saw what its last owner saw, which nobody can work out once they are
- * gone, so it is limited to the spaces that are open to everybody now.
+ * gone, so it is limited to the spaces that are open to everybody now. A list is
+ * cut down to what its owner could still reach, if they are still here, and so
+ * are its scopes. A token that writes keeps only spaces it could write in: under
+ * an administrator it would write in all of them.
  */
 export async function takeOverAgentToken(
   workspaceId: string,
@@ -171,16 +174,31 @@ export async function takeOverAgentToken(
       .for('update');
     if (!token || token.ownerId === adminId) return null;
 
+    const writes = normalizeScopes(token.scopes).some((scope) => scope === 'pages:write' || scope === 'pages:delete');
     const limited = token.binding === 'owner' && token.spaceIds === null;
     const open = limited
       ? await tx
           .select({ id: spaces.id })
           .from(spaces)
-          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.restricted, false)))
+          .where(
+            and(
+              eq(spaces.workspaceId, workspaceId),
+              eq(spaces.restricted, false),
+              writes ? ne(spaces.defaultRole, 'viewer') : undefined,
+            ),
+          )
       : [];
+    const listed = normalizeSpaceIds(token.spaceIds);
+    const owner = token.ownerId === null ? null : await getMembership(token.ownerId, workspaceId);
+    const rights = token.ownerId !== null && owner ? await spaceRightsForUser(workspaceId, token.ownerId, owner.role) : null;
+    const grantable = owner ? grantableScopes(owner) : null;
+    const narrowed = {
+      ...(listed !== null && rights ? { spaceIds: intersectSpaces(listed, writes ? rights.writableSpaceIds : rights.spaceIds) } : {}),
+      ...(grantable ? { scopes: normalizeScopes(token.scopes).filter((scope) => grantable.includes(scope)) } : {}),
+    };
     await tx
       .update(agentTokens)
-      .set({ binding: 'owner', ownerId: adminId, ...(limited ? { spaceIds: open.map((space) => space.id) } : {}) })
+      .set({ binding: 'owner', ownerId: adminId, ...narrowed, ...(limited ? { spaceIds: open.map((space) => space.id) } : {}) })
       .where(eq(agentTokens.id, token.id));
     return { name: token.name, previousOwnerId: token.ownerId, limited };
   });

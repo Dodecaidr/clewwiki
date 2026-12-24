@@ -5,6 +5,8 @@ import { useId, useRef, useState } from 'react';
 import type { ComponentProps, KeyboardEvent } from 'react';
 
 import { loadMentionable, spaceOfPath } from './mentionable';
+import { typingPanel } from '@/components/ui/menu';
+import { cn } from '@/lib/utils';
 import { MentionList } from './mention-list';
 import { matchMentionable, mentionBeingTyped } from '@/lib/mentions/suggest';
 import type { Mentionable } from '@/lib/mentions/suggest';
@@ -17,7 +19,13 @@ interface Offer {
 }
 
 /** A text area that offers names after `@`. In every other way the text area it was given. */
-export function MentionTextarea({ onKeyDown, onInput, onBlur, ...props }: ComponentProps<'textarea'>) {
+export function MentionTextarea({
+  onKeyDown,
+  onInput,
+  onBlur,
+  wrapClassName,
+  ...props
+}: ComponentProps<'textarea'> & { wrapClassName?: string }) {
   const listId = useId();
   const space = spaceOfPath(usePathname());
   const field = useRef<HTMLTextAreaElement>(null);
@@ -76,7 +84,7 @@ export function MentionTextarea({ onKeyDown, onInput, onBlur, ...props }: Compon
   }
 
   return (
-    <div className="relative">
+    <div className={cn('relative', wrapClassName)}>
       <textarea
         {...props}
         ref={field}
@@ -95,7 +103,7 @@ export function MentionTextarea({ onKeyDown, onInput, onBlur, ...props }: Compon
         }}
       />
       {offer ? (
-        <div className="absolute left-0 top-full z-50 mt-1 w-72 max-w-full border border-border bg-card p-1 text-sm text-card-foreground shadow-lg">
+        <div className={cn(typingPanel, 'absolute left-0 top-full z-50 mt-1 w-72 max-w-full')}>
           <MentionList
             id={listId}
             items={offer.items}

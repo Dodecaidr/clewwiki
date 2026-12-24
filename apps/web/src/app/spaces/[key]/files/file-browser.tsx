@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Crumb } from '@/components/breadcrumbs';
+import { closeMenu } from '@/components/confirm-action';
 import { EditorDialog } from '@/components/editor/editor-dialog';
 import { FolderMenu, FolderSelect } from '@/components/files/folders';
 import { DropArea, PickFiles, UploadList, useUploads } from '@/components/files/uploads';
@@ -16,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuItem, menuPanel } from '@/components/ui/menu';
+import { Outcome } from '@/components/ui/outcome';
 import { Who } from '@/components/who';
 import { cn } from '@/lib/utils';
 
@@ -86,6 +88,8 @@ export function FileBrowser({
   /** What is being asked about the chosen files. */
   const [asking, setAsking] = useState<'move' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
+  /** What has just been done to the chosen files, said once above the list. */
+  const [done, setDone] = useState('');
   const [failed, setFailed] = useState<{ name: string; reason: 'taken' | 'folder' | 'generic' }[]>([]);
   const query = folder ? `?folder=${encodeURIComponent(folder)}` : '';
   const addressOf = useCallback(
@@ -106,6 +110,7 @@ export function FileBrowser({
 
   async function each(send: (row: FileRow) => Promise<Response>) {
     setBusy(true);
+    setDone('');
     const problems: typeof failed = [];
     for (const row of selected) {
       const status = await send(row).then(
@@ -117,6 +122,10 @@ export function FileBrowser({
       }
     }
     setFailed(problems);
+    const count = selected.length - problems.length;
+    if (count > 0) {
+      setDone(asking === 'move' ? t('movedDone', { count, folder: target || t('top') }) : t('trashedDone', { count }));
+    }
     setChosen(selected.filter((row) => problems.some((problem) => problem.name === row.name)).map((row) => row.id));
     setBusy(false);
     setAsking(null);
@@ -136,7 +145,6 @@ export function FileBrowser({
         crumbsLabel={head.crumbsLabel}
         crumbs={head.crumbs}
         lead={head.lead}
-        stacked
         actions={
           <>
             {canUpload ? <PickFiles label={t('upload')} size="sm" onFiles={uploads.add} /> : null}
@@ -176,7 +184,7 @@ export function FileBrowser({
         <EditorDialog
           open
           onClose={() => setAsking(null)}
-          title={asking === 'move' ? t('moveCount', { count: selected.length }) : t('trashCount', { count: selected.length })}
+          title={asking === 'move' ? t('moveCount', { count: selected.length }) : selected.length === 1 ? t('trashOne', { name: selected[0]!.name }) : t('trashCount', { count: selected.length })}
           footer={
             <>
               <Button variant="outline" size="sm" onClick={() => setAsking(null)}>
@@ -210,11 +218,16 @@ export function FileBrowser({
                 <p className="text-muted-foreground">{t('moveHint')}</p>
               </>
             ) : (
-              <p>{t('trashWhat')}</p>
+              <p>{t(selected.length === 1 ? 'trashOneWhat' : 'trashWhat')}</p>
             )}
           </form>
         </EditorDialog>
       ) : null}
+      <Outcome at={done}>
+        <Alert tone="success" className="mb-4">
+          {done}
+        </Alert>
+      </Outcome>
       {failed.length > 0 ? (
         <Alert tone="error" className="mb-4">
           <ul className="grid gap-1">
@@ -364,7 +377,7 @@ export function FileBrowser({
                           type="button"
                           className={menuItem}
                           onClick={(event) => {
-                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            closeMenu(event.currentTarget);
                             ask('move', [row.id]);
                           }}
                         >
@@ -376,7 +389,7 @@ export function FileBrowser({
                           type="button"
                           className={cn(menuItem, 'text-destructive')}
                           onClick={(event) => {
-                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            closeMenu(event.currentTarget);
                             ask('delete', [row.id]);
                           }}
                         >

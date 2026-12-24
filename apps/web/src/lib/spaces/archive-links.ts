@@ -24,7 +24,7 @@ function relative(from: string, to: string): string {
     .join('/');
 }
 
-/** The body with every link to something in the archive pointing into the archive. */
+/** The body with every link to something in the archive pointing into the archive, and to the rest of the wiki in full. */
 export function linkWithinArchive(body: string, entry: string, targets: ArchiveTargets, origin?: string): string {
   const convert = (address: string): string => {
     const own = origin && address.startsWith(`${origin}/`) ? address.slice(origin.length) : address;
@@ -42,7 +42,9 @@ export function linkWithinArchive(body: string, entry: string, targets: ArchiveT
           rest.includes('version=')
           ? undefined
           : targets.files.get(plain);
-    if (target === undefined) return address;
+    // What stays on the wiki is given its whole address: from a folder on a disk
+    // one that begins with a slash leads nowhere.
+    if (target === undefined) return origin && !own.startsWith('//') ? origin + own : address;
     return `${relative(entry, target)}${rest.startsWith('#') ? rest : ''}`;
   };
   let out = '';

@@ -62,7 +62,7 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
 
   if (!canManageSpace(session, space.id)) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('settingsTitle')} />
         <Alert tone="info">{t('adminOnly')}</Alert>
       </div>
@@ -81,13 +81,28 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
   const pages = flattenTree(await getPageTree(session.workspace.id, space.id));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead
         title={t('settingsTitle')}
         crumbsLabel={t('breadcrumbLabel')}
         crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('settingsTitle') }]}
       >
         <p className="mt-4 text-sm text-muted-foreground">{t('keyFixed', { key: space.key })}</p>
+        <nav aria-label={t('settingsParts')} className="mt-4 flex flex-wrap gap-x-5 gap-y-1">
+          {(
+            [
+              ['access', t('accessHeading')],
+              ['discussions', tdis('settingsHeading')],
+              ['webhook', twh('heading')],
+              ['rules', trules('settingsHeading')],
+              ...(session.role === 'admin' ? [['repository', tr('formHeading')]] : []),
+            ] as [string, string][]
+          ).map(([id, name]) => (
+            <a key={id} href={`#${id}`} className="tlink py-1.5">
+              {name}
+            </a>
+          ))}
+        </nav>
       </PageHead>
 
       <Section title={t('detailsHeading')}>
@@ -102,45 +117,6 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
           }}
         />
       </Section>
-
-      <Section id="rules" className="scroll-mt-20" title={trules('settingsHeading')} note={<p>{trules('settingsIntro')}</p>}>
-        <RulesForm
-          spaceKey={space.key}
-          pages={pages}
-          rulesPageId={space.rulesPageId ?? ''}
-          hasRules={space.rulesPageId !== null}
-        />
-      </Section>
-
-      {/* Reached with credentials that belong to the instance, so it is for
-          administrators of the workspace, not of the space. */}
-      {session.role === 'admin' ? (
-        <Section title={tr('formHeading')} note={<p>{tr('intro')} {tr('formIntro')}</p>}>
-          <RepositoryForm
-            spaceKey={space.key}
-            initial={{
-              url: repository?.url ?? '',
-              defaultRef: repository?.default_ref ?? '',
-              authTokenEnv: repository?.auth_token_env ?? '',
-            }}
-            labels={{
-              url: tr('url'),
-              urlHint: tr('urlHint'),
-              ref: tr('ref'),
-              refHint: tr('refHint'),
-              tokenEnv: tr('tokenEnv'),
-              tokenEnvHint: tr('tokenEnvHint'),
-              save: tr('save'),
-              test: tr('test'),
-              saved: tr('saved'),
-              testOk: tr('testOk'),
-              testFailed: tr('testFailed'),
-              errorForbidden: tr('errorForbidden'),
-              errorValidation: tr('errorValidation'),
-            }}
-          />
-        </Section>
-      ) : null}
 
       <Section id="access" className="scroll-mt-20" title={t('accessHeading')} note={<p>{t('accessIntro')}</p>}>
         <SpaceAccessForm
@@ -169,8 +145,47 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
       </Section>
 
       <Section id="webhook" className="scroll-mt-20" title={twh('heading')} note={<p>{twh('intro')}</p>}>
-        <WebhookForm key={webhook?.host ?? ''} spaceKey={space.key} current={webhook} />
+        <WebhookForm spaceKey={space.key} current={webhook} />
       </Section>
+
+      <Section id="rules" className="scroll-mt-20" title={trules('settingsHeading')} note={<p>{trules('settingsIntro')}</p>}>
+        <RulesForm
+          spaceKey={space.key}
+          pages={pages}
+          rulesPageId={space.rulesPageId ?? ''}
+          hasRules={space.rulesPageId !== null}
+        />
+      </Section>
+
+      {/* Reached with credentials that belong to the instance, so it is for
+          administrators of the workspace, not of the space. */}
+      {session.role === 'admin' ? (
+        <Section id="repository" className="scroll-mt-20" title={tr('formHeading')} note={<p>{tr('intro')} {tr('formIntro')}</p>}>
+          <RepositoryForm
+            spaceKey={space.key}
+            initial={{
+              url: repository?.url ?? '',
+              defaultRef: repository?.default_ref ?? '',
+              authTokenEnv: repository?.auth_token_env ?? '',
+            }}
+            labels={{
+              url: tr('url'),
+              urlHint: tr('urlHint'),
+              ref: tr('ref'),
+              refHint: tr('refHint'),
+              tokenEnv: tr('tokenEnv'),
+              tokenEnvHint: tr('tokenEnvHint'),
+              save: tr('save'),
+              test: tr('test'),
+              saved: tr('saved'),
+              testOk: tr('testOk'),
+              testFailed: tr('testFailed'),
+              errorForbidden: tr('errorForbidden'),
+              errorValidation: tr('errorValidation'),
+            }}
+          />
+        </Section>
+      ) : null}
 
       <Section title={timp('title')} note={<p>{timp('settingsIntro')}</p>}>
         <Link

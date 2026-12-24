@@ -47,7 +47,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
 
   if (!canWriteSpace(session, space.id)) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} />
         <Alert tone="info">{t('editorOnly')}</Alert>
       </div>
@@ -56,7 +56,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
 
   if (space.archivedAt !== null) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} />
         <Alert tone="info">{t('archived')}</Alert>
       </div>
@@ -66,7 +66,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
   const previous = await listImports(session.workspace.id, { spaceId: space.id, limit: 10 });
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} lead={t('intro')}>
         <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{t('stagedNotice')}</p>
       </PageHead>

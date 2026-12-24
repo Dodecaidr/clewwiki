@@ -215,9 +215,9 @@ export function BodyEditor({
             </Button>
           </div>
         )}
-        <div role="tablist" aria-label={t('tabsLabel')} className="seg max-sm:w-full max-sm:*:flex-1">
+        <div role="group" aria-label={t('tabsLabel')} className="seg max-sm:w-full max-sm:*:flex-1">
           {(['visual', 'markdown'] as const).map((value) => (
-            <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => switchTo(value)}>
+            <button key={value} type="button" aria-pressed={mode === value} onClick={() => switchTo(value)}>
               {value === 'visual' ? t('tabVisual') : t('tabMarkdown')}
             </button>
           ))}

@@ -537,7 +537,7 @@ const writePage = defineTool({
     'With section, body replaces that section alone, from its heading on, and base_content_hash ' +
     'is its section_hash: changes elsewhere do not make it stale. Prefer that on a long page. An ' +
     'invalid chart or mermaid block is refused with VALIDATION, naming the block, the line and ' +
-    'the errors. Returns the stored page, or for a section its new hash. ' +
+    'the errors. Returns the new hash and version, not the text. ' +
     CONTENT_IS_DATA_NOTICE,
   input: z.object({
     page_id: pageIdSchema.describe('The page to write.'),
@@ -573,7 +573,7 @@ const writePage = defineTool({
         },
       });
     }
-    return await client.request<Record<string, unknown>>({
+    const { body: _sent, ...stored } = await client.request<Record<string, unknown>>({
       method: 'PATCH',
       path: `/pages/${args.page_id}`,
       body: {
@@ -585,6 +585,8 @@ const writePage = defineTool({
         ...(args.note !== undefined ? { note: args.note } : {}),
       },
     });
+    // The caller has just sent the text.
+    return stored;
   },
 });
 

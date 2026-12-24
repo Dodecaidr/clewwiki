@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { generateSegment } from '@clewwiki/content/slug';
 
 import { hasPlaceholders, placeholderFor, rewriteLinks, slugifyFragment } from '../src/links';
+import { rewriteRelativeLinks, takeLeadingHeading } from '../src/doctree';
+import { codeBlock, finishBody } from '../src/markdown-out';
 import { orderForPlacement, placeNodes } from '../src/tree';
 import { truncateToBytes, utf8Length } from '../src/limits';
 import type { ImportNode } from '../src/types';
@@ -143,5 +145,31 @@ describe('limits', () => {
     const cut = truncateToBytes(value, 7);
     expect(utf8Length(cut)).toBeLessThanOrEqual(7);
     expect(cut).toBe('при');
+  });
+});
+
+describe('a very long line', () => {
+  it('holds nothing up', () => {
+    const started = performance.now();
+    finishBody(`a${' '.repeat(300_000)}b`);
+    codeBlock(`${'\n'.repeat(300_000)}b`);
+    takeLeadingHeading(`# a${' '.repeat(300_000)}b`);
+    for (const text of ['['.repeat(300_000), '](clewwiki-import:'.repeat(20_000), `[a](b${' '.repeat(300_000)}`]) {
+      rewriteLinks(text, () => null);
+      rewriteRelativeLinks(text, 'a.md', () => null);
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('is read as before', () => {
+    expect(finishBody('a  \n\t\nb c \n')).toBe('a\n\nb c\n');
+    expect(takeLeadingHeading('\n# Title  \r\n\n  text')).toEqual({ title: 'Title', body: '  text' });
+    expect(takeLeadingHeading('# Only')).toEqual({ title: 'Only', body: '' });
+    expect(takeLeadingHeading('#tag\n')).toEqual({ title: null, body: '#tag\n' });
+    const target = (path: string) => (path === 'b.md' ? 'b' : null);
+    expect(rewriteRelativeLinks('x [one] [two](b.md) ![p](https://e.example/p.png)[t](b.md "T")', 'a.md', target).markdown).toBe(
+      `x [one] [two](${placeholderFor('b')}) ![p](https://e.example/p.png)[t](${placeholderFor('b')})`,
+    );
+    expect(rewriteLinks(`![p](${placeholderFor('b')}) [q](${placeholderFor('gone')})`, (id) => (id === 'b' ? '/b' : null)).markdown).toBe('![p](/b) q');
   });
 });

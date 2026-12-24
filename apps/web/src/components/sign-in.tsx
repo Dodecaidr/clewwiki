@@ -21,7 +21,7 @@ export async function SignIn({ title, lead, children }: { title: string; lead?: 
   const view = await getViewPrefs();
   return (
     <div className="sign-in grid lg:min-h-[calc(100dvh-3.25rem)] lg:grid-cols-2">
-      <div className="flex flex-col justify-between gap-8 bg-[#0a0a0a] text-white max-lg:px-6 max-lg:py-6 max-sm:px-5 lg:py-10">
+      <div className="flex flex-col justify-between gap-8 on-black bg-[#0a0a0a] text-white max-lg:px-6 max-lg:py-6 max-sm:px-5 lg:py-10">
         <div className="lg:px-10">
           <Link href="/" className="text-[clamp(2.875rem,9vw,7.75rem)] font-bold leading-[0.95] tracking-[-0.045em] max-lg:text-5xl">
             clewwiki

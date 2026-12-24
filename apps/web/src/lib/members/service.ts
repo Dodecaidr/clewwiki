@@ -11,7 +11,7 @@ import { recordAudit } from '../audit';
 import { auth } from '../auth';
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
-import { getMembership } from '../workspace';
+import { getMembership, isInstanceAdmin } from '../workspace';
 import { resolveRole } from './custom-roles';
 import type { HeldRole } from './custom-roles';
 import { MemberError } from './errors';
@@ -641,6 +641,8 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
         .delete(spaceMembers)
         .where(and(eq(spaceMembers.workspaceId, input.workspaceId), eq(spaceMembers.userId, input.userId)));
     } else {
+      // Deleting the account would leave the server with nobody to run it.
+      if (await isInstanceAdmin(input.userId)) throw new MemberError('runsServer');
       await tx.delete(users).where(eq(users.id, input.userId));
     }
     await recordAudit(

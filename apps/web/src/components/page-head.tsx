@@ -15,19 +15,16 @@ export function PageTop({
   crumbs,
   crumbsLabel,
   actions,
-  stacked = false,
 }: {
   crumbs?: Crumb[];
   crumbsLabel?: string;
   actions?: ReactNode;
-  /** The actions take a row of their own on a phone: there are too many to stand beside the way back. */
-  stacked?: boolean;
 }) {
   if (!crumbs?.length && !actions) return null;
   return (
-    <div className={cn('mb-6 flex min-h-10 items-center gap-x-6 gap-y-3 max-sm:mb-4 sm:flex-wrap', stacked && 'max-sm:flex-col max-sm:items-start')}>
+    <div className="mb-6 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-3 max-sm:mb-4">
       {crumbs?.length ? <Breadcrumbs label={crumbsLabel ?? ''} items={crumbs} /> : null}
-      {actions ? <div className={cn('ml-auto flex items-center justify-end gap-2 sm:flex-wrap', stacked && 'max-sm:ml-0 max-sm:flex-wrap max-sm:justify-start')}>{actions}</div> : null}
+      {actions ? <div className="ml-auto flex items-center justify-end gap-2 sm:flex-wrap">{actions}</div> : null}
     </div>
   );
 }
@@ -39,7 +36,6 @@ export function PageHead({
   crumbs,
   crumbsLabel,
   actions,
-  stacked,
   lead,
   children,
   className,
@@ -50,15 +46,32 @@ export function PageHead({
   crumbs?: Crumb[];
   crumbsLabel?: string;
   actions?: ReactNode;
-  stacked?: boolean;
   lead?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
+  // The actions stand on the line of the title, or of the way here when there is
+  // one; on a phone always under the title, where there is room for their words.
+  const row = actions ? <div className="flex flex-wrap items-center gap-2 max-sm:order-1 sm:ml-auto sm:justify-end">{actions}</div> : null;
+  const heading = <h1 className={size ?? titleSize(title)}>{title}</h1>;
   return (
     <header className={cn('mb-8 max-sm:mb-6 [.grid>&]:mb-2', className)}>
-      <PageTop crumbs={crumbs} crumbsLabel={crumbsLabel} actions={actions} stacked={stacked} />
-      <h1 className={size ?? titleSize(title)}>{title}</h1>
+      {crumbs?.length ? (
+        <div className="max-sm:flex max-sm:flex-col max-sm:gap-4">
+          <div className="mb-6 flex min-h-10 flex-wrap items-center gap-x-6 gap-y-3 max-sm:contents">
+            <Breadcrumbs label={crumbsLabel ?? ''} items={crumbs} />
+            {row}
+          </div>
+          {heading}
+        </div>
+      ) : row ? (
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-4 max-sm:flex-col max-sm:items-start">
+          {heading}
+          {row}
+        </div>
+      ) : (
+        heading
+      )}
       {lead ? <div className="mt-6 max-w-[44rem] text-lg leading-normal max-sm:mt-4">{lead}</div> : null}
       {children}
     </header>

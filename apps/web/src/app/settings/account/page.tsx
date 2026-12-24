@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 
 import { PageHead } from '@/components/page-head';
 import { Alert } from '@/components/ui/card';
+import { Outcome } from '@/components/ui/outcome';
 import { Section } from '@/components/ui/section';
 import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { loginHref } from '@/lib/login-href';
@@ -74,8 +75,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           >
             {twoStep.hasPassword ? (
               <div className="grid gap-4">
-                {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
-                {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
+                {twostep === 'on' && twoStep.enabled ? (
+                  <Outcome at="on" param="twostep">
+                    <Alert tone="success">{t('twoStepSaved')}</Alert>
+                  </Outcome>
+                ) : null}
+                {twostep === 'off' && !twoStep.enabled ? (
+                  <Outcome at="off" param="twostep">
+                    <Alert tone="info">{t('twoStepStopped')}</Alert>
+                  </Outcome>
+                ) : null}
                 {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
               </div>
             ) : null}

@@ -5,7 +5,7 @@ import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { authorizePagesRequest, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
 import { CONTENT_HASH_PATTERN } from '@/lib/pages/content';
 import { MAX_BODY_LENGTH, findSection, locateSections } from '@/lib/pages/section-edit';
-import { toSectionResource } from '@/lib/pages/section-resource';
+import { readTrust, toSectionResource } from '@/lib/pages/section-resource';
 import { MAX_REVISION_NOTE_LENGTH, getPageById, updatePage } from '@/lib/pages/service';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +36,10 @@ export async function GET(request: Request, context: RouteContext) {
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, existing.spaceId);
     if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
-    return apiJson(toSectionResource(existing, findSection(existing.body, params.data.section)), auth.headers);
+    return apiJson({
+        ...toSectionResource(existing, findSection(existing.body, params.data.section)),
+        ...(await readTrust(existing)),
+      }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);
   }
@@ -80,10 +83,12 @@ export async function PATCH(request: Request, context: RouteContext) {
       origin: 'api',
     });
 
-    // A renamed section has a new name; it is found by the heading just written.
-    const [written] = locateSections(parsed.data.body.trim());
-    const now = locateSections(page.body).filter((entry) => entry.heading === written?.heading);
-    const section = now.find((entry) => entry.id === params.data.section) ?? now[0];
+    // A renamed section has a new name, which another section may have had
+    // already: it is found by its place, not by its heading.
+    const section =
+      parsed.data.body.trim() === ''
+        ? undefined
+        : locateSections(page.body).find((entry) => entry.from === page.sectionFrom);
     if (!section) {
       return apiJson(
         { page_id: page.id, section: null, removed: true, content_hash: page.contentHash, version: page.version },

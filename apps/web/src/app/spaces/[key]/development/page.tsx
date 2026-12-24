@@ -267,7 +267,7 @@ export default async function DevelopmentPage({
       {tab === 'streams' ? (
         <>
           <nav aria-label={t('state')} className="seg mb-4">
-            {FILTERS.map((name) => (
+            {FILTERS.filter((name) => name === 'all' || name === show || streams.some(matches[name])).map((name) => (
               <Link
                 key={name}
                 href={name === 'all' ? `${base}?tab=streams` : `${base}?tab=streams&show=${name}`}

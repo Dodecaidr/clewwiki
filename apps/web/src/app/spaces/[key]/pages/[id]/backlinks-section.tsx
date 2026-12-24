@@ -12,7 +12,7 @@ export async function BacklinksSection({ links, spaceKey }: { links: Backlink[];
   if (links.length === 0) return null;
   const t = await getTranslations('pages');
   const row = (link: Backlink) => (
-    <li key={link.pageId} className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-border py-2.5">
+    <li key={link.pageId} className="row !flex-row flex-wrap items-baseline justify-between">
       <Link href={spacePageHref(link.spaceKey, link.pageId)} className="tlink min-w-0 [overflow-wrap:anywhere]">
         {link.title}
       </Link>

@@ -62,7 +62,7 @@ export function ViewSwitcher({ theme, width }: { theme: Theme; /** Left out wher
             router.refresh();
           });
         }}
-        className="min-h-10 cursor-pointer border border-foreground px-3 hover:bg-secondary disabled:opacity-60 max-sm:min-h-11"
+        className="min-h-10 cursor-pointer border border-current px-3 hover:bg-secondary disabled:opacity-60 max-sm:min-h-11"
       >
         <span aria-hidden>{width === 'wide' ? '→←' : '←→'}</span>
       </button> : null}

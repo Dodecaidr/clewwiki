@@ -121,7 +121,7 @@ export class ClewwikiRestClient {
     }
 
     if (!response.ok) {
-      throw toolErrorFromRest(response.status, parsed);
+      throw toolErrorFromRest(response.status, parsed, response.headers);
     }
     return parsed as T;
   }
@@ -141,7 +141,7 @@ export class ClewwikiRestClient {
       } catch {
         parsed = undefined;
       }
-      throw toolErrorFromRest(response.status, parsed);
+      throw toolErrorFromRest(response.status, parsed, response.headers);
     }
     return { bytes, headers: response.headers };
   }

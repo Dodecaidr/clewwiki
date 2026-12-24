@@ -96,3 +96,12 @@ describe('toolErrorFromRest', () => {
     });
   });
 });
+
+it('tells an agent over its limit how long to wait', () => {
+  const error = toolErrorFromRest(429, { error: { code: 'rate_limited', message: 'Rate limit exceeded' } }, new Headers({ 'Retry-After': '12' }));
+  expect(error.toEnvelope().error).toEqual({
+    code: 'RATE_LIMITED',
+    message: 'Rate limit exceeded. Try again in 12 seconds',
+    details: { retry_after_seconds: 12 },
+  });
+});

@@ -6,6 +6,7 @@ import type { ApiIdentity } from '@/lib/api-auth';
 import {
   applyRoomAwareness,
   applyRoomUpdate,
+  asideFromClient,
   joinRoom,
   leaveRoom,
   resumeRoom,
@@ -43,7 +44,8 @@ const b64 = z.string().min(1).max(1_500_000);
 
 const messageSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('update'), client: z.uuid(), update: b64 }).strict(),
-  z.object({ kind: z.literal('seed'), client: z.uuid(), update: b64 }).strict(),
+  z.object({ kind: z.literal('seed'), client: z.uuid(), update: b64, unsaved: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal('aside'), client: z.uuid(), update: b64, version: z.number().int().min(1).max(2_147_483_647) }).strict(),
   z.object({ kind: z.literal('awareness'), client: z.uuid(), update: b64 }).strict(),
   z.object({ kind: z.literal('resume'), client: z.uuid() }).strict(),
   z
@@ -51,7 +53,7 @@ const messageSchema = z.discriminatedUnion('kind', [
       kind: z.literal('save'),
       client: z.uuid(),
       body: z.string().max(1_000_000),
-      state_vector: z.string().min(1).max(100_000),
+      state_vector: b64,
       title: z.string().trim().min(1).max(300).optional(),
       summary: z.string().max(2_000).nullish(),
       autosave: z.boolean().optional(),
@@ -189,7 +191,8 @@ export async function GET(request: Request, context: RouteContext) {
 
 /**
  * What a browser in the session sends: a document update, the update that
- * builds the document from the page (`seed`), its cursor (`awareness`), a
+ * builds the document from the page (`seed`), a document that is out of date and
+ * holds unsaved text (`aside`), its cursor (`awareness`), a
  * request to take the page back after a pause (`resume`), or a save.
  */
 export async function POST(request: Request, context: RouteContext) {
@@ -217,6 +220,16 @@ export async function POST(request: Request, context: RouteContext) {
           userId,
           update: message.update,
           seed: message.kind === 'seed',
+          unsaved: message.kind === 'seed' && message.unsaved === true,
+        });
+        return apiJson({ ok: true });
+      case 'aside':
+        await asideFromClient({
+          pageId: allowed.pageId,
+          clientId: message.client,
+          userId,
+          update: message.update,
+          version: message.version,
         });
         return apiJson({ ok: true });
       case 'awareness':

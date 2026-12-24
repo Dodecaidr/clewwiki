@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { createAgentTokenAction } from './actions';
@@ -50,11 +50,17 @@ export function TokenForm({
     if (next === 'custom' && access !== 'custom') setPicked(offered(access));
     setAccess(next);
   };
+  // Shown once, and above a long form: whoever pressed the button is taken to it.
+  const issued = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state.issuedToken) issued.current?.focus();
+  }, [state.issuedToken]);
   const [spaceAccess, setSpaceAccess] = useState<'all' | 'selected'>('all');
 
   return (
     <div className="grid gap-5">
       {state.issuedToken ? (
+        <div ref={issued} tabIndex={-1} className="scroll-mt-24">
         <Alert tone="success" className="grid gap-2">
           <p className="font-medium">{t('secretHeading')}</p>
           <CopyBlock code={state.issuedToken} label={state.issuedName} wrap />
@@ -66,6 +72,7 @@ export function TokenForm({
             {t('nextConnect')}
           </Link>
         </Alert>
+        </div>
       ) : null}
 
       {state.error === 'forbidden' ? <Alert tone="error">{t('notAllowed')}</Alert> : null}

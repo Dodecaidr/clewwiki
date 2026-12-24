@@ -471,6 +471,13 @@
     padding: 0.75rem 1rem;
     cursor: pointer;
   }
+  /* In line with the first line of the words beside it. */
+  .option > input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.25rem;
+  }
   .option:has(input:checked) {
     background: var(--color-muted);
   }
@@ -590,6 +597,12 @@
   }
 
   @container screen (min-width: 44rem) {
+    /* There is room for a long word on the next line. */
+    .h1l,
+    .h1m,
+    .h1s {
+      hyphens: manual;
+    }
     .sec {
       grid-template-columns: 12.25rem minmax(0, 1fr);
     }
@@ -610,7 +623,7 @@
     }
   }
 
-  @media (max-width: 40rem) {
+  @media (width < 40rem) {
     .screen:not(:has(> .space-shell), :has(> .sign-in)),
     .space-main > .screen {
       padding: 1rem 1.25rem 2rem;
@@ -850,6 +863,12 @@
   --callout-color: var(--color-destructive);
 }
 
+/* A warning and a danger share the accent; the shape of the mark tells them apart. */
+.markdown-body .callout-warning > .callout-title::before,
+.callout-dot-warning {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
 /*
  * Marks of a comparison between two versions. Underlined and struck through as
  * well as coloured, so the difference does not rest on telling green from red.
@@ -1037,9 +1056,43 @@
   min-width: 0;
 }
 
-/* The light outline is for the dark bar only; menus opened from it are light again. */
-.site-header :focus-visible {
+/* The light outline is for what lies on black in either theme; menus opened from the bar are light again. */
+:is(.site-header, .on-black) :focus-visible {
   outline-color: #ffffff;
+}
+/* The language and the theme stand in the bar itself for somebody who is not signed in. */
+.site-header .seg:not(details > div *) {
+  border-color: #ffffff;
+}
+.site-header .seg:not(details > div *) > * {
+  border-color: #6b6b68;
+  color: #c9c9c5;
+}
+.site-header .seg:not(details > div *) > :is(:hover, [aria-current]:not([aria-current='false']), [aria-pressed='true']) {
+  color: #ffffff;
+}
+.site-header .seg:not(details > div *) > :is([aria-current]:not([aria-current='false']), [aria-pressed='true']) {
+  box-shadow: inset 0 -4px 0 #ffffff;
+}
+
+/* First stop of the Tab key, out of sight until it is reached. */
+.skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip-link:focus {
+  position: fixed;
+  z-index: 60;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--color-foreground);
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-weight: 600;
 }
 .site-header details > div :focus-visible {
   outline-color: var(--color-ring);

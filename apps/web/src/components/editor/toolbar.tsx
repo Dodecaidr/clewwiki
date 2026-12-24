@@ -132,7 +132,15 @@ function TablePicker({ onPick }: { onPick: (rows: number, columns: number) => vo
         role="group"
         aria-label={t('tableSize')}
         className="grid gap-0.5"
-        style={{ gridTemplateColumns: `repeat(${TABLE_PICKER_SIZE}, 1.25rem)` }}
+        onKeyDown={(event) => {
+          const [down = 0, right = 0] = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[event.key] ?? [0, 0];
+          if (down === 0 && right === 0) return;
+          event.preventDefault();
+          const within = (value: number) => Math.min(TABLE_PICKER_SIZE, Math.max(1, value));
+          const cell = (within(hover.rows + down) - 1) * TABLE_PICKER_SIZE + within(hover.columns + right) - 1;
+          event.currentTarget.querySelectorAll('button')[cell]?.focus();
+        }}
+        style={{ gridTemplateColumns: `repeat(${TABLE_PICKER_SIZE}, 1.5rem)` }}
       >
         {Array.from({ length: TABLE_PICKER_SIZE * TABLE_PICKER_SIZE }, (_, index) => {
           const rows = Math.floor(index / TABLE_PICKER_SIZE) + 1;
@@ -142,12 +150,14 @@ function TablePicker({ onPick }: { onPick: (rows: number, columns: number) => vo
             <button
               key={index}
               type="button"
+              // One stop of the Tab key; the arrows go between the sizes.
+              tabIndex={rows === hover.rows && columns === hover.columns ? 0 : -1}
               aria-label={t('tableInsert', { rows, columns })}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setHover({ rows, columns })}
               onFocus={() => setHover({ rows, columns })}
               onClick={() => onPick(rows, columns)}
-              className={cn('size-5 border', active ? 'border-foreground bg-foreground' : 'border-border')}
+              className={cn('size-6 border', active ? 'border-foreground bg-foreground' : 'border-muted-foreground')}
             />
           );
         })}

@@ -25,7 +25,7 @@ export async function SearchBox({ className }: { className?: string }) {
           name="q"
           placeholder={t('placeholder')}
           aria-keyshortcuts="Meta+K Control+K"
-          className="h-10 w-full border border-white/45 bg-transparent pl-10 pr-14 text-sm text-white placeholder:text-white/80 hover:border-white"
+          className="h-10 w-full border border-white/45 bg-transparent text-ellipsis pl-10 pr-3 text-sm lg:pr-14 text-white placeholder:text-white/80 hover:border-white"
           maxLength={200}
         />
         <SearchShortcut />

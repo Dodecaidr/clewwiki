@@ -2,6 +2,7 @@ import { PageServiceError } from '../pages/errors';
 import { exportPageMarkdown } from '../pages/export';
 import { pathSegments } from '../pages/paths';
 import type { PageRecord } from '../pages/service';
+import { boundedText } from '../bounded';
 import { fileAddress } from '../files/urls';
 import { IMAGE_EXTENSIONS, imageHref, referencedImageIds } from '../images/detect';
 import type { ImageRecord } from '../images/service';
@@ -70,7 +71,7 @@ export interface SpaceExportInput {
  *
  * Links between the pages, and to the images and files in the archive, are
  * written as relative ones: the archive reads offline and in a repository. A
- * link to anything that is not in it keeps the address it had.
+ * link to anything else in this wiki is written with the address of the wiki.
  *
  * What would take the archive past what the classic ZIP format holds is left
  * out, and so is what is missing from the store; neither silently.
@@ -132,7 +133,7 @@ export async function exportSpace(input: SpaceExportInput): Promise<ExportedSpac
 
   const pageEntries: StreamedZipEntry[] = sorted.map((page) => {
     const name = spaceExportEntryName(space.key, page.path);
-    const body = linkWithinArchive(page.body, name, targets, input.origin);
+    const body = boundedText('links', page.body, () => linkWithinArchive(page.body, name, targets, input.origin)) ?? page.body;
     const data = encoder.encode(exportPageMarkdown({ ...page, body }, space).body);
     budget.take(name, data.length);
     return { name, data, modifiedAt: page.updatedAt };

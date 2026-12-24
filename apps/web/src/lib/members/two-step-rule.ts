@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { accounts, memberships, users, workspaces } from '@clewwiki/db';
 import type { Workspace } from '@clewwiki/db';
 
@@ -49,15 +49,19 @@ export async function lacksTwoStep(workspace: Pick<Workspace, 'settings'>, userI
   return passwordAlone(userId);
 }
 
-/** Members the rule would stop today. */
-export async function countWithoutTwoStep(workspaceId: string): Promise<number> {
-  const [row] = await getDatabase()
-    .select({ count: count() })
+async function withoutTwoStep(workspaceId: string): Promise<string[]> {
+  const rows = await getDatabase()
+    .select({ id: users.id })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .innerJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, 'credential')))
     .where(and(eq(memberships.workspaceId, workspaceId), eq(users.twoFactorEnabled, false)));
-  return row?.count ?? 0;
+  return rows.map((row) => row.id);
+}
+
+/** Members the rule would stop today. */
+export async function countWithoutTwoStep(workspaceId: string): Promise<number> {
+  return (await withoutTwoStep(workspaceId)).length;
 }
 
 /** Switches the rule. Whoever switches it on must already meet it, so that they do not shut themselves out. */
@@ -80,4 +84,8 @@ export async function setTwoStepRule(input: { workspaceId: string; adminId: stri
       tx,
     );
   });
+  if (!input.required || !passwordSignInAllowed()) return;
+  // Their next request is refused; an editor they have open is a request already under way.
+  const { disconnectUser } = await import('../collab/rooms');
+  for (const userId of await withoutTwoStep(input.workspaceId)) await disconnectUser(input.workspaceId, userId);
 }

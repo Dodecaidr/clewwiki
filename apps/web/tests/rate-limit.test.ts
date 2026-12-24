@@ -29,6 +29,12 @@ describe('TokenBucketRateLimiter', () => {
     expect(limiter.consume('b', now).allowed).toBe(true);
   });
 
+  it('counts what costs less for less', () => {
+    const limiter = new TokenBucketRateLimiter(2, 60);
+    for (let i = 0; i < 4; i += 1) expect(limiter.consume('token', 0, 0.5).allowed).toBe(true);
+    expect(limiter.consume('token', 0, 0.5).allowed).toBe(false);
+  });
+
   it('refills gradually as the window passes', () => {
     const limiter = new TokenBucketRateLimiter(60, 60);
     const start = 0;

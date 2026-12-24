@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { canManageSpace, mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
+import { addShippedSkills } from '@/lib/skills/shipped';
 import { createSkill, deleteSkill, restoreSkillRevision, updateSkill } from '@/lib/skills/service';
 import { spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -160,6 +161,32 @@ export async function updateSkillAction(
 
   revalidatePath('/', 'layout');
   redirect(spaceSkillHref(space.key, slug));
+}
+
+/** Adds the skills clewwiki ships with; with `replace`, also puts them in place of the ones that differ. */
+export async function addShippedSkillsAction(_previous: SkillFormState, formData: FormData): Promise<SkillFormState> {
+  const session = await requireEditor();
+  if (!session) return { error: 'forbidden' };
+  const parsed = z.string().min(1).max(20).safeParse(formText(formData, 'spaceKey'));
+  if (!parsed.success) return { error: 'validation' };
+  const space = await findSpaceByKey(session, parsed.data);
+  if (!space) return { error: 'not_found' };
+  if (space.archivedAt !== null) return { error: 'conflict' };
+
+  try {
+    await addShippedSkills({
+      workspaceId: session.workspace.id,
+      spaceId: space.id,
+      spaceKey: space.key,
+      actor: { type: 'user', id: session.userId },
+      replace: formText(formData, 'replace') === 'true',
+    });
+  } catch (error) {
+    return toFormState(error);
+  }
+
+  revalidatePath('/', 'layout');
+  redirect(spaceSkillsHref(space.key));
 }
 
 /** Puts a skill back to an earlier revision. An edit like any other, so whoever may edit may do it. */

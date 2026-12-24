@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
 import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -21,6 +22,7 @@ import { useLiveSession } from '@/components/editor/collab/use-session';
 import { LeaveDialog } from '@/components/editor/leave-dialog';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { dropDraft, saveDraft } from '@/lib/pages/drafts';
+import { randomId } from '@/lib/random-id';
 import { lastSegment, slugifySegment } from '@/lib/pages/paths';
 import { generateSegment } from '@/lib/pages/slug';
 import { spaceHref, spacePageHref, spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
@@ -113,7 +115,27 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
   const format = useFormatter();
 
   const action = mode === 'create' ? createPageAction : updatePageAction;
-  const [state, formAction, pending] = useActionState(action, initialState);
+  const draftRef = useRef(draft);
+  /** The id a new page is to have: the same however many times this form is sent. */
+  const newId = useRef<string | null>(null);
+  const [state, formAction, pending] = useActionState(async (previous: PageFormState, data: FormData): Promise<PageFormState> => {
+    if (mode === 'create') data.set('newId', (newId.current ??= randomId()));
+    try {
+      return await action(previous, data);
+    } catch (error) {
+      // Being sent on to the page is how a new one says it was created. Only then
+      // is the copy in the browser no longer needed.
+      const kept = draftRef.current;
+      if (kept && String((error as { digest?: unknown } | null)?.digest).startsWith('NEXT_REDIRECT')) {
+        dropDraft(window.localStorage, kept.storageKey, kept.id);
+      }
+      unstable_rethrow(error);
+      // Everything else is a request that did not get through. The form stays,
+      // with all that is in it, instead of giving way to an error page.
+      console.error('[pages] the form was not sent', error);
+      return { error: 'offline' };
+    }
+  }, initialState);
 
   // Editing a page means holding it. The lease is taken when this form mounts
   // and returned when it goes away, so two people cannot both be told they are
@@ -227,10 +249,11 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
     summaryChanged && 'summary',
   ].filter(Boolean);
   const [leaving, setLeaving] = useState<string | null>(null);
-  useUnsavedChangesGuard(dirty && !pending, setLeaving);
+  // Once a session is over, the server has its text and shows it when the page is loaded again.
+  const handedOver = onlyText && parentId === initial.parentId && snapshot?.status === 'reset';
+  useUnsavedChangesGuard(dirty && !pending && !handedOver, setLeaving);
 
-  // A new page is kept in the browser as it is written, and forgotten once it
-  // has been created: that is when the form goes away while it is being sent.
+  // A new page is kept in the browser as it is written, until it has been created.
   const written = useRef(false);
   const keepDraft = useEffectEvent(() => {
     if (!draft || pending || (!dirty && !written.current)) return;
@@ -250,22 +273,14 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
     const timer = setTimeout(keepDraft, 500);
     return () => clearTimeout(timer);
   }, [title, segment, parentId, kind, summary, body]);
-  const sending = useRef(false);
-  useEffect(() => {
-    sending.current = pending;
-  }, [pending]);
   useEffect(() => {
     if (!draft) return;
-    const { id, storageKey } = draft;
     const leaving = () => {
       bodyEditor.current?.flush();
       keepDraft();
     };
     window.addEventListener('pagehide', leaving);
-    return () => {
-      window.removeEventListener('pagehide', leaving);
-      if (sending.current) dropDraft(window.localStorage, storageKey, id);
-    };
+    return () => window.removeEventListener('pagehide', leaving);
     // The draft is named once, when the form opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -446,7 +461,9 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
                 // read from before it is told the body is saved, and sending them
                 // takes a moment: the form is submitted once they have gone.
                 event.preventDefault();
-                void provider.drain().then(() => {
+                void provider.drain().then((sent) => {
+                  // The form says there is no connection; nothing is lost by waiting.
+                  if (!sent) return;
                   if (vectorRef.current) vectorRef.current.value = provider.stateVector();
                   formRef.current?.requestSubmit();
                 });
@@ -475,6 +492,7 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
           {state.error === 'conflict' ? (
             <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
           ) : null}
+          {state.error === 'offline' ? <Alert tone="error">{t('errorOffline')}</Alert> : null}
           {state.error === 'stale_base' ? <Alert tone="error">{t('errorStaleBase')}</Alert> : null}
           {state.error === 'validation' && !state.blockIssues ? (
             <Alert tone="error">{state.message ?? t('errorValidation')}</Alert>
@@ -483,6 +501,7 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
             <Alert tone="error">{t('errorBlocks')}</Alert>
           ) : null}
           {state.error === 'not_found' ? <Alert tone="error">{t('errorNotFound')}</Alert> : null}
+          {state.error === 'claim_lost' && lease.status !== 'lost' ? <Alert tone="error">{t(solo ? 'claimLostSolo' : 'claimLost')}</Alert> : null}
           {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
           {solo && lease.status === 'acquiring' ? (
             <Alert>{t('claimAcquiring')}</Alert>
@@ -499,7 +518,7 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
             </Alert>
           ) : null}
           {solo && lease.status === 'lost' ? (
-            <Alert tone="error">{t('claimLost')}</Alert>
+            <Alert tone="error">{t('claimLostSolo')}</Alert>
           ) : null}
           {solo && lease.status === 'error' ? (
             <Alert tone="error">{t('claimError')}</Alert>

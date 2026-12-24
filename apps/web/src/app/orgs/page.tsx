@@ -41,24 +41,27 @@ export default async function OrganizationsPage() {
   const mineIds = new Set(mine.map((org) => org.workspaceId));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('title')} lead={t('intro')} />
 
       <Section title={t('mineHeading')}>
         {mine.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('mineNone')}</p>
         ) : (
-          <ul className="grid gap-2">
+          <ul className="rows">
             {mine.map((org) => {
               const current = session?.workspaceId === org.workspaceId;
               return (
                 <li
                   key={org.workspaceId}
-                  className="flex flex-wrap items-center gap-3 border border-border px-3 py-2 text-sm"
+                  className="row !flex-row flex-wrap items-center"
                 >
-                  <span className="font-medium">{org.name}</span>
-                  <span className="font-mono text-sm text-muted-foreground">/o/{org.slug}</span>
-                  <span className="text-sm text-muted-foreground">{t(`role_${org.role}`)}</span>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="row-title">{org.name}</span>
+                    <span className="text-sm text-muted-foreground">
+                      <span className="font-mono">/o/{org.slug}</span>, {t(`role_${org.role}`)}
+                    </span>
+                  </span>
                   <span className="ml-auto">
                     {current ? (
                       <span className="text-sm text-muted-foreground">{t('current')}</span>
@@ -84,18 +87,20 @@ export default async function OrganizationsPage() {
             <CreateOrgForm />
           </Section>
           <Section title={t('allHeading', { count: all.length })} note={<p>{t('allIntro')}</p>}>
-            <ul className="grid gap-2">
+            <ul className="rows">
               {all.map((org) => (
                 <li
                   key={org.id}
-                  className="flex flex-wrap items-center gap-3 border border-border px-3 py-2 text-sm"
+                  className="row !flex-row flex-wrap items-center"
                 >
-                  <span className="font-medium">{org.name}</span>
-                  <span className="font-mono text-sm text-muted-foreground break-all">
-                    {base}/o/{org.slug}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {t('memberCount', { count: org.memberCount })}
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="row-title">{org.name}</span>
+                    <span className="text-sm text-muted-foreground">
+                      <span className="break-all font-mono">
+                        {base}/o/{org.slug}
+                      </span>
+                      , {t('memberCount', { count: org.memberCount })}
+                    </span>
                   </span>
                   {mineIds.has(org.id) ? null : (
                     <span className="ml-auto text-sm text-muted-foreground">{t('notMember')}</span>

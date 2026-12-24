@@ -58,6 +58,7 @@ const SOLO: SessionState = { mode: 'solo', ...EMPTY };
  */
 export function useLiveSession(pageId: string | undefined, initialBody: string): LiveSession {
   const [state, setState] = useState<SessionState>(pageId ? CHECKING : SOLO);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!pageId) return;
@@ -76,6 +77,11 @@ export function useLiveSession(pageId: string | undefined, initialBody: string):
       const provider = new transport.SessionProvider({
         pageId,
         buildInitialState: initial.buildInitialState,
+        onStale: () => {
+          if (cancelled) return;
+          setState(CHECKING);
+          setAttempt((count) => count + 1);
+        },
         onChange: (snapshot) => {
           if (cancelled) return;
           // The base moves whenever anybody saves; the saved page is bound to
@@ -128,7 +134,7 @@ export function useLiveSession(pageId: string | undefined, initialBody: string):
     };
     // The body the form was rendered with decides once; later bases come from the session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId]);
+  }, [pageId, attempt]);
 
   return {
     ...state,

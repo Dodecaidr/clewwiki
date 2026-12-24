@@ -254,12 +254,12 @@ partly in place, the gap is named rather than implied away.
   since an agent may sit behind a shared address), 60 requests per minute by
   default. Browser use of the API is not rate limited, but password sign-in
   is: ten attempts per account and thirty per client address per fifteen
-  minutes, enforced inside the login server action (which the authentication
-  library's own HTTP limiter never sees) and answered exactly like a wrong
+  minutes, enforced inside the login server action and answered exactly like a wrong
   password. The client address is read only from `TRUSTED_CLIENT_IP_HEADER`
   (`X-Real-IP` by default), which the reverse proxy must overwrite;
   `X-Forwarded-For` is never trusted, and without the header all clients share
-  one bucket. The library's limiter on `/api/auth/*` reads the same header. All
+  one bucket. The authentication library's own endpoints are not served, apart
+  from the return address of single sign-on. All
   counters live in the application process, so several replicas multiply the
   ceilings. Posting a discussion message consumes from a second, tighter bucket
   keyed by actor — 20 per minute by default
@@ -548,7 +548,10 @@ partly in place, the gap is named rather than implied away.
   and an invalid block refuses the write, which is audited like any other
   refused write. The check is bounded: 100 KB of JSON per chart, eight series,
   1 000 points per series, 50 000 characters per diagram, inside the existing
-  1 000 000-character body limit. Mermaid is never executed on the server. A
+  1 000 000-character body limit. A body
+  that takes longer than two seconds to draw is refused with `VALIDATION` and
+  the reason `too_slow_to_draw`; one stored earlier is shown as plain text after
+  four. Mermaid is never executed on the server. A
   skill body is bounded at 256 KB of octets, by a CHECK constraint as well as by
   the service, and its front matter is refused unless it is a flat mapping of
   the four keys this instance stores.

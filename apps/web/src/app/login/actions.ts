@@ -17,6 +17,8 @@ import { OIDC_PROVIDER_ID } from '@/lib/oidc';
 
 export interface LoginFormState {
   error?: 'invalid';
+  /** What was typed, so that a mistake in the password does not cost the address. */
+  email?: string;
 }
 
 const loginSchema = z.object({
@@ -28,8 +30,10 @@ export async function signInAction(
   _prevState: LoginFormState,
   formData: FormData,
 ): Promise<LoginFormState> {
+  const typed = formData.get('email');
+  const email = typeof typed === 'string' ? typed.slice(0, 320) : '';
   const parsed = loginSchema.safeParse({
-    email: formData.get('email'),
+    email: typed,
     password: formData.get('password'),
   });
 
@@ -37,7 +41,7 @@ export async function signInAction(
   // rate limit all get the same answer: the form must not let a caller
   // distinguish "no such account" from "wrong password" from "slow down".
   if (!parsed.success) {
-    return { error: 'invalid' };
+    return { error: 'invalid', email };
   }
 
   const result = await attemptLogin({
@@ -54,7 +58,7 @@ export async function signInAction(
     redirect(query.size === 0 ? '/login/code' : `/login/code?${query}`);
   }
   if (!result.ok || !result.userId) {
-    return { error: 'invalid' };
+    return { error: 'invalid', email };
   }
   return enter(result.userId, formData);
 }

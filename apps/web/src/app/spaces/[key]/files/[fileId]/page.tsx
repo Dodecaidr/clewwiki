@@ -97,7 +97,6 @@ export default async function SpaceFilePage({ params }: Props) {
                 }))),
           { label: file.name },
         ]}
-        stacked
         actions={
           <>
             <a href={address} download className={buttonVariants({ size: 'sm' })}>

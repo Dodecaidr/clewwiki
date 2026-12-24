@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -34,6 +34,19 @@ export function EditorDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+
+  // The browser gives the focus back when a dialog closes, but not when it is
+  // taken off the page while open, which is how most of them end here.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const before = document.activeElement;
+    return () => {
+      setTimeout(() => {
+        const lost = document.activeElement === null || document.activeElement === document.body;
+        if (lost && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      });
+    };
+  }, [open]);
 
   useEffect(() => {
     const dialog = ref.current;

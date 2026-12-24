@@ -86,7 +86,7 @@ export default async function TokensPage({ searchParams }: { searchParams: Promi
             </span>
             {stopped ? <span className="text-sm font-semibold text-destructive">{stopped}</span> : null}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 sm:w-64 sm:shrink-0 lg:w-auto">
             <span className="text-sm text-muted-foreground">
               {token.lastUsedAt ? t('usedWhen', { when: when(token.lastUsedAt, { dayOnly: true }) }) : t('usedNever')}
               {', '}

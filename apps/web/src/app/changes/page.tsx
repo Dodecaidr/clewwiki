@@ -60,7 +60,7 @@ export default async function WhatChangedPage({ searchParams }: { searchParams: 
     <div>
       <PageHead title={t('title')} lead={t('intro')}>
         <div className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-4">
-          <nav aria-label={t('periodLabel')} className="seg">
+          <nav aria-label={t('periodLabel')} className="seg [&>*]:min-h-10.5">
             {PERIODS.map((period) => (
               <Link key={period} href={href({ days: String(period) })} aria-current={days === period ? 'page' : undefined}>
                 {t('period', { days: period })}
@@ -113,7 +113,7 @@ export default async function WhatChangedPage({ searchParams }: { searchParams: 
                     {created && row.version === 1 ? null : (
                       <Link
                         href={spacePageChangesHref(row.space.key, row.id, { from: row.firstVersion - 1, to: row.version })}
-                        className="tlink text-foreground"
+                        className="tlink inline-flex items-center text-foreground max-sm:min-h-11"
                         aria-label={t('compareOf', { title: row.title })}
                       >
                         {t('compare')}

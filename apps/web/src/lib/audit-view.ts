@@ -9,7 +9,7 @@ import { resolveActors } from './reviews/service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Actions whose target is a person's account. */
-const ABOUT_PEOPLE = new Set(['member', 'two_factor', 'password_reset', 'account', 'access']);
+const ABOUT_PEOPLE = new Set(['member', 'two_factor', 'password_reset', 'account', 'access', 'instance_admin']);
 
 export interface AuditLine {
   row: AuditLogRow;

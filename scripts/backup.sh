@@ -34,13 +34,18 @@ docker compose exec -T postgres sh -c \
 # Reading the whole dump back, not only its table of contents.
 docker compose exec -T postgres pg_restore --file=/dev/null < "$dump.part"
 
-driver="$(docker compose exec -T web printenv FILES_DRIVER || true)"
+# No answer is an error: a container that is restarting is not an instance
+# without files.
+driver="$(docker compose exec -T web sh -c 'printf %s "${FILES_DRIVER:-off}"')" || {
+  echo "The web container did not answer, so the files cannot be backed up. Nothing was kept or deleted." >&2
+  exit 1
+}
 if [ "$driver" = local ]; then
   docker compose exec -T web sh -c 'mkdir -p /data/files/blobs && tar czf - -C /data/files blobs' > "$files.part"
   tar tzf "$files.part" > /dev/null
   mv "$files.part" "$files"
 else
-  echo "The files are not on this server (FILES_DRIVER=${driver:-off}); back up their store separately."
+  echo "The files are not on this server (FILES_DRIVER=$driver); back up their store separately."
 fi
 mv "$dump.part" "$dump"
 
@@ -50,3 +55,4 @@ if [ "$keep_days" -gt 0 ]; then
     -mtime +"$keep_days" -print -delete
 fi
 echo "Backup finished: $dump"
+echo "Not in it: .env. Keep a copy of that file elsewhere, above all of BETTER_AUTH_SECRET."

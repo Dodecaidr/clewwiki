@@ -111,7 +111,7 @@ export default async function HomePage({
     <div>
       <h1 className="h1l mb-8 max-sm:mb-6">
         {waiting > 0
-          ? t.rich('waitingHeading', { n: () => <span className="text-destructive tabular-nums">{waiting}</span> })
+          ? t.rich('waitingHeading', { n: () => <span className="text-destructive">{waiting}</span> })
           : t('heading')}
       </h1>
 

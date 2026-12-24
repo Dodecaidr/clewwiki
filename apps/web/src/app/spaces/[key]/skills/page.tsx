@@ -15,7 +15,7 @@ import { buildSkillsInstallCommand } from '@/lib/skills/install';
 import { inspectSkillFile } from '@/lib/skills/inspect';
 import { skillMarkdown } from '@/lib/skills/serialize';
 import { listSkills, listSkillsWithPrograms, listSkillTags } from '@/lib/skills/service';
-import { newSpaceSkillHref, spaceHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
+import { newSpaceSkillHref, shippedSkillsHref, spaceHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { getWhen } from '@/lib/when';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -83,6 +83,9 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
               <Link href={`${newSpaceSkillHref(space.key)}/upload`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                 {t('upload')}
               </Link>
+              <Link href={shippedSkillsHref(space.key)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {t('shipped')}
+              </Link>
             </>
           ) : null
         }
@@ -117,9 +120,8 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
                   <Link href={spaceSkillHref(space.key, skill.slug)} className="row-title cover">
                     {skill.name}
                   </Link>
-                  <p className="text-sm text-muted-foreground">
-                    {skill.description} {skill.tags.length > 0 ? <span className="font-mono">{skill.tags.join(' ')}</span> : null}
-                  </p>
+                  {/* Written for an agent to decide by, so often long; whole on the skill's own page. */}
+                  <p className="line-clamp-2 text-sm text-muted-foreground">{skill.description}</p>
                   {toRead.has(skill.slug) ? <p className="text-sm font-semibold">{t('readFirst')}</p> : null}
                 </div>
                 <span className="shrink-0 text-sm text-muted-foreground">

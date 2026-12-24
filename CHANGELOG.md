@@ -31,6 +31,11 @@ issue tracker of your own.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
+- **Take the new `docker-compose.yml` too.** It passes the settings of this release to
+  the container; with the old file they have no effect. If `.env` pins
+  `CLEWWIKI_VERSION`, change it, or `docker compose pull` fetches the old version
+  again. The steps are in
+  [Upgrading](https://github.com/Dodecaidr/clewwiki/blob/main/docs/deploy.md#upgrading).
 - **Fifteen more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
@@ -94,6 +99,11 @@ issue tracker of your own.
   commands and hidden text, and a person confirms them; an agent can save only a
   skill with none. A skill is downloaded the same way, `skills install`
   writes its files too, and `wiki.get_skill` reads one with `file`.
+- **Six writing skills come with clewwiki.** They teach an agent to write tasks,
+  wiki pages, reports and slides that people understand on the first read, in
+  English and Russian. **Skills → Writing skills** adds them to a space, where the
+  team can edit them; adding again keeps those edits. The format guide that agents
+  read before they write a page now has the main rules too (guide version 2).
 - **A readable version history.** Versions are grouped by day with their author,
   the number of lines changed and an optional one-line note, and quick saves in a
   row fold into one line. Pick any two versions to compare, however old.
@@ -253,6 +263,31 @@ issue tracker of your own.
 
 ### Fixed
 
+- **Coming back to an open editor no longer costs anybody's text.** A browser that
+  lost its connection could put its old copy over a version saved meanwhile, or
+  double the text of a page that somebody else had opened. It now starts from the
+  page as it is, and what was typed in the old copy is shown above the editor.
+- **Saving without a connection keeps what was typed.** The form stays open and
+  says that the server did not answer, both for a new page and for an edit; before,
+  an error page replaced it.
+- **A live session in which something was deleted counts as saved after saving.**
+  It used to stay unsaved, and its text could later come up as unsaved text.
+- **Typing after a link no longer makes the link longer.**
+- **A page that takes the server longer than two seconds to draw is refused when it
+  is saved**, for example twenty thousand rows of CSV pasted under a list item. One
+  saved earlier is shown as plain text.
+- **Comparing versions and importing** no longer take long over a very long line, such
+  as JSON written without line breaks.
+- **Pressing Create again when the server did not answer** opens the page if it was
+  made after all, instead of making another.
+- Taking over an agent's token leaves it only the spaces and permissions its owner
+  still had.
+- **Writing one section by its name** changes that section also when the page has
+  two headings alike, and a write of the whole page under a claim on a section is
+  refused while somebody else holds another section.
+- **The backup script stops** when the web container does not answer. It used to
+  finish without the files.
+- `clewwiki instance-admin` gives the server to another person, or takes it away.
 - Text typed in the editor and not saved is no longer deleted when the page
   changes underneath it. It is shown above the editor, to copy from or delete.
 - Saving a page no longer puts back the title, address or summary that somebody

@@ -47,7 +47,7 @@ export default async function UploadSkillPage({
 
   if (space.archivedAt !== null) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('uploadTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: t('uploadTitle') }]} />
         <Alert tone="info">{t('archivedNoNewSkills')}</Alert>
       </div>
@@ -55,7 +55,7 @@ export default async function UploadSkillPage({
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('uploadTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: t('uploadTitle') }]} lead={t('uploadIntro')} />
       <UploadSkillForm spaceKey={space.key} slug={slug} />
     </div>

@@ -21,7 +21,7 @@ import { computeContentHash } from '../pages/content';
 import { lastSegment } from '../pages/paths';
 import { requirePage, updatePage } from '../pages/service';
 import type { PageRecord } from '../pages/service';
-import { setAside, setAsideOutdated } from './unsaved';
+import { keepAside, setAside, setAsideOutdated } from './unsaved';
 
 /**
  * Live editing sessions: several people in one page at once.
@@ -567,6 +567,8 @@ export interface UpdateInput {
   update: string;
   /** True for the update that builds the document from the page. */
   seed?: boolean;
+  /** With `seed`: the document is one the browser already had, with text no revision holds. */
+  unsaved?: boolean;
 }
 
 /** Applies a browser's document update and passes it on to everybody else. */
@@ -607,7 +609,8 @@ export async function applyRoomUpdate(input: UpdateInput): Promise<void> {
   if (input.seed) {
     room.seeded = true;
     room.seeder = null;
-  } else {
+  }
+  if (!input.seed || input.unsaved) {
     room.dirty = true;
     room.writers.delete(client.user.id);
     room.writers.set(client.user.id, client.user);
@@ -615,6 +618,22 @@ export async function applyRoomUpdate(input: UpdateInput): Promise<void> {
     schedulePersist(room);
   }
   broadcast(room, { event: 'update', data: { update: input.update, from: client.id } }, client.id);
+}
+
+/**
+ * Keeps what a browser typed into a document that is no longer the session's:
+ * it came back to a page that was written, or to a session begun again, while
+ * it was away. Shown above the editor like any other unsaved text.
+ */
+export async function asideFromClient(input: Omit<UpdateInput, 'seed'> & { version: number }): Promise<void> {
+  const { room } = requireClient(input.pageId, input.clientId, input.userId);
+  await keepAside({
+    pageId: room.pageId,
+    workspaceId: room.workspaceId,
+    baseVersion: input.version,
+    state: fromBase64(input.update, MAX_STATE_BYTES),
+    typedAt: new Date(),
+  });
 }
 
 /** The Yjs client ids an awareness update speaks for. */
@@ -669,8 +688,8 @@ export interface SaveInput {
   /** The Markdown the saving browser serialised the shared document to. */
   body: string;
   /**
-   * The state vector of the saving browser's document when it serialised. What
-   * the room has beyond it was typed by somebody else in the meantime and is
+   * A Yjs snapshot of the saving browser's document when it serialised: what it
+   * had and what was deleted from it. What the room has beyond it was typed by somebody else in the meantime and is
    * not in `body`, so the room stays unsaved.
    */
   stateVector: string;
@@ -712,13 +731,13 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     }
   }
 
-  let covered: boolean;
+  const vector = fromBase64(input.stateVector, MAX_UPDATE_BYTES);
+  let covered = false;
   try {
-    // An update holding nothing is two bytes: no structs, no deletions.
-    const missing = Y.encodeStateAsUpdate(room.doc, fromBase64(input.stateVector, 64 * 1024));
-    covered = missing.byteLength <= 2;
+    covered = Y.snapshotContainsUpdate(Y.decodeSnapshot(vector), Y.encodeStateAsUpdate(room.doc));
   } catch {
-    throw new PageServiceError('validation', 'The state vector could not be read');
+    // A tab opened before an upgrade says it another way. Its text is saved; the
+    // session stays unsaved until somebody saves it from a tab of this version.
   }
 
   const current = await requirePage(input.workspaceId, input.pageId);
@@ -739,7 +758,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
   }
 
   const author = (input.autosave ? [...room.writers.values()].at(-1) : undefined) ?? input.user;
-  const page = await updatePage({
+  const write = (claimId: string) => updatePage({
     workspaceId: input.workspaceId,
     pageId: input.pageId,
     actor: { type: 'user', id: author.id },
@@ -753,8 +772,22 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     kind: input.kind,
     parentId: input.parentId,
     path: input.path === '' ? undefined : input.path,
-    claimId: room.claim.id,
+    claimId,
     baseContentHash: room.base.contentHash,
+  });
+  const page = await write(room.claim.id).catch(async (error: unknown) => {
+    if (!isPageServiceError(error) || error.details?.['reason'] !== 'claim_ended') throw error;
+    // An administrator released it, or it ran out. Taken again if the page is
+    // free and still the one being edited; otherwise the answer says which.
+    if ((await holdClaim(room)) && room.claim) return write(room.claim.id);
+    if (!rooms().has(room.pageId)) {
+      throw new PageServiceError('stale_base', 'The page was changed while nobody held it');
+    }
+    broadcast(room, statusEvent(room));
+    throw new PageServiceError('conflict', 'The page is held by somebody else; this session is paused', {
+      reason: 'paused',
+      held_by: room.heldBy,
+    });
   });
 
   room.base = { version: page.version, contentHash: page.contentHash, body: page.body, title: page.title };
@@ -829,13 +862,14 @@ export async function closeRoomsInSpace(spaceId: string): Promise<number> {
 }
 
 /**
- * Ends one person's part in every live session of a workspace after what they
+ * Ends one person's part in every live session of a workspace, or of all of them
+ * for `null`, after what they
  * may do there has narrowed. Their browser reconnects and is authorised again,
  * which is where somebody who may no longer write is turned away.
  */
-export async function disconnectUser(workspaceId: string, userId: string): Promise<void> {
+export async function disconnectUser(workspaceId: string | null, userId: string): Promise<void> {
   for (const room of [...rooms().values()]) {
-    if (room.workspaceId !== workspaceId) continue;
+    if (workspaceId !== null && room.workspaceId !== workspaceId) continue;
     for (const client of [...room.clients.values()]) {
       if (client.user.id !== userId) continue;
       await leaveRoom(room.pageId, client.id);

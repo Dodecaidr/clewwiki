@@ -395,7 +395,23 @@ function splitRow(line: string): string[] {
   return cells;
 }
 
-const DELIMITER_ROW = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+/** Cell by cell: one expression for the whole row would try every way to read a long one. */
+function isDelimiterRow(line: string): boolean {
+  const cells = line.trim().split('|');
+  if (cells[0]?.trim() === '') cells.shift();
+  if (cells.at(-1)?.trim() === '') cells.pop();
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
+}
+
+/** The words of a heading line, or null. A line may be very long, so its end is read by hand. */
+function headingOf(line: string): string | null {
+  const marks = /^\s{0,3}#{1,6}(?=\s|$)/.exec(line);
+  if (!marks) return null;
+  const text = line.slice(marks[0].length).trim();
+  let end = text.length;
+  while (text[end - 1] === '#') end -= 1;
+  return text.slice(0, end).trimEnd();
+}
 
 /** Inline Markdown reduced to the text a spreadsheet cell should hold. */
 function plainCell(cell: string): string {
@@ -426,13 +442,13 @@ export function markdownTables(markdown: string): MarkdownTable[] {
       continue;
     }
     if (fence !== null) continue;
-    const headingMatch = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-    if (headingMatch) {
-      heading = headingMatch[1] ?? null;
+    const title = headingOf(line);
+    if (title !== null) {
+      heading = title;
       continue;
     }
     const next = lines[index + 1] ?? '';
-    if (!line.includes('|') || !DELIMITER_ROW.test(next)) continue;
+    if (!line.includes('|') || !isDelimiterRow(next)) continue;
     const header = splitRow(line);
     const rows: string[][] = [header.map(plainCell)];
     index += 2;

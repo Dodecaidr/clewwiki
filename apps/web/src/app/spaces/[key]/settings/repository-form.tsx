@@ -106,7 +106,7 @@ export function RepositoryForm({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" formAction={saveAction} disabled={saving}>
+        <Button type="submit" variant="outline" formAction={saveAction} disabled={saving}>
           {labels.save}
         </Button>
         <Button type="submit" variant="outline" formAction={testAction} disabled={testing}>

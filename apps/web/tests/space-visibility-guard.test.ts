@@ -100,6 +100,18 @@ describe('interface code and restricted spaces', () => {
       ['app/spaces/discussion-actions.ts', 'resolveDiscussionAction', /canViewDiscussion/],
       ['app/spaces/discussion-actions.ts', 'deleteDiscussionAction', /findDiscussion/],
       ['app/spaces/review-actions.ts', 'reviewPageAction', /findPage/],
+      ['app/spaces/review-actions.ts', 'restoreVersionAction', /findPage/],
+      ['app/spaces/review-actions.ts', 'confirmPageAction', /findPage/],
+      ['app/pages/unsaved-actions.ts', 'deleteUnsavedTextAction', /findPage/],
+      ['app/pages/claim-actions.ts', 'forceReleaseClaimAction', /role !== 'admin'/],
+      ['app/pages/actions.ts', 'createPageAction', /findSpaceByKey[\s\S]*createPage\(/],
+      ['app/spaces/[key]/development/actions.ts', 'createStreamAction', /ctx\.space\.id/],
+      ['app/spaces/[key]/development/actions.ts', 'createReleaseAction', /ctx\.space\.id/],
+      ['app/spaces/[key]/development/actions.ts', 'shipReleaseAction', /await releaseContext\(/],
+      ['app/spaces/[key]/development/actions.ts', 'updateReleaseAction', /await releaseContext\(/],
+      ['app/spaces/[key]/development/actions.ts', 'decideReleaseAction', /await releaseContext\(/],
+      ['app/spaces/[key]/development/actions.ts', 'updateStreamAction', /await streamContext\(/],
+      ['app/spaces/[key]/development/actions.ts', 'ensureDocsPageAction', /await streamContext\(/],
     ];
     const missing = perFunction
       .filter(([file, name, check]) => {
@@ -111,5 +123,31 @@ describe('interface code and restricted spaces', () => {
       })
       .map(([file, name]) => `${file}: ${name}`);
     expect(missing).toEqual([]);
+
+    // An action that reads an id and is on neither list has not been thought about:
+    // a check elsewhere in its file says nothing about it.
+    const elsewhere: Record<string, string> = {
+      'app/login/actions.ts: signInAction': 'the id is that of the account whose password was right',
+      'app/orgs/actions.ts: switchOrganizationAction': 'only an organization one belongs to',
+      'app/tokens/actions.ts: createAgentTokenAction': 'only spaces from the list the person can see',
+      'app/spaces/actions.ts: createSpaceAction': 'the service takes a manager from the organization only',
+      'app/spaces/actions.ts: updateSpaceAction': 'the service takes a home page of that space only',
+      'app/spaces/actions.ts: setRulesPageAction': 'the service takes a page of that space only',
+      'app/spaces/discussion-actions.ts: openDiscussionAction': 'the service takes a page and a stream of that space only',
+      'app/spaces/discussion-actions.ts: saveDiscussionSettingsAction': 'the service takes a page of that space only',
+      'app/tokens/actions.ts: revokeAgentTokenAction': 'an administrator, or the owner of the token',
+      'app/tokens/actions.ts: takeOverAgentTokenAction': 'an administrator',
+    };
+    const listed = new Set([...perFunction.map(([file, name]) => `${file}: ${name}`), ...Object.keys(elsewhere)]);
+    const readsAnId = /(?:formData, |formData\.(?:get|has)\(|field\(|text\()'\w+Id'|\b(?!workspaceId|userId)\w+Id: (?:z\.|string)|\((?:\w+Id): string/;
+    const unlisted: string[] = [];
+    for (const file of actionFiles) {
+      for (const piece of readFileSync(file, 'utf8').split('\nexport async function ').slice(1)) {
+        const name = piece.slice(0, piece.indexOf('('));
+        const label = `${relative(file)}: ${name}`;
+        if (readsAnId.test(piece) && !/requireAdmin\(/.test(piece) && !listed.has(label)) unlisted.push(label);
+      }
+    }
+    expect(unlisted).toEqual([]);
   });
 });

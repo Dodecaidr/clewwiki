@@ -24,6 +24,7 @@ import { recordAudit } from '../audit';
 import {
   advanceClaimBaseHash,
   releaseClaimsForPages,
+  refuseOverOthersClaims,
   requireClaimForWrite,
 } from '../claims/service';
 import { getDatabase } from '../db';
@@ -681,6 +682,30 @@ async function firstFreeGeneratedPath(
   );
 }
 
+/** Whether this person has already made a page with this id, and with the same things in it. */
+export async function createdBefore(
+  id: string,
+  workspaceId: string,
+  userId: string,
+  sent: { title: string; body: string; parentId?: string | undefined; kind: PageKind; summary?: string | undefined },
+): Promise<'free' | 'same' | 'other'> {
+  const [page] = await getDatabase()
+    .select({ workspaceId: pages.workspaceId, by: pages.createdById, parentId: pages.parentId, kind: pages.kind, summary: pages.summary, title: pages.title, contentHash: pages.contentHash, deletedAt: pages.deletedAt })
+    .from(pages)
+    .where(eq(pages.id, id));
+  if (!page) return 'free';
+  return page.workspaceId === workspaceId &&
+    page.by === userId &&
+    page.deletedAt === null &&
+    page.title === sent.title.trim() &&
+    page.parentId === (sent.parentId ?? null) &&
+    page.kind === sent.kind &&
+    page.summary === (sent.summary ?? null) &&
+    page.contentHash === computeContentHash(sent.body)
+    ? 'same'
+    : 'other';
+}
+
 export async function createPage(input: CreatePageInput): Promise<PageRecord> {
   const title = input.title.trim();
   if (title.length === 0) {
@@ -897,7 +922,10 @@ export interface UpdatePageInput {
  * connection, since the transaction that would have carried the row is the one
  * being rolled back.
  */
-export async function updatePage(input: UpdatePageInput): Promise<PageRecord> {
+/** `sectionFrom` is the line the written section starts on. */
+export type WrittenPage = PageRecord & { sectionFrom?: number };
+
+export async function updatePage(input: UpdatePageInput): Promise<WrittenPage> {
   try {
     return await runUpdatePage(input);
   } catch (caught) {
@@ -929,7 +957,7 @@ export async function updatePage(input: UpdatePageInput): Promise<PageRecord> {
   }
 }
 
-async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
+async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
   const db = getDatabase();
 
   return db.transaction(async (tx) => {
@@ -986,9 +1014,15 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       throw new PageServiceError('validation', 'Title must not be empty');
     }
 
-    const body = input.section
+    const replaced = input.section
       ? replaceSection(current.body, input.section.id, input.baseContentHash, input.section.text)
-      : (input.body ?? current.body);
+      : null;
+    const body = replaced?.body ?? input.body ?? current.body;
+    // The whole text may be written under a claim on a section, but not over a
+    // section somebody else is holding meanwhile.
+    if (!input.section && claim.sectionId !== null && body !== current.body) {
+      await refuseOverOthersClaims(tx, claim);
+    }
     // Only a body that changes is checked. A page stored before a rule existed
     // must still accept a rename or a move without first being rewritten.
     if (body !== current.body) {
@@ -1003,7 +1037,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
 
     const version = current.version + 1;
     const now = new Date();
-    const size = diffText(current.body, body, { context: 0 }).stats;
+    const size = diffText(current.body, body, { context: 0, words: false }).stats;
 
     const [updated] = await tx
       .update(pages)
@@ -1105,7 +1139,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<PageRecord> {
       tx,
     );
 
-    return updated;
+    return replaced ? { ...updated, sectionFrom: replaced.from } : updated;
   });
 }
 

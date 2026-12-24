@@ -160,4 +160,22 @@ describe.skipIf(!probe.reachable)('clewwiki pre-rollback', () => {
     expect(kept[0]?.metadata).toMatchObject({ before: { restricted: false, default_role: 'viewer', members: { helper: 'editor' } } });
     expect(await command('--yes')).toContain('Nobody would gain any rights');
   });
+
+  it('hands the server over, and never leaves it with nobody', async () => {
+    const run = async (...args: string[]) =>
+      (await promisify(execFile)(process.execPath, ['../../docker/clewwiki.mjs', 'instance-admin', ...args], {
+        env: { ...process.env, DATABASE_URL: url },
+      })).stdout;
+    const people = await own.db.execute<{ id: string; email: string }>(sql`select id, email from "user" order by email limit 2`);
+    const [first, second] = [people[0]!, people[1]!];
+    await own.db.execute(sql`delete from instance_admins`);
+    await expect(run('--revoke', first.email)).rejects.toMatchObject({ stderr: expect.stringContaining('Unknown option') });
+    expect(await run(first.email)).toContain('now runs this server');
+    expect(await run(first.email)).toContain('already runs');
+    await expect(run(first.email, '--remove')).rejects.toMatchObject({ stderr: expect.stringContaining('the only one') });
+    await run(second.email);
+    await run(first.email, '--remove');
+    const left = await own.db.execute<{ user_id: string }>(sql`select user_id from instance_admins`);
+    expect(left.map((row) => row.user_id)).toEqual([second.id]);
+  });
 });

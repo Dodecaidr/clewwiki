@@ -49,7 +49,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   if (!canWriteSpace(session, space.id)) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('reviewTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceImportHref(space.key) }, { label: t('reviewTitle') }]} />
         <Alert tone="info">{t('editorOnly')}</Alert>
       </div>
@@ -79,7 +79,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   if (preview.import.status === 'failed') {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {header}
         <Alert tone="error">{preview.import.error ?? t('errorGeneric')}</Alert>
       </div>
@@ -88,7 +88,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   if (preview.import.status === 'running' || preview.import.status === 'pending') {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {header}
         <Alert tone="info">{t('running')}</Alert>
       </div>
@@ -97,7 +97,7 @@ export default async function ImportRunPage({ params }: Props) {
 
   if (preview.import.status === 'cancelled') {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {header}
         <Alert tone="info">{t('cancelled')}</Alert>
       </div>
@@ -115,7 +115,7 @@ export default async function ImportRunPage({ params }: Props) {
     }
 
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {header}
         <Section title={t('resultCreated', { count: created.length })}>
           {created.length === 0 ? (
@@ -181,7 +181,7 @@ export default async function ImportRunPage({ params }: Props) {
   });
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       {header}
       <Alert tone="info">
         {t('reviewIntro', {

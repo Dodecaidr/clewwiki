@@ -8,6 +8,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef } from 'react';
 
 import type { BlockItem } from './block-items';
+import { typingPanel } from '@/components/ui/menu';
+import { usePopupAria } from './use-popup-aria';
 import { cn } from '@/lib/utils';
 
 /**
@@ -111,10 +113,13 @@ export function createSlashCommand(bridge: SlashMenuBridge) {
 }
 
 export function SlashMenu({
+  field,
   state,
   onChoose,
   onHover,
 }: {
+  /** What is typed into while the list is open. */
+  field: HTMLElement;
   state: SlashMenuState;
   onChoose: (item: BlockItem) => void;
   onHover: (index: number) => void;
@@ -122,6 +127,7 @@ export function SlashMenu({
   const t = useTranslations('editor');
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
+  usePopupAria(field, listId, state.open && state.items.length > 0 ? `${listId}-${state.index}` : null);
 
   useEffect(() => {
     listRef.current
@@ -141,17 +147,18 @@ export function SlashMenu({
 
   return (
     <div
-      className="fixed z-50 w-64 border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
+      className={cn(typingPanel, 'fixed z-50 w-64')}
       style={{ top: Math.max(8, top), left: Math.max(8, left) }}
     >
-      <p id={`${listId}-label`} className="px-2 py-1 text-sm text-muted-foreground">
+      <p id={`${listId}-label`} className="px-3 pb-1 pt-2 text-sm text-muted-foreground">
         {t('slashMenuLabel')}
       </p>
       {state.items.length === 0 ? (
-        <p className="px-2 py-1.5 text-muted-foreground">{t('slashNoResults', { query: state.query })}</p>
+        <p className="px-3 py-1.5 text-muted-foreground">{t('slashNoResults', { query: state.query })}</p>
       ) : (
         <ul
           ref={listRef}
+          id={listId}
           role="listbox"
           aria-labelledby={`${listId}-label`}
           className="max-h-64 overflow-y-auto"
@@ -159,12 +166,13 @@ export function SlashMenu({
           {state.items.map((item, index) => (
             <li
               key={item.id}
+              id={`${listId}-${index}`}
               role="option"
               aria-selected={index === state.index}
               data-index={index}
               className={cn(
-                'cursor-pointer px-2 py-1.5',
-                index === state.index ? 'bg-secondary text-secondary-foreground' : 'hover:bg-secondary',
+                'flex min-h-9 cursor-pointer items-center px-3 py-1 max-lg:min-h-11',
+                index === state.index ? 'bg-foreground text-background' : 'hover:bg-secondary',
               )}
               onMouseEnter={() => onHover(index)}
               onMouseDown={(event) => {
