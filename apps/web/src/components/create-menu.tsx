@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
-import { buttonVariants } from '@/components/ui/button';
+import { Icon } from '@/components/icons';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import {
@@ -42,10 +42,10 @@ export function CreateMenu({ spaces, canCreateSpace }: { spaces: MenuSpace[]; ca
     <DetailsMenu className="relative shrink-0">
       <summary
         aria-label={t('create')}
-        className={cn(buttonVariants({ size: 'sm' }), 'cursor-pointer list-none whitespace-nowrap max-lg:h-10')}
+        className="flex h-10 cursor-pointer list-none items-center gap-2 whitespace-nowrap border border-white px-3.5 font-semibold hover:bg-white hover:text-[#0a0a0a] max-sm:size-11 max-sm:justify-center max-sm:px-0"
       >
-        <span aria-hidden>+</span>
-        <span className="hidden @min-[44rem]:inline">{t('create')}</span>
+        <Icon name="plus" />
+        <span className="hidden @min-[40rem]:inline">{t('create')}</span>
       </summary>
       <div className={cn(menuPanel, 'right-0 w-64')}>
         {here ? (

@@ -9,7 +9,7 @@ import type { TokenFormState } from './actions';
 import { CopyBlock } from '@/components/copy-block';
 import { Alert } from '@/components/ui/card';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Field, Input, Label, Select } from '@/components/ui/field';
+import { Field, Input, Select } from '@/components/ui/field';
 import { MAX_MEMBER_TOKEN_DAYS, SCOPE_PRESETS, scopeKey } from '@/lib/scopes';
 import type { AgentScope, ScopePreset } from '@/lib/scopes';
 
@@ -58,11 +58,11 @@ export function TokenForm({
         <Alert tone="success" className="grid gap-2">
           <p className="font-medium">{t('secretHeading')}</p>
           <CopyBlock code={state.issuedToken} label={state.issuedName} wrap />
-          <p className="text-xs text-muted-foreground">{t('secretWarning')}</p>
-          <p className="text-xs">
+          <p className="text-sm text-muted-foreground">{t('secretWarning')}</p>
+          <p className="text-sm">
             {t.rich('nextSteps', { code: (chunks) => <code className="font-mono">{chunks}</code> })}
           </p>
-          <Link href="/connect" className={buttonVariants({ variant: 'outline', size: 'sm', className: 'justify-self-start max-lg:h-11' })}>
+          <Link href="/connect" className={buttonVariants({ variant: 'outline', size: 'sm', className: 'justify-self-start' })}>
             {t('nextConnect')}
           </Link>
         </Alert>
@@ -79,12 +79,13 @@ export function TokenForm({
       {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
 
       <form action={action} className="grid gap-5">
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">{t('scopes')}</legend>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">{t('scopes')}</legend>
+          <div className="options">
           {choices.map((choice) => (
             <label
               key={choice}
-              className="flex min-h-11 items-start gap-3 rounded-(--radius-base) border border-border px-3 py-2.5 text-sm has-checked:border-primary has-checked:bg-secondary"
+              className="option"
             >
               <input
                 type="radio"
@@ -92,16 +93,16 @@ export function TokenForm({
                 value={choice}
                 checked={access === choice}
                 onChange={() => choose(choice)}
-                className="mt-0.5 size-4 shrink-0"
+                className="mt-1 size-4 shrink-0"
               />
               <span className="grid gap-0.5">
-                <span className="font-medium">{t(`access_${choice}`)}</span>
-                <span className="text-xs text-muted-foreground">{t(`access_${choice}_hint`)}</span>
+                <span className="option-name">{t(`access_${choice}`)}</span>
+                <span className="text-sm text-muted-foreground">{t(`access_${choice}_hint`)}</span>
               </span>
             </label>
           ))}
           {access === 'custom' ? (
-            <div className="grid gap-1 pl-3">
+            <div className="grid gap-1 bg-muted py-2 pl-11 pr-4">
               {scopes.map((scope) => (
                 <label key={scope} className="flex min-h-9 items-start gap-3 py-1.5 text-sm max-lg:min-h-11">
                   <input
@@ -115,7 +116,7 @@ export function TokenForm({
                     className="mt-0.5 size-4 shrink-0"
                   />
                   <span>
-                    {t(scopeKey(scope))} <code className="font-mono text-xs text-muted-foreground">{scope}</code>
+                    {t(scopeKey(scope))} <code className="font-mono text-sm text-muted-foreground">{scope}</code>
                   </span>
                 </label>
               ))}
@@ -123,6 +124,38 @@ export function TokenForm({
           ) : (
             offered(access).map((scope) => <input key={scope} type="hidden" name="scopes" value={scope} />)
           )}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">{t('spaceAccess')}</legend>
+          <div className="options">
+            {(['all', 'selected'] as const).map((choice) => (
+              <label key={choice} className="option">
+                <input
+                  type="radio"
+                  name="spaceAccess"
+                  value={choice}
+                  checked={spaceAccess === choice}
+                  onChange={() => setSpaceAccess(choice)}
+                  disabled={choice === 'selected' && spaces.length === 0}
+                  className="mt-1 size-4 shrink-0"
+                />
+                <span className="option-name">{t(choice === 'all' ? 'spaceAccessAll' : 'spaceAccessSelected')}</span>
+              </label>
+            ))}
+            {spaceAccess === 'selected' ? (
+              <div className="flex max-h-72 flex-wrap gap-x-5 gap-y-1 overflow-y-auto bg-muted py-2 pl-11 pr-4">
+                {spaces.map((space) => (
+                  <label key={space.id} className="flex min-h-9 items-center gap-2 max-lg:min-h-11">
+                    <input type="checkbox" name="spaceIds" value={space.id} className="size-4 shrink-0" />
+                    <span>{space.name}</span>
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <p className="mt-2 max-w-[35rem] text-sm text-muted-foreground">{t('spaceAccessHint')}</p>
         </fieldset>
 
         <Field label={t('name')} htmlFor="name" hint={t('nameHint')}>
@@ -141,57 +174,6 @@ export function TokenForm({
             {isAdmin ? <option value="0">{t('expiryNever')}</option> : null}
           </Select>
         </Field>
-
-
-        <fieldset className="grid gap-2">
-          <legend className="text-sm font-medium">{t('spaceAccess')}</legend>
-          <div className="flex flex-wrap gap-4">
-            <div className="flex items-center gap-2">
-              <input
-                id="space-access-all"
-                type="radio"
-                name="spaceAccess"
-                value="all"
-                checked={spaceAccess === 'all'}
-                onChange={() => setSpaceAccess('all')}
-                className="size-4"
-              />
-              <Label htmlFor="space-access-all">{t('spaceAccessAll')}</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="space-access-selected"
-                type="radio"
-                name="spaceAccess"
-                value="selected"
-                checked={spaceAccess === 'selected'}
-                onChange={() => setSpaceAccess('selected')}
-                disabled={spaces.length === 0}
-                className="size-4"
-              />
-              <Label htmlFor="space-access-selected">{t('spaceAccessSelected')}</Label>
-            </div>
-          </div>
-          {spaceAccess === 'selected' ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {spaces.map((space) => (
-                <div key={space.id} className="flex items-center gap-2">
-                  <input
-                    id={`space-${space.id}`}
-                    type="checkbox"
-                    name="spaceIds"
-                    value={space.id}
-                    className="size-4"
-                  />
-                  <Label htmlFor={`space-${space.id}`}>
-                    {space.name} <span className="font-mono text-xs text-muted-foreground">{space.key}</span>
-                  </Label>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <p className="text-xs text-muted-foreground">{t('spaceAccessHint')}</p>
-        </fieldset>
 
         <div>
           <Button type="submit" disabled={pending}>

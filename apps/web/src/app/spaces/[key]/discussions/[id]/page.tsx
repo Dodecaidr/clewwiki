@@ -1,17 +1,19 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getLocale, getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ComposeMessage, DeleteDiscussionButton, ResolveForm } from './thread-forms';
+import { PageHead } from '@/components/page-head';
 import { ActorName } from '@/components/actor-name';
 import { MentionText } from '@/components/mentions/mention-text';
 import { MentionHint } from '@/components/mention-hint';
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import { isLocale } from '@/i18n/locale';
 import type { Locale } from '@/i18n/locale';
-import { buttonVariants } from '@/components/ui/button';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Mark } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { listDiscussionCalls } from '@/lib/discussions/calls';
 import { decisionsParentTemplate } from '@/lib/discussions/decision-page';
@@ -20,7 +22,7 @@ import { wasClosedForInactivity } from '@/lib/discussions/service';
 import { canCommentSpace, canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { spaceDiscussionsHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 import { findPage, findSpaceById } from '@/lib/spaces/visibility';
 import { findDiscussionThread } from '@/lib/spaces/guards';
 
@@ -75,7 +77,7 @@ export default async function DiscussionThreadPage({ params }: Props) {
   }
 
   const t = await getTranslations('discussions');
-  const format = await getFormatter();
+  const when = await getWhen();
   const active = await getLocale();
   const locale: Locale = isLocale(active) ? active : 'en';
   const policy = readDiscussionPolicy(space.settings);
@@ -100,168 +102,122 @@ export default async function DiscussionThreadPage({ params }: Props) {
       ? (await listDiscussionCalls(session.workspace.id, thread.discussion.id)).filter((call) => !call.answered)
       : [];
 
+  const isOpen = thread.discussion.status === 'open';
+  const voices = [...new Set(thread.messages.map((message) => message.authorLabel))];
+
   return (
-    <article className="grid gap-6">
-      <header className="grid gap-3 border-b border-border pb-5">
-        <Breadcrumbs
-          label={t('breadcrumbLabel')}
-          items={[
-            { label: space.name, href: spaceHref(space.key) },
-            { label: t('title'), href: spaceDiscussionsHref(space.key) },
-            { label: thread.discussion.title },
-          ]}
-        />
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{thread.discussion.title}</h1>
-          <span
-            className={`rounded-(--radius-base) border px-2 py-0.5 text-xs ${
-              thread.discussion.status === 'open'
-                ? 'border-primary text-foreground'
-                : 'border-border text-muted-foreground'
-            }`}
-          >
-            {thread.discussion.status === 'open' ? t('statusOpen') : t('statusResolved')}
-          </span>
-        </div>
-
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-          <div className="flex gap-1">
-            <dt>{t('openedByLabel')}:</dt>
-            <dd className="font-medium text-foreground">{thread.discussion.openedByLabel}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('openedAtLabel')}:</dt>
-            <dd>{formatDateTime(format, thread.discussion.createdAt)}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>{t('messagesLabel')}:</dt>
-            <dd>{thread.discussion.messageCount}</dd>
-          </div>
-          {about ? (
-            <div className="flex gap-1">
-              <dt>{t('aboutLabel')}:</dt>
-              <dd>
-                <Link
-                  href={spacePageHref(space.key, about.id)}
-                  className="font-medium text-foreground underline underline-offset-2"
-                >
-                  {about.title}
-                </Link>
-                {thread.discussion.sectionId ? ` · ${thread.discussion.sectionId}` : ''}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-
-        <p className="rounded-(--radius-base) border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-          {thread.discussion.status === 'open'
-            ? t('closesAt', { at: formatDateTime(format, thread.discussion.expiresAt) ?? '—' })
-            : t('deletedAt', { at: formatDateTime(format, thread.discussion.expiresAt) ?? '—' })}
-          {' · '}
-          {t('noLiveUpdates')}
-        </p>
-
-        {waitingFor.length > 0 ? (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span className="text-muted-foreground">{t('waitingFor')}</span>
-            {waitingFor.map((call) => (
-              <span key={`${call.type}-${call.id}`}>
-                <ActorName type={call.type} id={call.id}>
-                  {call.label}
-                </ActorName>
-                {call.seen === null ? null : (
-                  <span className="text-muted-foreground"> · {t(call.seen ? 'callSeen' : 'callNotSeen')}</span>
-                )}
-              </span>
-            ))}
+    <article>
+      <PageHead
+        title={thread.discussion.title}
+        size={thread.discussion.title.length > 32 ? 'h1s' : 'h1m'}
+        crumbsLabel={t('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: t('title'), href: spaceDiscussionsHref(space.key) },
+          { label: thread.discussion.title },
+        ]}
+        actions={mayDelete ? <DeleteDiscussionButton discussionId={thread.discussion.id} /> : null}
+      >
+        <div className="mt-4 grid gap-2 text-base text-muted-foreground">
+          <p>
+            <strong className="text-foreground">{isOpen ? t('statusOpen') : t('statusResolved')}.</strong>{' '}
+            {t(isOpen ? 'closesAt' : 'deletedAt', {
+              at: thread.discussion.expiresAt ? when(thread.discussion.expiresAt, { dayOnly: true }) : '—',
+            })}
           </p>
-        ) : null}
+          {about ? (
+            <p>
+              {t('aboutLabel')}:{' '}
+              <Link href={spacePageHref(space.key, about.id)} className="tlink text-foreground">
+                {about.title}
+              </Link>
+              {thread.discussion.sectionId ? `, ${thread.discussion.sectionId}` : ''}
+            </p>
+          ) : null}
+        </div>
+      </PageHead>
 
-        {closedIdle ? <Alert tone="info">{t('closedForInactivityNote')}</Alert> : null}
+      {closedIdle ? (
+        <Alert tone="info" className="mb-6">
+          {t('closedForInactivityNote')}
+        </Alert>
+      ) : null}
 
-        {decisionPage ? (
-          <Alert tone="success">
-            {t('decisionWritten')}{' '}
-            <Link
-              href={spacePageHref(space.key, decisionPage.id)}
-              className="underline underline-offset-2"
-            >
-              {decisionPage.title}
-            </Link>
-          </Alert>
-        ) : null}
-      </header>
+      {decisionPage ? (
+        <Alert tone="success" className="mb-6">
+          {t('decisionWritten')}{' '}
+          <Link href={spacePageHref(space.key, decisionPage.id)} className="tlink">
+            {decisionPage.title}
+          </Link>
+        </Alert>
+      ) : null}
 
-      <ul className="grid gap-3">
-        {thread.messages.map((message) => (
-          <li key={message.id}>
-            <Card>
-              <CardBody className="grid gap-2">
-                <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="rounded-(--radius-base) border border-border px-2 py-0.5 font-medium text-foreground">
-                    <ActorName type={message.authorType} id={message.authorId}>
-                      {message.authorLabel}
+      <Section
+        titleId="messages"
+        title={t('messagesHeading', { count: thread.discussion.messageCount })}
+        note={
+          <>
+            <p>{voices.join(', ')}</p>
+            {isOpen ? <p>{t('noLiveUpdates')}</p> : null}
+            {waitingFor.length > 0 ? (
+              <div>
+                <p>{t('waitingFor')}</p>
+                {waitingFor.map((call) => (
+                  <p key={`${call.type}-${call.id}`} className="text-foreground">
+                    <ActorName type={call.type} id={call.id}>
+                      {call.label}
                     </ActorName>
-                  </span>
-                  <span className="rounded-(--radius-base) bg-secondary px-2 py-0.5">
-                    {message.authorType === 'agent' ? t('badgeAgent') : t('badgePerson')}
-                  </span>
-                  <span>{formatDateTime(format, message.createdAt)}</span>
-                </p>
-                {/* Somebody else's words, shown as their words. Never rendered
-                    as Markdown and never folded into a page. */}
-                <p className="whitespace-pre-wrap text-sm">
-                  <MentionText text={message.body} />
-                </p>
-              </CardBody>
-            </Card>
-          </li>
-        ))}
-      </ul>
-
-      {thread.discussion.status === 'open' && space.archivedAt === null && canCommentSpace(session, space.id) ? (
-        <>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('replyHeading')}</CardTitle>
-            </CardHeader>
-            <CardBody>
-              <div className="grid gap-3">
-                <ComposeMessage discussionId={thread.discussion.id} />
-                <MentionHint />
+                    {call.seen === null ? null : (
+                      <span className="text-muted-foreground">, {t(call.seen ? 'callSeen' : 'callNotSeen')}</span>
+                    )}
+                  </p>
+                ))}
               </div>
-            </CardBody>
-          </Card>
+            ) : null}
+          </>
+        }
+      >
+        <ul className="grid gap-6">
+          {thread.messages.map((message) => (
+            <li key={message.id} className="grid grid-cols-[1.375rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <Mark type={message.authorType} name={message.authorLabel} />
+              <p className="text-sm text-muted-foreground">
+                <ActorName type={message.authorType} id={message.authorId} className="font-semibold text-foreground">
+                  {message.authorLabel}
+                </ActorName>
+                , <When at={message.createdAt} />
+              </p>
+              {/* Somebody else's words, shown as their words. Never rendered
+                  as Markdown and never folded into a page. */}
+              <p className="col-start-2 max-w-[44rem] text-lg leading-normal whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <MentionText text={message.body} />
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      {isOpen && space.archivedAt === null && canCommentSpace(session, space.id) ? (
+        <>
+          <Section titleId="reply" title={t('replyHeading')}>
+            <div className="grid gap-3">
+              <ComposeMessage discussionId={thread.discussion.id} />
+              <MentionHint />
+            </div>
+          </Section>
 
           {/* Resolving writes a page, which taking part in a thread does not allow. */}
           {canWriteSpace(session, space.id) ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('resolveHeading')}</CardTitle>
-              </CardHeader>
-              <CardBody>
-                <ResolveForm
-                  discussionId={thread.discussion.id}
-                  title={thread.discussion.title}
-                  decisionsParentTitle={
-                    decisionsParent?.title ?? decisionsParentTemplate(locale).title
-                  }
-                />
-              </CardBody>
-            </Card>
+            <Section titleId="resolve" title={t('resolveHeading')} note={<p>{t('resolveNote')}</p>}>
+              <ResolveForm
+                discussionId={thread.discussion.id}
+                title={thread.discussion.title}
+                decisionsParentTitle={decisionsParent?.title ?? decisionsParentTemplate(locale).title}
+              />
+            </Section>
           ) : null}
         </>
       ) : null}
-
-      <div className="flex flex-wrap items-center gap-4">
-        <Link
-          href={spaceDiscussionsHref(space.key)}
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-        >
-          {t('backToList')}
-        </Link>
-        {mayDelete ? <DeleteDiscussionButton discussionId={thread.discussion.id} /> : null}
-      </div>
     </article>
   );
 }

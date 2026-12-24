@@ -4,6 +4,8 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { OPEN_SIDEBAR } from '@/components/header-nav';
+import { Icon } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 /**
@@ -13,13 +15,11 @@ import { cn } from '@/lib/utils';
  */
 export function SpaceSidebar({
   title,
-  openLabel,
   closeLabel,
   head,
   children,
 }: {
   title: string;
-  openLabel: string;
   closeLabel: string;
   head: ReactNode;
   children: ReactNode;
@@ -28,7 +28,18 @@ export function SpaceSidebar({
   const pathname = usePathname();
   const [openedAt, setOpenedAt] = useState(pathname);
   const drawer = useRef<HTMLElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+
+  // The ☰ of the bar asks for it: the button is there, the drawer is here.
+  useEffect(() => {
+    const onOpen = () => {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setOpenedAt(window.location.pathname);
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_SIDEBAR, onOpen);
+    return () => window.removeEventListener(OPEN_SIDEBAR, onOpen);
+  }, []);
 
   // Following a link leaves the drawer behind.
   if (open && openedAt !== pathname) setOpen(false);
@@ -77,21 +88,7 @@ export function SpaceSidebar({
 
   return (
     <>
-      <button
-        ref={opener}
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
-          setOpenedAt(pathname);
-          setOpen(true);
-        }}
-        className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-(--radius-base) border border-border px-3 text-left text-sm hover:bg-secondary lg:hidden"
-      >
-        <span aria-hidden>☰</span>
-        <span className="min-w-0 truncate font-medium">{title}</span>
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{openLabel}</span>
-      </button>
-      {open ? <div aria-hidden className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={() => setOpen(false)} /> : null}
+      {open ? <div aria-hidden className="fixed inset-0 z-40 bg-black/55 lg:hidden" onClick={() => setOpen(false)} /> : null}
       <aside
         ref={drawer}
         tabIndex={-1}
@@ -99,9 +96,9 @@ export function SpaceSidebar({
         aria-modal={open ? true : undefined}
         aria-label={title}
         className={cn(
-          'min-w-0 flex-col gap-3 outline-none lg:sticky lg:top-4 lg:flex lg:max-h-[calc(100dvh-2rem)] lg:self-start',
+          'min-w-0 flex-col gap-4 outline-none lg:sticky lg:top-0 lg:flex lg:max-h-dvh lg:self-start lg:px-6 lg:pb-4 lg:pt-6',
           open
-            ? 'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:flex max-lg:w-[min(22rem,90vw)] max-lg:border-r max-lg:border-border max-lg:bg-background max-lg:p-4'
+            ? 'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:flex max-lg:w-[min(22rem,90vw)] max-lg:border-r-2 max-lg:border-foreground max-lg:bg-background max-lg:p-4'
             : 'max-lg:hidden',
         )}
       >
@@ -111,12 +108,12 @@ export function SpaceSidebar({
             type="button"
             aria-label={closeLabel}
             onClick={() => setOpen(false)}
-            className="flex size-11 shrink-0 items-center justify-center rounded-(--radius-base) hover:bg-secondary lg:hidden"
+            className="flex size-11 shrink-0 items-center justify-center hover:bg-secondary lg:hidden"
           >
-            <span aria-hidden>✕</span>
+            <Icon name="close" className="size-5" />
           </button>
         </div>
-        <div data-tree-scroll className="grid min-h-0 content-start gap-3 overflow-y-auto overscroll-contain">
+        <div data-tree-scroll className="tree-scroll grid min-h-0 auto-rows-max content-start gap-4 overflow-y-auto overscroll-contain">
           {children}
         </div>
       </aside>

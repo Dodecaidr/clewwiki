@@ -3,7 +3,9 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { CreateSpaceForm } from './create-space-form';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { mayCreateSpaces } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
@@ -23,22 +25,14 @@ export default async function NewSpacePage() {
   const t = await getTranslations('spaces');
 
   return (
-    <div className="mx-auto grid w-full max-w-2xl gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
-        <p className="text-sm text-muted-foreground">{t('createIntro')}</p>
-      </div>
+    <div className="grid gap-6">
+      <PageHead title={t('createTitle')} lead={t('createIntro')} />
       {!mayCreateSpaces(session) ? (
         <Alert tone="info">{t('createNotAllowed')}</Alert>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('createHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <CreateSpaceForm />
-          </CardBody>
-        </Card>
+        <Section title={t('createHeading')}>
+          <CreateSpaceForm />
+        </Section>
       )}
     </div>
   );

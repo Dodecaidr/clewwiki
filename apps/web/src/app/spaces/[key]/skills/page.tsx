@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { CopyBlock } from '@/components/copy-block';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { getAuthBaseUrl } from '@/lib/env';
@@ -14,8 +15,8 @@ import { buildSkillsInstallCommand } from '@/lib/skills/install';
 import { inspectSkillFile } from '@/lib/skills/inspect';
 import { skillMarkdown } from '@/lib/skills/serialize';
 import { listSkills, listSkillsWithPrograms, listSkillTags } from '@/lib/skills/service';
-import { newSpaceSkillHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { newSpaceSkillHref, spaceHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
+import { getWhen } from '@/lib/when';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +44,7 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
   }
 
   const t = await getTranslations('skills');
-  const format = await getFormatter();
+  const when = await getWhen();
 
   const tag = (await searchParams).tag?.trim().toLowerCase() || undefined;
   const [entries, tags] = await Promise.all([
@@ -65,126 +66,79 @@ export default async function SpaceSkillsPage({ params, searchParams }: Props) {
     spaceKey: space.key,
   });
 
+  const mayWrite = space.archivedAt === null && canWriteSpace(session, space.id);
+
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-        </div>
-        {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Link href={`${newSpaceSkillHref(space.key)}/upload`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              {t('upload')}
+    <div>
+      <PageHead
+        title={t('title')}
+        crumbsLabel={t('title')}
+        crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]}
+        actions={
+          mayWrite ? (
+            <>
+              <Link href={newSpaceSkillHref(space.key)} className={buttonVariants({ size: 'sm' })}>
+                {t('new')}
+              </Link>
+              <Link href={`${newSpaceSkillHref(space.key)}/upload`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {t('upload')}
+              </Link>
+            </>
+          ) : null
+        }
+        lead={t('intro')}
+      />
+
+      <Section title={t('listHeading', { count: entries.length })} titleId="skills-list">
+        {tags.length > 0 ? (
+          <nav aria-label={t('tagsLabel')} className="seg mb-3">
+            <Link href={spaceSkillsHref(space.key)} aria-current={tag ? undefined : 'true'}>
+              {t('tagAll')}
             </Link>
-            <Link href={newSpaceSkillHref(space.key)} className={buttonVariants({ size: 'sm' })}>
-              {t('new')}
+            {tags.map((entry) => (
+              <Link key={entry} href={`${spaceSkillsHref(space.key)}?tag=${encodeURIComponent(entry)}`} aria-current={tag === entry ? 'true' : undefined}>
+                {entry}
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+        {entries.length === 0 ? (
+          <div className="grid justify-items-start gap-4">
+            <p className="text-muted-foreground">{tag ? t('emptyForTag', { tag }) : t('empty')}</p>
+            <Link href="/guide#rules-and-skills" className="tlink text-sm">
+              {t('whatIsThis')}
             </Link>
           </div>
+        ) : (
+          <ul className="rows">
+            {entries.map((skill) => (
+              <li key={skill.slug} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <Link href={spaceSkillHref(space.key, skill.slug)} className="row-title cover">
+                    {skill.name}
+                  </Link>
+                  <p className="text-sm text-muted-foreground">
+                    {skill.description} {skill.tags.length > 0 ? <span className="font-mono">{skill.tags.join(' ')}</span> : null}
+                  </p>
+                  {toRead.has(skill.slug) ? <p className="text-sm font-semibold">{t('readFirst')}</p> : null}
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  {skill.version ? `${skill.version}, ` : ''}
+                  {when(skill.updatedAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
-
-      {tags.length > 0 ? (
-        <nav aria-label={t('tagsLabel')} className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-muted-foreground">{t('tagsLabel')}:</span>
-          <Link
-            href={spaceSkillsHref(space.key)}
-            aria-current={tag ? undefined : 'true'}
-            className={`rounded-(--radius-base) border px-2 py-0.5 ${
-              tag ? 'border-border hover:bg-secondary' : 'border-primary bg-primary text-primary-foreground'
-            }`}
-          >
-            {t('tagAll')}
-          </Link>
-          {tags.map((entry) => (
-            <Link
-              key={entry}
-              href={`${spaceSkillsHref(space.key)}?tag=${encodeURIComponent(entry)}`}
-              aria-current={tag === entry ? 'true' : undefined}
-              className={`rounded-(--radius-base) border px-2 py-0.5 font-mono ${
-                tag === entry
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border hover:bg-secondary'
-              }`}
-            >
-              {entry}
-            </Link>
-          ))}
-        </nav>
-      ) : null}
-
-      {entries.length === 0 ? (
-        <Card>
-          <CardBody className="grid justify-items-start gap-4 text-sm">
-            <p className="text-muted-foreground">{tag ? t('emptyForTag', { tag }) : t('empty')}</p>
-            <div className="flex flex-wrap items-center gap-4">
-              {space.archivedAt || !canWriteSpace(session, space.id) ? null : (
-                <Link href={newSpaceSkillHref(space.key)} className={buttonVariants({ size: 'sm' })}>
-                  {t('new')}
-                </Link>
-              )}
-              <Link
-                href="/guide#rules-and-skills"
-                className="text-sm underline underline-offset-2 hover:text-foreground"
-              >
-                {t('whatIsThis')}
-              </Link>
-            </div>
-          </CardBody>
-        </Card>
-      ) : (
-        <ul className="grid gap-3">
-          {entries.map((skill) => (
-            <li key={skill.slug}>
-              <Card>
-                <CardBody className="grid gap-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <Link
-                      href={spaceSkillHref(space.key, skill.slug)}
-                      className="text-base font-semibold underline-offset-2 hover:underline"
-                    >
-                      {skill.name}
-                    </Link>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {skill.slug}
-                      {skill.version ? ` · ${skill.version}` : ''}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">{skill.description}</p>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {toRead.has(skill.slug) ? (
-                      <span className="rounded-(--radius-base) border border-warning px-2 py-0.5 text-foreground">{t('readFirst')}</span>
-                    ) : null}
-                    {skill.tags.map((entry) => (
-                      <span
-                        key={entry}
-                        className="rounded-(--radius-base) border border-border px-2 py-0.5 font-mono"
-                      >
-                        {entry}
-                      </span>
-                    ))}
-                    <span>
-                      {t('updatedLabel')}: {formatDateTime(format, skill.updatedAt)}
-                    </span>
-                  </div>
-                </CardBody>
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
+      </Section>
 
       {entries.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('installHeading')}</CardTitle>
-            <CardDescription>{t('installIntro')}</CardDescription>
-          </CardHeader>
-          <CardBody className="grid gap-3">
-            {toRead.size > 0 ? <p className="text-sm">{t('readBeforeAll', { count: toRead.size })}</p> : null}
+        <Section title={t('installHeading')} titleId="skills-install" note={<p>{t('installIntro')}</p>}>
+          <div className="grid gap-4">
+            {toRead.size > 0 ? <p className="font-semibold">{t('readBeforeAll', { count: toRead.size })}</p> : null}
             <CopyBlock code={installCommand} wrap />
-          </CardBody>
-        </Card>
+          </div>
+        </Section>
       ) : null}
     </div>
   );

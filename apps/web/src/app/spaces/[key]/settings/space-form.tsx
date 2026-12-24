@@ -61,9 +61,9 @@ export function SpaceDetailsForm({
           name="description"
           maxLength={2000}
           defaultValue={initial.description}
-          className={cn('min-h-28 w-full rounded-(--radius-base) border border-input bg-card p-3 text-sm')}
+          className={cn('min-h-28 w-full border border-input bg-card p-3 text-sm')}
         />
-        <p className="text-xs text-muted-foreground">{t('descriptionHint')}</p>
+        <p className="text-sm text-muted-foreground">{t('descriptionHint')}</p>
       </div>
 
       <Field label={t('homePage')} htmlFor="space-home" hint={t('homePageHint')}>

@@ -3,9 +3,11 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTimeZone, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { ActorName } from '@/components/actor-name';
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { Button } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import {
   HISTORY_PAGE_SIZE,
@@ -17,12 +19,14 @@ import type { HistoryEntry } from '@/lib/reviews/service';
 import { dayKey, groupHistory } from '@/lib/reviews/timeline';
 import { getSessionContext } from '@/lib/session';
 import {
+  spaceHref,
   spacePageChangesHref,
   spacePageHistoryHref,
   spacePageHref,
   spacePageVersionHref,
 } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 import { assertSameWorkspace } from '@/lib/workspace';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -34,7 +38,7 @@ type Props = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const link = 'underline underline-offset-2';
+const link = 'tlink';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('reviews');
@@ -49,7 +53,7 @@ function LineCount({ added, removed, label }: { added: number | null; removed: n
   // A move or a new title changes no lines, and says so in its own words.
   if (added === null || removed === null || added + removed === 0) return null;
   return (
-    <span className="font-mono text-xs tabular-nums" title={label}>
+    <span className="font-mono text-sm tabular-nums" title={label}>
       <span aria-hidden>
         <span className="text-success">+{added}</span> <span className="text-destructive">−{removed}</span>
       </span>
@@ -58,9 +62,7 @@ function LineCount({ added, removed, label }: { added: number | null; removed: n
   );
 }
 
-const Chip = ({ children }: { children: React.ReactNode }) => (
-  <span className="rounded-full border border-border px-2 py-px text-xs text-muted-foreground">{children}</span>
-);
+const Chip = ({ children }: { children: React.ReactNode }) => <span className="text-sm text-muted-foreground">{children}</span>;
 
 /**
  * Every version of a page, by day: who wrote it, how much changed and why, with
@@ -90,6 +92,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
     listPageHistory(session.workspace.id, page.id, { before, limit: show }),
     getPageReviewState(session.workspace.id, page.id),
   ]);
+  const [ts, when] = await Promise.all([getTranslations('spaces'), getWhen()]);
   const { entries } = history;
   const days = groupHistory(entries, timeZone);
   const now = new Date();
@@ -134,10 +137,10 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
   const row = (entry: HistoryEntry) => {
     const made = origin(entry);
     return (
-      <div key={entry.version} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 py-2.5 text-sm sm:px-4">
+      <div key={entry.version} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-b border-border py-3">
         <span className="flex items-start gap-1">
           {(['from', 'to'] as const).map((name) => (
-            <label key={name} className="grid size-7 cursor-pointer max-sm:size-9 place-items-center rounded-full hover:bg-secondary">
+            <label key={name} className="grid size-7 cursor-pointer max-sm:size-9 place-items-center hover:bg-secondary">
               <input
                 type="radio"
                 name={name}
@@ -151,7 +154,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
         </span>
         <div className="grid min-w-0 gap-1">
           <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-medium tabular-nums">{t('versionShort', { version: entry.version })}</span>
+            <span className="font-semibold tabular-nums">{t('versionShort', { version: entry.version })}</span>
             <span className="min-w-0 break-words">
               <ActorName type={entry.author.type} id={entry.author.id}>
                 {authorOf(entry)}
@@ -163,7 +166,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
             <time
               dateTime={entry.createdAt.toISOString()}
               title={formatDateTime(format, entry.createdAt) ?? undefined}
-              className="text-xs text-muted-foreground"
+              className="text-sm text-muted-foreground"
             >
               {time(entry.createdAt)}
             </time>
@@ -178,7 +181,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
               status={entry.status}
               label={entry.status === 'none' ? '' : t(`status.${entry.status}`)}
             />
-            <span className="flex gap-3 text-xs sm:ml-auto">
+            <span className="flex gap-3 text-sm sm:ml-auto">
               <Link
                 href={spacePageChangesHref(space.key, page.id, { from: entry.version - 1, to: entry.version })}
                 className={link}
@@ -192,7 +195,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
           </div>
           {entry.note ? <p className="break-words">{entry.note}</p> : null}
           {entry.movedFrom && entry.path ? (
-            <p className="break-all font-mono text-xs text-muted-foreground">
+            <p className="break-all font-mono text-sm text-muted-foreground">
               {t('movedFromTo', { from: entry.movedFrom, to: entry.path })}
             </p>
           ) : null}
@@ -209,13 +212,13 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
     const removed = counted ? group.reduce((sum, entry) => sum + (entry.removed ?? 0), 0) : null;
     return (
       <details key={last.version} open={group.some((entry) => entry.version === newest || entry.version === defaultFrom)}>
-        <summary className="cursor-pointer px-3 py-2.5 text-sm hover:bg-secondary/60 sm:px-4">
+        <summary className="cursor-pointer border-b border-border py-3 hover:bg-secondary">
           <span className="ml-1 inline-flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-x-3 gap-y-1 align-middle">
-            <span className="font-medium tabular-nums">
+            <span className="font-semibold tabular-nums">
               {t('runTitle', { count: group.length, from: first.version, to: last.version })}
             </span>
             <span>{authorOf(last)}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-sm text-muted-foreground">
               {time(first.createdAt) === time(last.createdAt)
                 ? time(last.createdAt)
                 : `${time(first.createdAt)}–${time(last.createdAt)}`}
@@ -223,8 +226,8 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
             <LineCount added={added} removed={removed} label={t('linesChanged', { added: added ?? 0, removed: removed ?? 0 })} />
           </span>
         </summary>
-        <div className="border-t border-border bg-muted/40">
-          <p className="px-4 pt-2 text-xs">
+        <div className="border-l-2 border-foreground pl-3">
+          <p className="py-2 text-sm">
             <Link
               href={spacePageChangesHref(space.key, page.id, { from: first.version - 1, to: last.version })}
               className={link}
@@ -232,35 +235,38 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
               {t('runCompare')}: {t('versionRange', { from: first.version - 1, to: last.version })}
             </Link>
           </p>
-          <div className="divide-y divide-border">{group.map(row)}</div>
+          <div>{group.map(row)}</div>
         </div>
       </details>
     );
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <p className="text-xs text-muted-foreground">
-          <Link href={spacePageHref(space.key, page.id)} className={link}>
-            {page.title}
-          </Link>
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('historyTitle')}</h1>
+    <div>
+      <PageHead
+        title={t('historyTitle')}
+        size="h1m"
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: page.title, href: spacePageHref(space.key, page.id) },
+          { label: t('historyTitle') },
+        ]}
+        lead={entries.length > 1 ? t('historyIntro') : undefined}
+      >
         {state.pending ? (
-          <p className="text-sm">
-            <Link href={spacePageChangesHref(space.key, page.id)} className={link}>
+          <p className="mt-4">
+            <Link href={spacePageChangesHref(space.key, page.id)} className="alink">
               {t('pendingBanner', { count: state.pendingRevisions.length })}
             </Link>
           </p>
         ) : null}
-        {entries.length > 1 ? <p className="text-sm text-muted-foreground">{t('historyIntro')}</p> : null}
-      </div>
+      </PageHead>
 
-      <form action={spacePageChangesHref(space.key, page.id)} className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      <form action={spacePageChangesHref(space.key, page.id)} className="grid grid-cols-[minmax(0,1fr)] gap-8">
         {entries.length > 1 ? (
           <div className="sticky top-0 z-10 flex items-center gap-4 border-b border-border bg-background py-2">
-            <span aria-hidden className="flex gap-1 pl-3 text-xs text-muted-foreground sm:pl-4">
+            <span aria-hidden className="flex gap-1 text-sm text-muted-foreground">
               <span>{t('columnFrom')}</span>→<span>{t('columnTo')}</span>
             </span>
             <Button type="submit" size="sm">
@@ -270,8 +276,8 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
         ) : null}
         {days.map((day) => (
           <section key={day.day} className="grid grid-cols-[minmax(0,1fr)] gap-2">
-            <h2 className="text-sm font-semibold">{dayTitle(day.day, day.first)}</h2>
-            <div className="divide-y divide-border overflow-hidden rounded-(--radius-base) border border-border bg-card">
+            <h2 className="sec-title">{dayTitle(day.day, day.first)}</h2>
+            <div className="border-t-2 border-foreground">
               {day.groups.map((group) => (group.length > 1 ? run(group) : row(group[0]!)))}
             </div>
           </section>
@@ -279,7 +285,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
       </form>
 
       {history.more || before !== undefined ? (
-        <p className="flex flex-wrap gap-4 text-sm">
+        <p className="mt-6 flex flex-wrap gap-4 text-sm">
           {history.more ? (
             <Link href={moreHref} scroll={false} className={link}>
               {t('showMore')}
@@ -294,37 +300,27 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
       ) : null}
 
       {state.reviews.length > 0 ? (
-        <section className="grid gap-2">
-          <h2 className="text-sm font-semibold">{t('decisionsHeading')}</h2>
-          <ul className="grid gap-2 text-sm">
+        <Section className="mt-12" title={t('decisionsHeading')}>
+          <ul className="rows">
             {state.reviews.map((review) => (
-              <li key={review.id} className="grid gap-0.5">
-                <span>
-                  <Link
-                    href={spacePageChangesHref(space.key, page.id, {
-                      from: review.fromVersion,
-                      to: review.toVersion,
-                    })}
-                    className={link}
-                  >
-                    {t('versionRange', { from: review.fromVersion, to: review.toVersion })}
-                  </Link>
-                  {' — '}
-                  {review.decision === 'accepted'
-                    ? t('decisionAcceptedBy', { name: review.reviewerLabel })
-                    : t('decisionRevertedBy', { name: review.reviewerLabel })}
-                  <span className="text-muted-foreground">
-                    {' · '}
-                    {formatDateTime(format, review.createdAt)}
+              <li key={review.id} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <span>
+                    {review.decision === 'accepted'
+                      ? t('decisionAcceptedBy', { name: review.reviewerLabel })
+                      : t('decisionRevertedBy', { name: review.reviewerLabel })}
+                    ,{' '}
+                    <Link href={spacePageChangesHref(space.key, page.id, { from: review.fromVersion, to: review.toVersion })} className={link}>
+                      {t('versionRange', { from: review.fromVersion, to: review.toVersion })}
+                    </Link>
                   </span>
-                </span>
-                {review.note ? (
-                  <span className="whitespace-pre-wrap text-muted-foreground">{review.note}</span>
-                ) : null}
+                  {review.note ? <span className="whitespace-pre-wrap text-muted-foreground">{review.note}</span> : null}
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">{when(review.createdAt)}</span>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ) : null}
     </div>
   );

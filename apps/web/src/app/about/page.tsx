@@ -1,7 +1,8 @@
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('about');
@@ -19,20 +20,14 @@ export default async function AboutPage() {
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('what')}</p>
-      </div>
+      <PageHead title={t('title')} lead={t('what')} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('authorHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody className="text-sm">
+      <Section title={t('authorHeading')}>
+        <div className="text-sm">
           <p>
             clewwiki — created by Dodecaidr (
             <a
-              className="underline underline-offset-2"
+              className="tlink"
               href="https://dodecaidr.pro"
               rel="noreferrer"
             >
@@ -40,17 +35,14 @@ export default async function AboutPage() {
             </a>
             )
           </p>
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('licenseHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody className="text-sm text-muted-foreground">
+      <Section title={t('licenseHeading')}>
+        <div className="text-sm text-muted-foreground">
           <p>{t('license')}</p>
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
     </div>
   );
 }

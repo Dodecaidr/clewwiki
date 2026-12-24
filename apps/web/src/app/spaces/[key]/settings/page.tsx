@@ -8,8 +8,10 @@ import { DiscussionSettingsForm } from './discussions-form';
 import { RepositoryForm } from './repository-form';
 import { RulesForm } from './rules-form';
 import { SpaceDetailsForm } from './space-form';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Alert } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
 import { getPageTree } from '@/lib/pages/service';
@@ -17,7 +19,7 @@ import { readRepositorySettings } from '@/lib/repository/settings';
 import { canManageSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { flattenTree } from '@/lib/spaces/tree';
-import { spaceImportHref } from '@/lib/spaces/urls';
+import { spaceHref, spaceImportHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 import { SpaceAccessForm } from './access-form';
 import { listSpaceMembers, listWorkspacePeople } from '@/lib/spaces/visibility';
@@ -58,7 +60,7 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
   if (!canManageSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('settingsTitle')}</h1>
+        <PageHead title={t('settingsTitle')} />
         <Alert tone="info">{t('adminOnly')}</Alert>
       </div>
     );
@@ -76,148 +78,104 @@ export default async function SpaceSettingsPage({ params }: { params: Promise<{ 
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('settingsTitle')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('keyFixed', { key: space.key })}
-        </p>
-      </div>
+      <PageHead
+        title={t('settingsTitle')}
+        crumbsLabel={t('breadcrumbLabel')}
+        crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('settingsTitle') }]}
+      >
+        <p className="mt-4 text-sm text-muted-foreground">{t('keyFixed', { key: space.key })}</p>
+      </PageHead>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('detailsHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody>
-          <SpaceDetailsForm
-            spaceKey={space.key}
-            pages={pages}
-            initial={{
-              name: space.name,
-              description: space.description,
-              icon: space.icon ?? '',
-              homePageId: space.homePageId ?? '',
-            }}
-          />
-        </CardBody>
-      </Card>
+      <Section title={t('detailsHeading')}>
+        <SpaceDetailsForm
+          spaceKey={space.key}
+          pages={pages}
+          initial={{
+            name: space.name,
+            description: space.description,
+            icon: space.icon ?? '',
+            homePageId: space.homePageId ?? '',
+          }}
+        />
+      </Section>
 
-      <Card id="rules" className="scroll-mt-6">
-        <CardHeader>
-          <CardTitle>{trules('settingsHeading')}</CardTitle>
-          <CardDescription>{trules('settingsIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <RulesForm
-            spaceKey={space.key}
-            pages={pages}
-            rulesPageId={space.rulesPageId ?? ''}
-            hasRules={space.rulesPageId !== null}
-          />
-        </CardBody>
-      </Card>
+      <Section id="rules" className="scroll-mt-20" title={trules('settingsHeading')} note={<p>{trules('settingsIntro')}</p>}>
+        <RulesForm
+          spaceKey={space.key}
+          pages={pages}
+          rulesPageId={space.rulesPageId ?? ''}
+          hasRules={space.rulesPageId !== null}
+        />
+      </Section>
 
       {/* Reached with credentials that belong to the instance, so it is for
           administrators of the workspace, not of the space. */}
       {session.role === 'admin' ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{tr('formHeading')}</CardTitle>
-            <CardDescription>
-              {tr('intro')} {tr('formIntro')}
-            </CardDescription>
-          </CardHeader>
-          <CardBody>
-            <RepositoryForm
-              spaceKey={space.key}
-              initial={{
-                url: repository?.url ?? '',
-                defaultRef: repository?.default_ref ?? '',
-                authTokenEnv: repository?.auth_token_env ?? '',
-              }}
-              labels={{
-                url: tr('url'),
-                urlHint: tr('urlHint'),
-                ref: tr('ref'),
-                refHint: tr('refHint'),
-                tokenEnv: tr('tokenEnv'),
-                tokenEnvHint: tr('tokenEnvHint'),
-                save: tr('save'),
-                test: tr('test'),
-                saved: tr('saved'),
-                testOk: tr('testOk'),
-                testFailed: tr('testFailed'),
-                errorForbidden: tr('errorForbidden'),
-                errorValidation: tr('errorValidation'),
-              }}
-            />
-          </CardBody>
-        </Card>
-      ) : null}
-
-      <Card id="access" className="scroll-mt-6">
-        <CardHeader>
-          <CardTitle>{t('accessHeading')}</CardTitle>
-          <CardDescription>{t('accessIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <SpaceAccessForm
+        <Section title={tr('formHeading')} note={<p>{tr('intro')} {tr('formIntro')}</p>}>
+          <RepositoryForm
             spaceKey={space.key}
-            everyone={space.restricted ? 'none' : space.defaultRole}
-            people={people.map((person) => ({
-              userId: person.userId,
-              name: person.name,
-              email: person.email,
-              workspaceRole: person.workspaceRole,
-              role: members.find((member) => member.userId === person.userId)?.role ?? 'none',
-            }))}
-          />
-        </CardBody>
-      </Card>
-
-      <Card id="discussions" className="scroll-mt-6">
-        <CardHeader>
-          <CardTitle>{tdis('settingsHeading')}</CardTitle>
-          <CardDescription>{tdis('settingsIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <DiscussionSettingsForm
-            spaceKey={space.key}
-            pages={pages}
             initial={{
-              idleDays: policy.idleDays,
-              retentionDays: policy.retentionDays,
-              decisionsPageId: policy.decisionsPageId ?? '',
+              url: repository?.url ?? '',
+              defaultRef: repository?.default_ref ?? '',
+              authTokenEnv: repository?.auth_token_env ?? '',
+            }}
+            labels={{
+              url: tr('url'),
+              urlHint: tr('urlHint'),
+              ref: tr('ref'),
+              refHint: tr('refHint'),
+              tokenEnv: tr('tokenEnv'),
+              tokenEnvHint: tr('tokenEnvHint'),
+              save: tr('save'),
+              test: tr('test'),
+              saved: tr('saved'),
+              testOk: tr('testOk'),
+              testFailed: tr('testFailed'),
+              errorForbidden: tr('errorForbidden'),
+              errorValidation: tr('errorValidation'),
             }}
           />
-        </CardBody>
-      </Card>
+        </Section>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{timp('title')}</CardTitle>
-          <CardDescription>{timp('settingsIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <Link
-            href={spaceImportHref(space.key)}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
-            {timp('openImport')}
-          </Link>
-        </CardBody>
-      </Card>
+      <Section id="access" className="scroll-mt-20" title={t('accessHeading')} note={<p>{t('accessIntro')}</p>}>
+        <SpaceAccessForm
+          spaceKey={space.key}
+          everyone={space.restricted ? 'none' : space.defaultRole}
+          people={people.map((person) => ({
+            userId: person.userId,
+            name: person.name,
+            email: person.email,
+            workspaceRole: person.workspaceRole,
+            role: members.find((member) => member.userId === person.userId)?.role ?? 'none',
+          }))}
+        />
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{space.archivedAt ? t('unarchiveHeading') : t('archiveHeading')}</CardTitle>
-          <CardDescription>
-            {space.archivedAt ? t('unarchiveIntro') : t('archiveIntro')}
-          </CardDescription>
-        </CardHeader>
-        <CardBody>
-          <ArchiveSpaceForm spaceKey={space.key} archived={space.archivedAt !== null} />
-        </CardBody>
-      </Card>
+      <Section id="discussions" className="scroll-mt-20" title={tdis('settingsHeading')} note={<p>{tdis('settingsIntro')}</p>}>
+        <DiscussionSettingsForm
+          spaceKey={space.key}
+          pages={pages}
+          initial={{
+            idleDays: policy.idleDays,
+            retentionDays: policy.retentionDays,
+            decisionsPageId: policy.decisionsPageId ?? '',
+          }}
+        />
+      </Section>
+
+      <Section title={timp('title')} note={<p>{timp('settingsIntro')}</p>}>
+        <Link
+          href={spaceImportHref(space.key)}
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          {timp('openImport')}
+        </Link>
+      </Section>
+
+      <Section title={space.archivedAt ? t('unarchiveHeading') : t('archiveHeading')} note={<p>{space.archivedAt ? t('unarchiveIntro') : t('archiveIntro')}</p>}>
+        <ArchiveSpaceForm spaceKey={space.key} archived={space.archivedAt !== null} />
+      </Section>
     </div>
   );
 }

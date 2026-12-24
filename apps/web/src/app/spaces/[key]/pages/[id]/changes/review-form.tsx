@@ -56,7 +56,7 @@ export function ReviewForm({
           name="note"
           rows={2}
           maxLength={2000}
-          className="w-full rounded-(--radius-base) border border-input bg-card px-3 py-2 text-sm"
+          className="field w-full px-3 py-2.5 text-base"
           defaultValue=""
         />
       </Field>
@@ -70,7 +70,7 @@ export function ReviewForm({
           </Button>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         {canRevert ? t('decisionHint', { version: baselineVersion }) : t('decisionHintCreated')}
       </p>
     </form>

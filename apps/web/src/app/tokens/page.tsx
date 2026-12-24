@@ -1,19 +1,20 @@
-import { Fragment } from 'react';
 import { redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { RevokeButton, TakeOverButton } from './revoke-button';
 import { TokenForm } from './token-form';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { listAgentTokens } from '@/lib/agent-tokens';
 import { classifyTokenLifecycle } from '@/lib/agent-token-crypto';
 import { grantableScopes, mayConnectAgents } from '@/lib/roles';
 import { isAgentScope, presetOf, scopeKey } from '@/lib/scopes';
 import { getSessionContext } from '@/lib/session';
+import { getWhen } from '@/lib/when';
 import { assertSameWorkspace } from '@/lib/workspace';
-import { formatDateTime } from '@/lib/utils';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ export default async function TokensPage({ searchParams }: { searchParams: Promi
   }
 
   const t = await getTranslations('tokens');
-  const format = await getFormatter();
+  const when = await getWhen();
   const isAdmin = session.role === 'admin';
   const mayConnect = mayConnectAgents(session);
   const [tokens, spaces] = await Promise.all([
@@ -47,145 +48,92 @@ export default async function TokensPage({ searchParams }: { searchParams: Promi
     assertSameWorkspace(session.workspace.id, token.workspaceId);
   }
 
-  const statusLabel = {
-    active: t('statusActive'),
-    revoked: t('statusRevoked'),
-    expired: t('statusExpired'),
-  } as const;
-
   const rows = tokens.map((token) => {
     const state = classifyTokenLifecycle(token);
     const preset = presetOf(token.scopes);
     return {
       token,
-      owner: token.binding === 'standalone' ? t('ownerNone') : (token.ownerName ?? t('ownerGone')),
+      state,
+      owner:
+        token.binding === 'standalone'
+          ? t('ownerNone')
+          : token.ownerId === session.userId
+            ? t('ownerYou')
+            : token.ownerName
+              ? t('ownerIs', { name: token.ownerName })
+              : t('ownerGone'),
       access: preset
         ? t(`access_${preset}`)
         : token.scopes.map((scope) => (isAgentScope(scope) ? t(scopeKey(scope)) : scope)).join('; ') || '—',
       spaces:
         token.spaceIds === null
           ? t('allSpaces')
-          : token.spaceIds.map((id) => spaceKeyById.get(id) ?? '?').join(', ') || '—',
-      status:
-        state === 'active' && token.stoppedBy !== null ? (
-          <span className="text-destructive">{t(`stopped_${token.stoppedBy}`)}</span>
-        ) : (
-          statusLabel[state]
-        ),
-      actions:
-        state === 'active' ? (
-          <div className="flex flex-wrap gap-2">
-            {isAdmin && token.ownerId !== session.userId ? <TakeOverButton tokenId={token.id} tokenName={token.name} /> : null}
-            <RevokeButton tokenId={token.id} tokenName={token.name} />
-          </div>
-        ) : null,
+          : t('onlySpaces', { spaces: token.spaceIds.map((id) => spaceKeyById.get(id) ?? '?').join(', ') || '—' }),
+      stopped: state === 'active' && token.stoppedBy !== null ? t(`stopped_${token.stoppedBy}`) : null,
     };
   });
+  const live = rows.filter((row) => row.state === 'active');
+  const past = rows.filter((row) => row.state !== 'active');
+
+  const list = (items: typeof rows) => (
+    <ul className="rows">
+      {items.map(({ token, state, owner, access, spaces: reach, stopped }) => (
+        <li key={token.id} className="row">
+          <div className="grid min-w-0 gap-1">
+            <span className="row-title">{token.name}</span>
+            <span className="text-sm text-muted-foreground" title={token.scopes.join(', ')}>
+              {access}, {reach}, {owner}
+            </span>
+            {stopped ? <span className="text-sm font-semibold text-destructive">{stopped}</span> : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="text-sm text-muted-foreground">
+              {token.lastUsedAt ? t('usedWhen', { when: when(token.lastUsedAt, { dayOnly: true }) }) : t('usedNever')}
+              {', '}
+              {state === 'revoked'
+                ? t('statusRevoked').toLowerCase()
+                : token.expiresAt
+                  ? t(state === 'expired' ? 'expiredWhen' : 'expiresWhen', { when: when(token.expiresAt, { dayOnly: true }) })
+                  : t('expiresNever')}
+            </span>
+            {state === 'active' ? (
+              <>
+                {isAdmin && token.ownerId !== session.userId ? <TakeOverButton tokenId={token.id} tokenName={token.name} /> : null}
+                <RevokeButton tokenId={token.id} tokenName={token.name} />
+              </>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
+    <div>
+      <PageHead title={t('title')} />
 
       {mayConnect ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('createHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <TokenForm
-              spaces={spaces.map((space) => ({ id: space.id, key: space.key, name: space.name }))}
-              scopes={grantableScopes(session)}
-              isAdmin={isAdmin}
-              preset={(await searchParams).preset === 'write' ? 'write' : 'read'}
-            />
-          </CardBody>
-        </Card>
+        <Section title={t('createHeading')} note={<p>{t('intro')}</p>}>
+          <TokenForm
+            spaces={spaces.map((space) => ({ id: space.id, key: space.key, name: space.name }))}
+            scopes={grantableScopes(session)}
+            isAdmin={isAdmin}
+            preset={(await searchParams).preset === 'write' ? 'write' : 'read'}
+          />
+        </Section>
       ) : (
-        <Alert>{t('notAllowed')}</Alert>
+        <Alert className="mb-8">{t('notAllowed')}</Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('listHeading')}</CardTitle>
-          <CardDescription>{session.workspace.name}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          {tokens.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{isAdmin ? t('listEmpty') : t('listEmptyOwn')}</p>
-          ) : (
-            <>
-            <ul className="grid gap-3 lg:hidden">
-              {rows.map(({ token, owner, access, spaces: reach, status, actions }) => (
-                <li key={token.id} className="grid gap-2 rounded-(--radius-base) border border-border p-4 text-sm">
-                  <div className="grid gap-0.5">
-                    <span className="font-medium [overflow-wrap:anywhere]">{token.name}</span>
-                    <span className="text-xs">{status}</span>
-                  </div>
-                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
-                    {(
-                      [
-                        ['columnScopes', access],
-                        ['columnSpaces', reach],
-                        ['columnOwner', owner],
-                        ['columnExpires', formatDateTime(format, token.expiresAt) ?? t('never')],
-                        ['columnLastUsed', formatDateTime(format, token.lastUsedAt) ?? t('never')],
-                      ] as const
-                    ).map(([label, value]) => (
-                      <Fragment key={label}>
-                        <dt className="text-muted-foreground">{t(label)}</dt>
-                        <dd className="[overflow-wrap:anywhere]">{value}</dd>
-                      </Fragment>
-                    ))}
-                  </dl>
-                  {actions}
-                </li>
-              ))}
-            </ul>
-            <div className="overflow-x-auto max-lg:hidden">
-              <table className="w-full min-w-[56rem] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pr-4 font-medium">{t('columnName')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnOwner')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnScopes')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnSpaces')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnCreated')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnExpires')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnLastUsed')}</th>
-                    <th className="py-2 pr-4 font-medium">{t('columnStatus')}</th>
-                    <th className="py-2 font-medium" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(({ token, owner, access, spaces: reach, status, actions }) => (
-                    <tr key={token.id} className="border-b border-border/60 align-top last:border-0">
-                      <td className="py-3 pr-4 font-medium [overflow-wrap:anywhere]">{token.name}</td>
-                      <td className="py-3 pr-4 text-muted-foreground">{owner}</td>
-                      <td className="py-3 pr-4 text-muted-foreground" title={token.scopes.join(', ')}>
-                        {access}
-                      </td>
-                      <td className="py-3 pr-4 text-muted-foreground">{reach}</td>
-                      <td className="py-3 pr-4 text-muted-foreground">{formatDateTime(format, token.createdAt)}</td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        {formatDateTime(format, token.expiresAt) ?? t('never')}
-                      </td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        {formatDateTime(format, token.lastUsedAt) ?? t('never')}
-                      </td>
-                      <td className="py-3 pr-4">{status}</td>
-                      <td className="py-3">{actions}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+      <Section title={t('listHeading')} note={live.length > 0 ? <p>{t('liveCount', { count: live.length })}</p> : null}>
+        {live.length === 0 ? <p className="text-muted-foreground">{isAdmin ? t('listEmpty') : t('listEmptyOwn')}</p> : list(live)}
+        {past.length > 0 ? (
+          <details className="mt-4">
+            <summary className="tlink cursor-pointer text-sm">{t('pastTokens', { count: past.length })}</summary>
+            <div className="mt-2">{list(past)}</div>
+          </details>
+        ) : null}
+      </Section>
     </div>
   );
 }

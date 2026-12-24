@@ -10,9 +10,10 @@ import type { SkillFormState } from '@/app/spaces/skill-actions';
 import { renderPreviewAction } from '@/app/pages/actions';
 import { BodyEditor } from '@/components/editor/body-editor';
 import type { BodyEditorHandle } from '@/components/editor/body-editor';
+import { LeaveDialog } from '@/components/editor/leave-dialog';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { Alert } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { generateSegment } from '@/lib/pages/slug';
 
@@ -62,10 +63,19 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
     slug !== initial.slug ||
     body !== initial.body ||
     otherFieldsChanged;
-  useUnsavedChangesGuard(dirty && !pending, te('unsavedChanges'));
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useUnsavedChangesGuard(dirty && !pending, setLeaving);
 
   return (
     <div className="grid gap-5">
+      <LeaveDialog
+        href={leaving}
+        text={te('leaveLost')}
+        keeps={false}
+        onSave={() => saveButton.current?.click()}
+        onStay={() => setLeaving(null)}
+      />
       {state.error === 'forbidden' ? <Alert tone="error">{t('errorForbidden')}</Alert> : null}
       {state.error === 'conflict' ? (
         <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
@@ -120,7 +130,7 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
               name="tags"
               defaultValue={initial.tags}
               maxLength={400}
-              className="font-mono text-xs"
+              className="font-mono"
             />
           </Field>
         </div>
@@ -133,17 +143,17 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
             onChange={(event) => setSlug(event.target.value)}
             maxLength={80}
             placeholder={generatedSlug || 'release-checks'}
-            className="font-mono text-xs"
+            className="font-mono"
           />
         </Field>
 
-        <p className="text-xs text-muted-foreground" aria-live="polite">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
           {t('installPreview', { slug: (slug.trim() || generatedSlug) || 'release-checks' })}
         </p>
 
         <div className="grid gap-2">
-          <p className="text-sm font-medium">{t('body')}</p>
-          <p className="text-xs text-muted-foreground">{t('bodyHint')}</p>
+          <p className="text-sm font-semibold">{t('body')}</p>
+          <p className="text-sm text-muted-foreground">{t('bodyHint')}</p>
           <BodyEditor
             name="body"
             initialBody={initial.body}
@@ -156,6 +166,7 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
 
         <div className="flex flex-wrap items-center gap-3">
           <Button
+            ref={saveButton}
             type="submit"
             disabled={pending}
             onClick={() => {
@@ -168,7 +179,7 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
           </Button>
           <Link
             href={cancelHref}
-            className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            className={buttonVariants({ variant: 'outline' })}
           >
             {tc('cancel')}
           </Link>

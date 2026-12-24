@@ -16,11 +16,11 @@ export function SkillFindings({ findings }: { findings: readonly SkillFinding[] 
               .filter((finding) => finding.kind === kind)
               .map((finding, index) => (
                 <li key={index} className="grid gap-0.5">
-                  <span className="break-all text-xs text-muted-foreground">
+                  <span className="break-all text-sm text-muted-foreground">
                     {finding.kind === 'program' ? finding.path : t('findingAt', { path: finding.path, line: finding.line })}
                   </span>
                   {finding.excerpt ? (
-                    <code className="block overflow-x-auto whitespace-pre-wrap break-words rounded-(--radius-base) bg-muted px-2 py-1 font-mono text-xs">
+                    <code className="block overflow-x-auto whitespace-pre-wrap break-words bg-muted px-2 py-1 font-mono text-sm">
                       {finding.excerpt}
                     </code>
                   ) : null}

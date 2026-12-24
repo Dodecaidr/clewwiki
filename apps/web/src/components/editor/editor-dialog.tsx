@@ -54,22 +54,22 @@ export function EditorDialog({
         onClose();
       }}
       className={cn(
-        'm-auto max-h-[92vh] w-[calc(100vw-2rem)] overflow-hidden rounded-(--radius-base) border border-border bg-card p-0 text-card-foreground shadow-lg',
-        'backdrop:bg-black/50',
-        size === 'lg' ? 'max-w-5xl' : 'max-w-xl',
+        'm-auto max-h-[92vh] w-[calc(100vw-2.5rem)] overflow-hidden border-2 border-foreground bg-background p-0 text-foreground',
+        'backdrop:bg-black/55',
+        size === 'lg' ? 'max-w-5xl' : 'max-w-[32.5rem]',
       )}
     >
       {open ? (
         <div className="grid max-h-[92vh] grid-rows-[auto_1fr_auto]">
-          <header className="grid gap-1 border-b border-border px-5 py-4">
-            <h2 id={titleId} className="text-base font-semibold">
+          <header className="grid gap-2 px-7 pb-3 pt-6 max-sm:px-5">
+            <h2 id={titleId} className="text-2xl font-bold leading-tight tracking-tight">
               {title}
             </h2>
-            {description ? <div className="text-xs text-muted-foreground">{description}</div> : null}
+            {description ? <div className="text-sm text-muted-foreground">{description}</div> : null}
           </header>
-          <div className="overflow-y-auto px-5 py-4">{children}</div>
+          <div className="overflow-y-auto px-7 py-1 max-sm:px-5">{children}</div>
           {footer ? (
-            <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3">
+            <footer className="flex flex-wrap items-center gap-2 px-7 pb-6 pt-5 max-sm:px-5 max-sm:*:flex-1">
               {footer}
             </footer>
           ) : null}

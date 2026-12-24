@@ -1,14 +1,14 @@
 import 'server-only';
 
 import type { Workspace } from '@clewwiki/db';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 
 import { isMerged, isMergedByHand, streamIssueKeys } from '@/lib/development/service';
 import type { ReleaseRecord, StreamRecord } from '@/lib/development/service';
 import { getIssueSummaries } from '@/lib/trackers/service';
 import { issueUrl, readTrackers, trackerForKey } from '@/lib/trackers/settings';
 import { spaceStreamHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 
 import type { StreamRowData, StreamRowLabels } from './stream-row';
 
@@ -21,7 +21,7 @@ export async function buildRows(
   problems: Map<string, number>,
 ): Promise<{ rows: Map<string, StreamRowData>; labels: StreamRowLabels }> {
   const t = await getTranslations('development');
-  const format = await getFormatter();
+  const when = await getWhen();
   const trackers = readTrackers(workspace);
   const keysByStream = new Map(streams.map((stream) => [stream.id, streamIssueKeys(stream, workspace)]));
   const allKeys = [...new Set([...keysByStream.values()].flat())];
@@ -44,7 +44,7 @@ export async function buildRows(
       ahead: branch && branch.present ? branch.ahead : null,
       behind: branch && branch.present ? branch.behind : null,
       branchGone: branch?.present === false,
-      lastCommitAt: committed && !Number.isNaN(committed.getTime()) ? t('lastCommit', { when: formatDateTime(format, committed) ?? '' }) : null,
+      lastCommitAt: committed && !Number.isNaN(committed.getTime()) ? t('lastCommit', { when: when(committed, { dayOnly: true }) }) : null,
       openProblems: problems.get(stream.id) ?? 0,
       issues: (keysByStream.get(stream.id) ?? []).map((key) => {
         const tracker = trackerForKey(trackers, key);

@@ -42,7 +42,7 @@ function BackupCodes({ codes, email }: { codes: string[]; email: string }) {
   return (
     <div className="grid justify-items-start gap-3">
       <CopyBlock code={codes.join('\n')} label={t('twoStepCodesLabel')} className="w-full max-w-xs" />
-      <Button variant="outline" size="sm" className="max-lg:h-11" onClick={save}>
+      <Button variant="outline" size="sm" onClick={save}>
         {t('twoStepDownload')}
       </Button>
     </div>
@@ -75,7 +75,7 @@ const APPS = [
   },
 ] as const;
 
-const box = 'rounded-(--radius-base) border border-border p-3';
+const box = 'border-y border-border py-3';
 const STEPS = 4;
 
 /**
@@ -121,7 +121,7 @@ export function TwoStepSetup({ email }: { email: string }) {
       role="img"
       aria-label={t('twoStepQr')}
       shapeRendering="crispEdges"
-      className="size-52 rounded-(--radius-base) border border-border"
+      className="size-52 border border-border"
     >
       <rect width="100%" height="100%" fill="#fff" />
       <path d={qr.path} fill="#000" />
@@ -136,10 +136,10 @@ export function TwoStepSetup({ email }: { email: string }) {
   );
 
   return (
-    <div className="grid max-w-2xl gap-4 text-sm">
+    <div className="grid max-w-2xl gap-4">
       <div className="grid gap-1">
-        <p className="text-xs text-muted-foreground">{t('twoStepProgress', { step, total: STEPS })}</p>
-        <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
+        <p className="text-sm text-muted-foreground">{t('twoStepProgress', { step, total: STEPS })}</p>
+        <h3 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">
           {titles[step - 1]}
         </h3>
       </div>
@@ -153,13 +153,13 @@ export function TwoStepSetup({ email }: { email: string }) {
             <li>{t('twoStepOthers')}</li>
           </ul>
           <details className={box}>
-            <summary className="cursor-pointer font-medium">{t('twoStepStores')}</summary>
+            <summary className="cursor-pointer font-semibold">{t('twoStepStores')}</summary>
             <ul className="mt-3 grid gap-2">
               {APPS.map((app) => (
                 <li key={app.name} className="flex flex-wrap gap-x-3 gap-y-1">
                   <span>{app.name}:</span>
                   {app.stores.map(([store, href]) => (
-                    <a key={store} href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    <a key={store} href={href} target="_blank" rel="noreferrer" className="tlink">
                       {store}
                     </a>
                   ))}
@@ -180,11 +180,11 @@ export function TwoStepSetup({ email }: { email: string }) {
             <p>{t('twoStepScan')}</p>
             {picture}
             <details className={box}>
-              <summary className="cursor-pointer font-medium">{t('twoStepNoScan')}</summary>
+              <summary className="cursor-pointer font-semibold">{t('twoStepNoScan')}</summary>
               <div className="mt-3 grid gap-3">
                 <p>{t('twoStepManual')}</p>
                 {key}
-                <a href={uri} className="underline underline-offset-2">
+                <a href={uri} className="tlink">
                   {t('twoStepOpenHere')}
                 </a>
               </div>
@@ -198,11 +198,11 @@ export function TwoStepSetup({ email }: { email: string }) {
             <p>{t('twoStepNotOpened')}</p>
             {key}
             <details className={box}>
-              <summary className="cursor-pointer font-medium">{t('twoStepOtherDevice')}</summary>
+              <summary className="cursor-pointer font-semibold">{t('twoStepOtherDevice')}</summary>
               <div className="mt-3">{picture}</div>
             </details>
           </div>
-          <p className="text-xs text-muted-foreground">{t('twoStepKeepOpen')}</p>
+          <p className="text-sm text-muted-foreground">{t('twoStepKeepOpen')}</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setStep(3)}>{t('twoStepAdded')}</Button>
             {back}
@@ -273,19 +273,19 @@ export function TwoStepManage({ email }: { email: string }) {
   const [codes, renew, renewing] = useActionState(renewCodesAction, initialState);
   const [stop, stopAction, stopping] = useActionState(stopTwoStepAction, initialState);
   return (
-    <div className="grid gap-4">
+    <div className="grid">
       {codes.backupCodes ? (
-        <div className="grid gap-3 text-sm">
+        <div className="mb-6 grid gap-3">
           <p>{t('twoStepCodes')}</p>
           <BackupCodes codes={codes.backupCodes} email={email} />
         </div>
       ) : null}
-      <details className="rounded-(--radius-base) border border-border p-3">
-        <summary className="cursor-pointer text-sm font-medium">{t('twoStepNewPhone')}</summary>
+      <details className="border-t border-border py-3.5 last:border-b">
+        <summary className="cursor-pointer font-semibold">{t('twoStepNewPhone')}</summary>
         <p className="mt-3 text-sm text-muted-foreground">{t('twoStepNewPhoneHint')}</p>
       </details>
-      <details className="rounded-(--radius-base) border border-border p-3" open={Boolean(codes.error)}>
-        <summary className="cursor-pointer text-sm font-medium">{t('twoStepRenew')}</summary>
+      <details className="border-t border-border py-3.5 last:border-b" open={Boolean(codes.error)}>
+        <summary className="cursor-pointer font-semibold">{t('twoStepRenew')}</summary>
         <form action={renew} className="mt-4 grid gap-4">
           <p className="text-sm text-muted-foreground">{t('twoStepRenewHint')}</p>
           <ErrorLine state={codes} />
@@ -297,8 +297,8 @@ export function TwoStepManage({ email }: { email: string }) {
           </div>
         </form>
       </details>
-      <details className="rounded-(--radius-base) border border-border p-3" open={Boolean(stop.error)}>
-        <summary className="cursor-pointer text-sm font-medium">{t('twoStepStop')}</summary>
+      <details className="border-t border-border py-3.5 last:border-b" open={Boolean(stop.error)}>
+        <summary className="cursor-pointer font-semibold">{t('twoStepStop')}</summary>
         <form action={stopAction} className="mt-4 grid gap-4">
           <ErrorLine state={stop} />
           <PasswordField id="two-step-stop" />

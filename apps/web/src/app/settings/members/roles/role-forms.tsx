@@ -34,7 +34,7 @@ function Permissions({ base, values }: { base: RoleValues['base']; values?: Role
   return (
     <fieldset className="grid gap-1 text-sm">
       <legend className="mb-1 font-medium">{t('rolePermissions')}</legend>
-      <p className="text-xs text-muted-foreground">{t(`roleBaseHint_${base}`)}</p>
+      <p className="text-sm text-muted-foreground">{t(`roleBaseHint_${base}`)}</p>
       {OFFERED[base].map((name) => (
         <label key={`${base}-${name}`} className="flex min-h-8 items-center gap-2 max-lg:min-h-11">
           <input type="checkbox" name={name} defaultChecked={values ? values[name] : name === 'canDelete'} className="size-4 shrink-0" />

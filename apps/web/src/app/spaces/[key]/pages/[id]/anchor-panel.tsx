@@ -9,9 +9,10 @@ import {
   deleteAnchorAction,
 } from '@/app/pages/anchor-actions';
 import type { AnchorActionState } from '@/app/pages/anchor-actions';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { Section } from '@/components/ui/section';
 import { cn } from '@/lib/utils';
 
 /**
@@ -68,26 +69,6 @@ export interface AnchorPanelLabels {
   states: Record<AnchorPanelItem['state'], string>;
 }
 
-const stateClasses: Record<AnchorPanelItem['state'], string> = {
-  fresh: 'border-success/40 bg-success/10 text-foreground',
-  stale: 'border-destructive/40 bg-destructive/10 text-foreground',
-  'moved-renamed': 'border-border bg-muted text-foreground',
-  lost: 'border-destructive/60 bg-destructive/15 text-foreground',
-};
-
-function StateBadge({ state, label }: { state: AnchorPanelItem['state']; label: string }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center rounded-(--radius-base) border px-2 py-0.5 text-xs font-medium',
-        stateClasses[state],
-      )}
-    >
-      {label}
-    </span>
-  );
-}
-
 function AnchorRow({
   anchor,
   labels,
@@ -107,52 +88,59 @@ function AnchorRow({
   const failure = confirmState.error ?? removeState.error;
 
   return (
-    <li className="grid gap-2 rounded-(--radius-base) border border-border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-0.5">
-          <p className="font-mono text-sm break-all">
-            {anchor.kind} {anchor.qualifiedName}
+    <li className="row">
+      <div className="grid min-w-0 gap-1">
+        <p className="font-mono [overflow-wrap:anywhere]">
+          {anchor.kind} {anchor.qualifiedName}
+        </p>
+        <p className="font-mono text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {anchor.fileHint}
+          {anchor.lineStart !== null && anchor.lineEnd !== null ? `:${anchor.lineStart}-${anchor.lineEnd}` : ''}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {[
+            anchor.sectionId ? `${labels.sectionPrefix} ${anchor.sectionId}` : labels.wholePage,
+            anchor.fallback ? labels.fallbackLabel : null,
+            anchor.lastCheckedLabel,
+          ]
+            .filter(Boolean)
+            .join('. ')}
+        </p>
+        {anchor.detailLabel ? <p>{anchor.detailLabel}</p> : null}
+        {failure ? (
+          <p role="alert" className="text-sm text-destructive">
+            {labels.errorGeneric}
           </p>
-          <p className="font-mono text-xs break-all text-muted-foreground">
-            {anchor.fileHint}
-            {anchor.lineStart !== null && anchor.lineEnd !== null
-              ? `:${anchor.lineStart}-${anchor.lineEnd}`
-              : ''}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {anchor.sectionId
-              ? `${labels.sectionPrefix} ${anchor.sectionId}`
-              : labels.wholePage}
-            {anchor.fallback ? ` · ${labels.fallbackLabel}` : ''}
-            {anchor.lastCheckedLabel ? ` · ${anchor.lastCheckedLabel}` : ''}
-          </p>
-        </div>
-        <StateBadge state={anchor.state} label={labels.states[anchor.state]} />
-      </div>
-
-      {anchor.detailLabel ? (
-        <p className="text-xs text-muted-foreground">{anchor.detailLabel}</p>
-      ) : null}
-
-      {failure ? (
-        <p className="text-xs text-destructive">{labels.errorGeneric}</p>
-      ) : null}
-
-      <div className={readOnly ? 'hidden' : 'flex flex-wrap gap-2'}>
-        {canConfirm ? (
-          <form action={confirmAction}>
-            <input type="hidden" name="anchorId" value={anchor.anchorId} />
-            <Button type="submit" variant="outline" size="sm" disabled={confirming}>
-              {labels.confirm}
-            </Button>
-          </form>
         ) : null}
-        <form action={removeAction}>
-          <input type="hidden" name="anchorId" value={anchor.anchorId} />
-          <Button type="submit" variant="ghost" size="sm" disabled={removing}>
-            {labels.remove}
-          </Button>
-        </form>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <span className={cn('mr-2 text-sm', anchor.state === 'fresh' ? 'text-muted-foreground' : 'font-semibold text-destructive')}>
+          {labels.states[anchor.state]}
+        </span>
+        {readOnly ? null : (
+          <>
+            {canConfirm ? (
+              <form action={confirmAction}>
+                <input type="hidden" name="anchorId" value={anchor.anchorId} />
+                <Button type="submit" variant="outline" size="sm" disabled={confirming}>
+                  {labels.confirm}
+                </Button>
+              </form>
+            ) : null}
+            <form action={removeAction}>
+              <input type="hidden" name="anchorId" value={anchor.anchorId} />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={removing}
+                aria-label={`${labels.remove}: ${anchor.qualifiedName}`}
+              >
+                {labels.remove}
+              </Button>
+            </form>
+          </>
+        )}
       </div>
     </li>
   );
@@ -178,29 +166,29 @@ export function AnchorPanel({
   const [createState, createAction, creating] = useActionState(createAnchorAction, initialState);
 
   return (
-    <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle>{labels.heading}</CardTitle>
-        {hasRepository && !readOnly ? (
-          <form action={checkAction}>
-            <input type="hidden" name="pageId" value={pageId} />
-            <Button type="submit" variant="outline" size="sm" disabled={checking}>
-              {labels.checkNow}
-            </Button>
-          </form>
-        ) : null}
-      </CardHeader>
-      <CardBody className="grid gap-4">
-        {!hasRepository ? <Alert tone="info">{labels.noRepository}</Alert> : null}
-
-        {checkState.error ? (
-          <Alert tone="error">{checkState.message ?? labels.errorGeneric}</Alert>
-        ) : null}
+    <Section
+      title={labels.heading}
+      note={
+        <>
+          {fallbackShareLabel ? <p>{fallbackShareLabel}</p> : null}
+          {hasRepository && !readOnly && anchors.length > 0 ? (
+            <form action={checkAction}>
+              <input type="hidden" name="pageId" value={pageId} />
+              <Button type="submit" variant="outline" size="sm" disabled={checking}>
+                {labels.checkNow}
+              </Button>
+            </form>
+          ) : null}
+        </>
+      }
+    >
+      <div className="grid gap-5">
+        {checkState.error ? <Alert tone="error">{checkState.message ?? labels.errorGeneric}</Alert> : null}
 
         {anchors.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{labels.empty}</p>
+          <p className="max-w-[44rem] text-muted-foreground">{hasRepository ? labels.empty : labels.noRepository}</p>
         ) : (
-          <ul className="grid gap-2">
+          <ul className="rows">
             {anchors.map((anchor) => (
               <AnchorRow
                 key={anchor.anchorId}
@@ -213,34 +201,30 @@ export function AnchorPanel({
           </ul>
         )}
 
-        {fallbackShareLabel ? (
-          <p className="text-xs text-muted-foreground">{fallbackShareLabel}</p>
-        ) : null}
-
         {hasRepository && !readOnly ? (
-          <form action={createAction} className="grid gap-3 border-t border-border pt-4">
-            <h3 className="text-sm font-medium">{labels.addHeading}</h3>
-            <input type="hidden" name="pageId" value={pageId} />
-            <Field label={labels.fileLabel} htmlFor="anchor-file" hint={labels.fileHint}>
-              <Input id="anchor-file" name="file" required maxLength={512} />
-            </Field>
-            <Field label={labels.targetLabel} htmlFor="anchor-target" hint={labels.targetHint}>
-              <Input id="anchor-target" name="target" maxLength={500} />
-            </Field>
-            <Field label={labels.sectionLabel} htmlFor="anchor-section" hint={labels.sectionHint}>
-              <Input id="anchor-section" name="sectionId" maxLength={200} />
-            </Field>
-            {createState.error ? (
-              <Alert tone="error">{createState.message ?? labels.errorGeneric}</Alert>
-            ) : null}
-            <div>
-              <Button type="submit" variant="secondary" size="sm" disabled={creating}>
-                {labels.add}
-              </Button>
-            </div>
-          </form>
+          <details open={createState.error ? true : undefined}>
+            <summary className="tlink inline-block cursor-pointer list-none">{labels.addHeading}</summary>
+            <form action={createAction} className="mt-5 grid gap-5">
+              <input type="hidden" name="pageId" value={pageId} />
+              <Field label={labels.fileLabel} htmlFor="anchor-file" hint={labels.fileHint}>
+                <Input id="anchor-file" name="file" required maxLength={512} />
+              </Field>
+              <Field label={labels.targetLabel} htmlFor="anchor-target" hint={labels.targetHint}>
+                <Input id="anchor-target" name="target" maxLength={500} />
+              </Field>
+              <Field label={labels.sectionLabel} htmlFor="anchor-section" hint={labels.sectionHint}>
+                <Input id="anchor-section" name="sectionId" maxLength={200} />
+              </Field>
+              {createState.error ? <Alert tone="error">{createState.message ?? labels.errorGeneric}</Alert> : null}
+              <div>
+                <Button type="submit" disabled={creating}>
+                  {labels.add}
+                </Button>
+              </div>
+            </form>
+          </details>
         ) : null}
-      </CardBody>
-    </Card>
+      </div>
+    </Section>
   );
 }

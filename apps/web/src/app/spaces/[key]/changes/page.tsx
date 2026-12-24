@@ -1,17 +1,21 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ReviewStatusBadge } from '@/components/review-status-badge';
-import { Card, CardBody } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { buttonVariants } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { isPageServiceError } from '@/lib/pages/errors';
-import { listChanges, listPendingPages } from '@/lib/reviews/service';
+import { countPendingPages, listChanges, listPendingPages } from '@/lib/reviews/service';
 import type { ChangeEntry } from '@/lib/reviews/service';
 import { getSessionContext } from '@/lib/session';
-import { spaceChangesHref, spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { spaceChangesHref, spaceHref, spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
+import { cn } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -46,15 +50,10 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
   }
 
   const t = await getTranslations('reviews');
-  const format = await getFormatter();
+  const ts = await getTranslations('spaces');
   const query = await searchParams;
   const showAll = query.view === 'all';
   const author = query.author === 'agent' || query.author === 'user' ? query.author : undefined;
-
-  const tabs = [
-    { label: t('tabPending'), href: spaceChangesHref(space.key), active: !showAll },
-    { label: t('tabAll'), href: spaceChangesHref(space.key, 'all'), active: showAll },
-  ];
 
   let feed: ChangeEntry[] = [];
   if (showAll) {
@@ -71,6 +70,12 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
     }
   }
   const pending = showAll ? [] : await listPendingPages(session.workspace.id, space.id, 100);
+  const waiting = showAll ? await countPendingPages(session.workspace.id, space.id) : pending.length;
+  const tabs = [
+    { label: t('tabPendingCount', { count: waiting }), href: spaceChangesHref(space.key), active: !showAll },
+    { label: t('tabAll'), href: spaceChangesHref(space.key, 'all'), active: showAll },
+  ];
+
   const last = feed[feed.length - 1];
   const olderHref =
     feed.length === FEED_PAGE_SIZE && last
@@ -84,154 +89,130 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
   ];
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
-
-      <nav aria-label={t('viewLabel')} className="flex flex-wrap items-center gap-2 text-xs">
-        {tabs.map((tab) => (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={tab.active ? 'page' : undefined}
-            className={`rounded-(--radius-base) border px-2 py-0.5 ${
-              tab.active
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border hover:bg-secondary'
-            }`}
-          >
-            {tab.label}
-          </Link>
-        ))}
-      </nav>
-
-      {showAll ? (
-        <>
-          <nav aria-label={t('filterLabel')} className="flex flex-wrap items-center gap-2 text-xs">
-            {authorFilters.map((filter) => (
-              <Link
-                key={filter.label}
-                href={`${spaceChangesHref(space.key, 'all')}${filter.value ? `&author=${filter.value}` : ''}`}
-                aria-current={author === filter.value ? 'true' : undefined}
-                className={`rounded-(--radius-base) border px-2 py-0.5 ${
-                  author === filter.value ? 'border-primary' : 'border-border hover:bg-secondary'
-                }`}
-              >
-                {filter.label}
+    <div>
+      <PageHead
+        title={t('title')}
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]}
+        lead={t('intro')}
+      >
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <nav aria-label={t('viewLabel')} className="seg">
+            {tabs.map((tab) => (
+              <Link key={tab.href} href={tab.href} aria-current={tab.active ? 'page' : undefined}>
+                {tab.label}
               </Link>
             ))}
           </nav>
-
-          {feed.length === 0 ? (
-            <Card>
-              <CardBody className="text-sm text-muted-foreground">{t('emptyAll')}</CardBody>
-            </Card>
-          ) : (
-            <ul className="grid gap-px overflow-hidden rounded-(--radius-base) border border-border bg-border">
-              {feed.map((entry) => (
-                <li
-                  key={`${entry.page.id}-${entry.version}`}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 bg-card px-4 py-2 text-sm"
+          {showAll ? (
+            <nav aria-label={t('filterLabel')} className="seg">
+              {authorFilters.map((filter) => (
+                <Link
+                  key={filter.label}
+                  href={`${spaceChangesHref(space.key, 'all')}${filter.value ? `&author=${filter.value}` : ''}`}
+                  aria-current={author === filter.value ? 'true' : undefined}
                 >
+                  {filter.label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+        </div>
+      </PageHead>
+
+      {showAll ? (
+        <div className="border-t-2 border-foreground pt-3">
+          {feed.length === 0 ? <p className="text-lg">{t('emptyAll')}</p> : null}
+          <ul className="rows">
+            {feed.map((entry) => (
+              <li key={`${entry.page.id}-${entry.version}`} className="row">
+                <div>
                   <Link
-                    href={spacePageChangesHref(space.key, entry.page.id, {
-                      from: entry.version - 1,
-                      to: entry.version,
-                    })}
-                    className="font-medium underline-offset-2 hover:underline"
+                    href={spacePageChangesHref(space.key, entry.page.id, { from: entry.version - 1, to: entry.version })}
+                    className="row-title cover"
                   >
                     {entry.title}
                   </Link>
-                  <span className="text-xs text-muted-foreground">
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
                     {t('versionShort', { version: entry.version })}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {entry.author.type === 'agent'
-                      ? t('byAgent', { name: entry.author.label })
-                      : t('byPerson', { name: entry.author.label })}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {formatDateTime(format, entry.createdAt)}
-                  </span>
-                  <span className="ml-auto">
-                    <ReviewStatusBadge status={entry.status} label={entry.status === 'none' ? '' : t(`status.${entry.status}`)} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+                    <ReviewStatusBadge
+                      status={entry.status}
+                      label={entry.status === 'none' ? '' : t(`status.${entry.status}`)}
+                    />
+                  </p>
+                </div>
+                <Who type={entry.author.type} id={entry.author.id} name={entry.author.label} className="shrink-0">
+                  <When at={entry.createdAt} />
+                </Who>
+              </li>
+            ))}
+          </ul>
           {olderHref ? (
-            <Link href={olderHref} className="text-sm underline underline-offset-2">
+            <Link href={olderHref} className={cn(buttonVariants({ variant: 'outline' }), 'mt-4')}>
               {t('older')}
             </Link>
           ) : null}
-        </>
+        </div>
       ) : pending.length === 0 ? (
-        <Card>
-          <CardBody className="grid justify-items-start gap-3 text-sm">
-            <p className="text-muted-foreground">{t('emptyPending')}</p>
-            <Link
-              href="/guide#reviews"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              {t('whatIsThis')}
-            </Link>
-          </CardBody>
-        </Card>
+        <div className="sec">
+          <div className="col-span-full grid max-w-[44rem] justify-items-start gap-3">
+            <h2 className="sec-title">{t('emptyPending')}</h2>
+            <p className="text-lg text-muted-foreground">{t('emptyPendingNote')}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Link href={spaceChangesHref(space.key, 'all')} className={buttonVariants({ variant: 'outline' })}>
+                {t('showAllChanges')}
+              </Link>
+              <Link href="/guide#reviews" className="tlink text-sm">
+                {t('whatIsThis')}
+              </Link>
+            </div>
+          </div>
+        </div>
       ) : (
-        <ul className="grid gap-3">
-          {pending.map((entry) => (
-            <li key={entry.page.id}>
-              <Card>
-                <CardBody className="grid gap-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <Link
-                      href={spacePageChangesHref(space.key, entry.page.id)}
-                      className="text-base font-semibold underline-offset-2 hover:underline"
-                    >
-                      {entry.page.title}
-                    </Link>
-                    {entry.stats ? (
-                      <span className="font-mono text-xs tabular-nums">
-                        <span className="text-success">+{entry.stats.added}</span>{' '}
-                        <span className="text-destructive">−{entry.stats.removed}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span className="font-mono">{entry.page.path}</span>
-                    <span>
-                      {entry.created
-                        ? t('pendingCreated', { count: entry.revisionCount })
-                        : t('pendingSince', {
-                            count: entry.revisionCount,
-                            version: entry.baselineVersion,
-                          })}
-                    </span>
-                    <span>{entry.authors.map((who) => who.label).join(', ')}</span>
-                    <span>{formatDateTime(format, entry.page.updatedAt)}</span>
+        <div className="thread thread-list">
+          {pending.map((entry) => {
+            const [latest, ...others] = entry.authors;
+            return (
+              <Section
+                key={entry.page.id}
+                knot="agent"
+                titleId={`page-${entry.page.id}`}
+                title={
+                  <Link href={spacePageHref(space.key, entry.page.id)} className="hover:underline">
+                    {entry.page.title}
+                  </Link>
+                }
+                note={
+                  latest ? (
+                    <>
+                      <Who type={latest.type} id={latest.id} name={latest.label}>
+                        <When at={entry.page.updatedAt} />
+                      </Who>
+                      {others.length > 0 ? <p>{others.map((who) => who.label).join(', ')}</p> : null}
+                    </>
+                  ) : null
+                }
+              >
+                <p className="text-lg">
+                  {entry.created
+                    ? t('pendingCreated', { count: entry.revisionCount })
+                    : t('pendingSince', { count: entry.revisionCount, version: entry.baselineVersion })}
+                </p>
+                {entry.stats ? (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {t('linesChanged', { added: entry.stats.added, removed: entry.stats.removed })}
                   </p>
-                  <p className="flex flex-wrap gap-4 text-sm">
-                    <Link
-                      href={spacePageChangesHref(space.key, entry.page.id)}
-                      className="underline underline-offset-2"
-                    >
-                      {t('reviewLink')}
-                    </Link>
-                    <Link
-                      href={spacePageHref(space.key, entry.page.id)}
-                      className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                    >
-                      {t('openPage')}
-                    </Link>
-                  </p>
-                </CardBody>
-              </Card>
-            </li>
-          ))}
-        </ul>
+                ) : null}
+                <Link
+                  href={spacePageChangesHref(space.key, entry.page.id)}
+                  className={cn(buttonVariants({ variant: 'outline' }), 'mt-4')}
+                >
+                  {t('reviewLink')}
+                </Link>
+              </Section>
+            );
+          })}
+        </div>
       )}
     </div>
   );

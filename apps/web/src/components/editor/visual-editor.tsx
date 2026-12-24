@@ -7,6 +7,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import { EditorContent, ReactNodeViewRenderer, useEditor } from '@tiptap/react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
 
 import { filterBlockItems } from './block-items';
@@ -62,6 +63,9 @@ export interface VisualEditorProps {
    * unchanged blocks are written back from. It changes whenever anybody saves.
    */
   session?: { provider: SessionProvider; parsed: ParsedMarkdown; editable: boolean };
+  /** The element beside the mode switch that the toolbar is drawn into. */
+  toolbarSlot: HTMLElement | null;
+  onImport: () => void;
   /** Where image files are uploaded. Without it, pasted and dropped files are ignored. */
   imageUploadEndpoint?: string;
 }
@@ -215,6 +219,8 @@ export default function VisualEditor({
   describedBy,
   session,
   imageUploadEndpoint,
+  toolbarSlot,
+  onImport,
 }: VisualEditorProps) {
   const t = useTranslations('editor');
   const [uploadNotice, setUploadNotice] = useState<ImageUploadError | 'uploading' | null>(null);
@@ -379,19 +385,24 @@ export default function VisualEditor({
   };
 
   if (!editor) {
-    return <p className="p-4 text-sm text-muted-foreground">{t('loadingEditor')}</p>;
+    return <p className="text-sm text-muted-foreground">{t('loadingEditor')}</p>;
   }
 
   return (
     <EditorUiContext.Provider value={ui}>
-      <Toolbar editor={editor} actions={controller.blockActions} onLink={controller.openLink} />
+      {toolbarSlot
+        ? createPortal(
+            <Toolbar editor={editor} actions={controller.blockActions} onLink={controller.openLink} onImport={onImport} />,
+            toolbarSlot,
+          )
+        : null}
       {uploadNotice === 'uploading' ? (
-        <p role="status" className="border-b border-border px-4 py-2 text-sm text-muted-foreground">
+        <p role="status" className="pb-2 text-sm text-muted-foreground">
           {t('imageUploading')}
         </p>
       ) : null}
       {uploadNotice !== null && uploadNotice !== 'uploading' ? (
-        <p role="alert" className="border-b border-border px-4 py-2 text-sm text-destructive">
+        <p role="alert" className="pb-2 text-sm text-destructive">
           {t(`imageUploadError_${uploadNotice}`)}
         </p>
       ) : null}

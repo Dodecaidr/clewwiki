@@ -1,13 +1,10 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useTranslations } from 'next-intl';
 
 import { deleteImageAction } from '@/app/pages/image-actions';
-import type { ImageActionState } from '@/app/pages/image-actions';
-import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-
-const initialState: ImageActionState = {};
+import { ConfirmAction } from '@/components/confirm-action';
+import { Section } from '@/components/ui/section';
 
 export interface ImagePanelItem {
   imageId: string;
@@ -18,16 +15,6 @@ export interface ImagePanelItem {
   inUse: boolean;
 }
 
-export interface ImagePanelLabels {
-  heading: string;
-  intro: string;
-  unused: string;
-  remove: string;
-  removeConfirm: string;
-  errorNotFound: string;
-  errorGeneric: string;
-}
-
 /**
  * The images uploaded into a page, with the one thing a person needs to be able
  * to do about them without an API client: take down the screenshot that should
@@ -35,80 +22,47 @@ export interface ImagePanelLabels {
  */
 export function ImagePanel({
   images,
-  labels,
   readOnly = false,
 }: {
   images: ImagePanelItem[];
-  labels: ImagePanelLabels;
   /** True for a viewer: the images are listed, and none can be removed. */
   readOnly?: boolean;
 }) {
+  const t = useTranslations('pageImages');
   if (images.length === 0) return null;
-
   return (
-    <Card>
+    <Section title={t('heading')} note={<p>{t('intro')}</p>}>
       <details>
-        <summary className="cursor-pointer list-none">
-          <CardHeader>
-            <CardTitle>{`${labels.heading} (${images.length})`}</CardTitle>
-          </CardHeader>
-        </summary>
-        <CardBody className="grid gap-4">
-          <p className="text-sm text-muted-foreground">{labels.intro}</p>
-          <ul className="grid gap-3">
-            {images.map((image) => (
-              <ImageRow key={image.imageId} image={image} labels={labels} readOnly={readOnly} />
-            ))}
-          </ul>
-        </CardBody>
+        <summary className="tlink inline-block cursor-pointer list-none">{t('show', { count: images.length })}</summary>
+        <ul className="rows mt-4">
+          {images.map((image) => (
+            <li key={image.imageId} className="row">
+              <div className="flex min-w-0 flex-wrap items-center gap-4">
+                <a href={image.url} target="_blank" rel="noreferrer" className="shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- served by this instance behind a session; the optimizer could not fetch it */}
+                  <img src={image.url} alt="" loading="lazy" className="h-16 w-24 border border-border bg-secondary object-contain" />
+                </a>
+                <div className="grid min-w-0 gap-1 text-sm">
+                  <span className="text-muted-foreground">{image.caption}</span>
+                  {image.inUse ? null : <span className="font-semibold">{t('unused')}</span>}
+                </div>
+              </div>
+              {readOnly ? null : (
+                <ConfirmAction
+                  action={deleteImageAction}
+                  fields={{ imageId: image.imageId }}
+                  label={t('remove')}
+                  accessibleLabel={`${t('remove')}: ${image.caption}`}
+                  title={t('removeAsk')}
+                  description={t('removeWhat')}
+                  destructive
+                  problem={(state) => (state.error ? t(state.error === 'not_found' ? 'errorNotFound' : 'errorGeneric') : null)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
       </details>
-    </Card>
-  );
-}
-
-function ImageRow({
-  image,
-  labels,
-  readOnly,
-}: {
-  image: ImagePanelItem;
-  labels: ImagePanelLabels;
-  readOnly: boolean;
-}) {
-  const [state, action, pending] = useActionState(deleteImageAction, initialState);
-
-  return (
-    <li className="flex flex-wrap items-center gap-4">
-      <a href={image.url} target="_blank" rel="noreferrer" className="shrink-0">
-        {/* eslint-disable-next-line @next/next/no-img-element -- served by this instance behind a session; the optimizer could not fetch it */}
-        <img
-          src={image.url}
-          alt=""
-          loading="lazy"
-          className="h-16 w-24 rounded-(--radius-base) border border-border bg-secondary object-contain"
-        />
-      </a>
-      <div className="grid min-w-0 flex-1 gap-1 text-sm">
-        <span className="text-muted-foreground">{image.caption}</span>
-        {image.inUse ? null : <span className="text-xs font-medium text-foreground">{labels.unused}</span>}
-        {state.error ? (
-          <span role="alert" className="text-xs text-destructive">
-            {state.error === 'not_found' ? labels.errorNotFound : labels.errorGeneric}
-          </span>
-        ) : null}
-      </div>
-      <form
-        hidden={readOnly}
-        action={action}
-        onSubmit={(event) => {
-          if (!window.confirm(labels.removeConfirm)) event.preventDefault();
-        }}
-      >
-        <input type="hidden" name="imageId" value={image.imageId} />
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
-          {labels.remove}
-        </Button>
-      </form>
-    </li>
+    </Section>
   );
 }

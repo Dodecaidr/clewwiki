@@ -7,6 +7,7 @@ import { useState } from 'react';
 
 import { spaceKeyOf } from '@/components/create-menu';
 import type { MenuSpace } from '@/components/create-menu';
+import { Icon } from '@/components/icons';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuItem, menuPanel } from '@/components/ui/menu';
 import { foldTitle } from '@/lib/pages/tree-view';
@@ -25,8 +26,8 @@ export function SpacesMenu({ spaces }: { spaces: MenuSpace[] }) {
 
   return (
     <DetailsMenu className="relative shrink-0">
-      <summary className="flex h-8 cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-(--radius-base) px-2 hover:bg-secondary">
-        {t('spaces')} <span aria-hidden>▾</span>
+      <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 whitespace-nowrap underline-offset-4 hover:underline">
+        {t('spaces')} <Icon name="down" className="size-3.5" />
       </summary>
       <div className={cn(menuPanel, 'left-0 w-72')}>
         {spaces.length >= FILTER_FROM ? (
@@ -36,7 +37,7 @@ export function SpacesMenu({ spaces }: { spaces: MenuSpace[] }) {
             onChange={(event) => setQuery(event.target.value)}
             aria-label={t('filterSpaces')}
             placeholder={t('filterSpaces')}
-            className="mb-1 h-8 w-full rounded-(--radius-base) border border-input bg-transparent px-2 placeholder:text-muted-foreground"
+            className="field m-2 min-h-11 px-3"
           />
         ) : null}
         {shown.map((space) => (
@@ -44,14 +45,14 @@ export function SpacesMenu({ spaces }: { spaces: MenuSpace[] }) {
             key={space.key}
             href={spaceHref(space.key)}
             aria-current={space.key === current ? 'true' : undefined}
-            className={cn(menuItem, space.key === current && 'bg-secondary font-medium')}
+            className={cn(menuItem, space.key === current && 'bg-secondary font-semibold')}
           >
             {space.icon ? <span aria-hidden>{space.icon}</span> : null}
             <span className="truncate">{space.name}</span>
-            <span className="ml-auto font-mono text-[10px] text-muted-foreground">{space.key}</span>
+            <span className="ml-auto font-mono text-sm text-muted-foreground">{space.key}</span>
           </Link>
         ))}
-        {shown.length === 0 ? <p className="px-2 py-1 text-muted-foreground">{t('noSpaces')}</p> : null}
+        {shown.length === 0 ? <p className="px-4 py-2 text-muted-foreground">{t('noSpaces')}</p> : null}
         <div className={menuDivider} />
         <Link href="/" className={menuItem}>
           {t('allSpaces')}

@@ -5,8 +5,8 @@ import type { Metadata } from 'next';
 
 import { LoginForm } from './login-form';
 import { SsoButton } from './sso-button';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { LanguageSwitcher } from '@/components/language-switcher';
+import { SignIn } from '@/components/sign-in';
+import { Alert } from '@/components/ui/card';
 import { oidcProvider } from '@/lib/auth';
 import { safeNext } from '@/lib/login-return';
 import { readRegistrationMode } from '@/lib/orgs/access';
@@ -49,30 +49,22 @@ export default async function LoginPage({
     requestsFrom && readRegistrationMode(requestsFrom) === 'approval' ? `/o/${requestsFrom.slug}/register` : null;
 
   return (
-    <Card className="mx-auto max-w-md">
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <CardTitle as="h1">{org ? t('titleOrg', { org: org.name }) : t('title')}</CardTitle>
-          <LanguageSwitcher />
-        </div>
-        <CardDescription>{t('intro')}</CardDescription>
-      </CardHeader>
-      <CardBody className="grid gap-4">
+    <SignIn title={org ? t('titleOrg', { org: org.name }) : t('title')}>
         {query.reset === 'done' ? <Alert tone="info">{t('resetDone')}</Alert> : null}
         {query.sso === 'denied' ? <Alert tone="error">{t('ssoDenied')}</Alert> : null}
         {query.sso === 'failed' ? <Alert tone="error">{t('ssoFailed')}</Alert> : null}
         <LoginForm org={org?.slug} next={query.next} />
+        {provider === null ? null : <SsoButton name={provider.name} />}
         <p className="text-sm">
-          <Link href="/forgot" className="underline underline-offset-2">
+          <Link href="/forgot" className="tlink">
             {t('forgot')}
           </Link>
         </p>
-        {provider === null ? null : <SsoButton name={provider.name} />}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {registerHref ? (
             <>
               {t('noAccount')}{' '}
-              <Link href={registerHref} className="underline underline-offset-2 hover:text-foreground">
+              <Link href={registerHref} className="tlink hover:text-foreground">
                 {t('requestAccess')}
               </Link>
             </>
@@ -80,7 +72,6 @@ export default async function LoginPage({
             t('inviteOnly')
           )}
         </p>
-      </CardBody>
-    </Card>
+    </SignIn>
   );
 }

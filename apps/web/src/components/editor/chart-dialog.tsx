@@ -22,7 +22,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 
 const cellInput =
-  'h-8 w-full min-w-20 rounded-(--radius-base) border border-input bg-card px-2 font-mono text-xs tabular-nums';
+  'h-8 w-full min-w-20 border border-input bg-card px-2 font-mono text-sm tabular-nums';
 
 /**
  * The chart editor: chart type and options on the left, the data as a grid
@@ -135,7 +135,7 @@ function ChartDialogBody({
             ))}
           </div>
 
-          {formUnavailable ? <p className="text-xs text-muted-foreground">{t('chartJsonInvalidForm')}</p> : null}
+          {formUnavailable ? <p className="text-sm text-muted-foreground">{t('chartJsonInvalidForm')}</p> : null}
 
           {tab === 'json' ? (
             <Field label={t('chartJson')} htmlFor="chart-json">
@@ -144,7 +144,7 @@ function ChartDialogBody({
                 value={json}
                 onChange={(event) => setJson(event.target.value)}
                 spellCheck={false}
-                className="min-h-80 w-full rounded-(--radius-base) border border-input bg-card p-3 font-mono text-xs leading-relaxed"
+                className="min-h-80 w-full border border-input bg-card p-3 font-mono text-sm leading-relaxed"
               />
             </Field>
           ) : (
@@ -222,7 +222,7 @@ function ChartDialogBody({
 
         <div className="grid content-start gap-3">
           <p className="text-sm font-medium">{t('chartPreview')}</p>
-          <div className="rounded-(--radius-base) border border-border p-3 [--chart-surface:var(--color-card)]">
+          <div className="border border-border p-3 [--chart-surface:var(--color-card)]">
             <ChartPreview source={source} invalidLabel={t('chartErrors')} />
           </div>
         </div>
@@ -251,11 +251,11 @@ function CategoryGrid({
 
   return (
     <div className="grid gap-2">
-      <div className="overflow-x-auto rounded-(--radius-base) border border-border">
+      <div className="overflow-x-auto border border-border">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-muted">
-              <th scope="col" className="px-2 py-1.5 text-left text-xs font-medium">
+              <th scope="col" className="px-2 py-1.5 text-left text-sm font-medium">
                 {partToWhole ? t('chartSlice') : t('chartCategory')}
               </th>
               {series.map((entry, index) => (
@@ -415,7 +415,7 @@ function ScatterGrid({
   return (
     <div className="grid gap-3">
       {draft.series.map((entry, index) => (
-        <fieldset key={index} className="grid gap-2 rounded-(--radius-base) border border-border p-2">
+        <fieldset key={index} className="grid gap-2 border border-border p-2">
           <legend className="sr-only">{entry.name}</legend>
           <div className="flex items-center gap-2">
             <input
@@ -451,10 +451,10 @@ function ScatterGrid({
           <table className="w-full text-sm">
             <thead>
               <tr>
-                <th scope="col" className="text-left text-xs font-medium">
+                <th scope="col" className="text-left text-sm font-medium">
                   {t('chartPointX')}
                 </th>
-                <th scope="col" className="text-left text-xs font-medium">
+                <th scope="col" className="text-left text-sm font-medium">
                   {t('chartPointY')}
                 </th>
                 <th scope="col">

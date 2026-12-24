@@ -7,7 +7,8 @@ import type { ReactNode } from 'react';
 import { chartExampleBlock } from '@clewwiki/content/chart';
 import { MERMAID_TEMPLATES } from '@clewwiki/content/mermaid';
 
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
@@ -158,7 +159,7 @@ const SECTIONS: Section[] = [
 function inlineLink(href: string) {
   function GuideLink(chunks: ReactNode) {
     return (
-      <Link href={href} className="underline underline-offset-2 hover:text-foreground">
+      <Link href={href} className="tlink hover:text-foreground">
         {chunks}
       </Link>
     );
@@ -168,7 +169,7 @@ function inlineLink(href: string) {
 
 const richTags = {
   code: (chunks: ReactNode) => (
-    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{chunks}</code>
+    <code className="bg-muted [overflow-wrap:anywhere] px-1 py-0.5 font-mono text-[0.85em]">{chunks}</code>
   ),
   strong: (chunks: ReactNode) => <strong className="font-semibold text-foreground">{chunks}</strong>,
   spacesLink: inlineLink('/'),
@@ -192,19 +193,16 @@ export default async function GuidePage() {
 
   return (
     <div className="grid gap-8">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
+      <PageHead title={t('title')} lead={t('intro')} />
 
-      <nav aria-label={t('tocTitle')} className="grid gap-2 text-sm">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <nav aria-label={t('tocTitle')} className="grid gap-3">
+        <p className="font-semibold">
           {t('tocTitle')}
         </p>
-        <ol className="grid list-decimal gap-1 pl-5">
+        <ol className="list-decimal gap-x-10 pl-6 sm:columns-2 [&>li]:py-1">
           {SECTIONS.map((section) => (
             <li key={section.id}>
-              <a href={`#${section.id}`} className="underline-offset-2 hover:underline">
+              <a href={`#${section.id}`} className="tlink">
                 {t(`${section.id}.title`)}
               </a>
             </li>
@@ -213,11 +211,8 @@ export default async function GuidePage() {
       </nav>
 
       {SECTIONS.map((section) => (
-        <Card key={section.id} id={section.id} className="scroll-mt-6">
-          <CardHeader>
-            <CardTitle>{t(`${section.id}.title`)}</CardTitle>
-          </CardHeader>
-          <CardBody className="grid gap-3 text-sm leading-relaxed text-muted-foreground">
+        <Section key={section.id} id={section.id} className="scroll-mt-20" title={t(`${section.id}.title`)}>
+          <div className="grid max-w-[44rem] grid-cols-1 gap-4">
             {section.blocks.map((block, index) => {
               if (block.type === 'p') {
                 return <p key={index}>{t.rich(`${section.id}.${block.key}`, richTags)}</p>;
@@ -234,14 +229,14 @@ export default async function GuidePage() {
               return (
                 <pre
                   key={index}
-                  className="overflow-x-auto rounded-(--radius-base) border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground"
+                  className="overflow-x-auto bg-muted p-4 font-mono text-sm"
                 >
                   {block.type === 'sample' ? block.value : String(t.raw(`${section.id}.${block.key}`))}
                 </pre>
               );
             })}
-          </CardBody>
-        </Card>
+          </div>
+        </Section>
       ))}
     </div>
   );

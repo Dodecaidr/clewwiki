@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
+import { Ask } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 
 type Problem = 'taken' | 'parentGone' | 'parentArchived' | 'claimed' | 'forbidden' | 'generic';
@@ -61,6 +62,8 @@ export function PutAwayActions({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
 
+  const wording = (what: Problem) => t(what === 'taken' ? (kind === 'page' ? 'takenPage' : 'takenFile') : what);
+
   async function run(path: string, method: string, body?: unknown) {
     setPending(true);
     const result = await call(path, method, body);
@@ -80,7 +83,6 @@ export function PutAwayActions({
           <Button
             variant="outline"
             size="sm"
-            className="max-lg:h-11"
             disabled={pending}
             aria-label={t('restoreLabel', { title })}
             onClick={() => void run(restorePath, 'POST', from === 'trash' && kind === 'page' ? {} : undefined)}
@@ -89,29 +91,28 @@ export function PutAwayActions({
           </Button>
         ) : null}
         {canPurge ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-destructive max-lg:h-11"
-            disabled={pending}
-            aria-label={t('purgeLabel', { title })}
-            onClick={() => {
-              if (window.confirm(t(kind === 'page' ? 'purgePageConfirm' : 'purgeFileConfirm', { title }))) {
-                void run(`/api/v1/trash/${kind}s/${id}`, 'DELETE');
-              }
+          <Ask
+            destructive
+            label={t('purge')}
+            accessibleLabel={t('purgeLabel', { title })}
+            title={t('purgeAsk', { title })}
+            description={t(kind === 'page' ? 'purgePageWhat' : 'purgeFileWhat')}
+            confirm={t('purge')}
+            onConfirm={async () => {
+              const result = await call(`/api/v1/trash/${kind}s/${id}`, 'DELETE');
+              if (result.ok) router.refresh();
+              return result.ok ? null : wording(result.problem);
             }}
-          >
-            {t('purge')}
-          </Button>
+          />
         ) : null}
       </div>
       {problem ? (
-        <p role="alert" className="max-w-sm text-xs text-destructive">
-          {t(problem === 'taken' ? (kind === 'page' ? 'takenPage' : 'takenFile') : problem)}
+        <p role="alert" className="max-w-sm text-sm text-destructive">
+          {wording(problem)}
         </p>
       ) : null}
       {relocatable ? (
-        <Button size="sm" className="max-lg:h-11" disabled={pending} onClick={() => void run(restorePath, 'POST', { relocate: true })}>
+        <Button size="sm" disabled={pending} onClick={() => void run(restorePath, 'POST', { relocate: true })}>
           {t('restoreTop')}
         </Button>
       ) : null}

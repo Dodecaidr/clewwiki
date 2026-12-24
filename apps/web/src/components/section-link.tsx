@@ -11,14 +11,12 @@ export function SectionLink({
   label,
   count = 0,
   countLabel,
-  tone = 'plain',
 }: {
   href: string;
   label: string;
   count?: number;
   /** The number in words, for whoever does not see it. */
   countLabel?: string;
-  tone?: 'plain' | 'warning';
 }) {
   const pathname = usePathname() ?? '';
   const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -26,17 +24,20 @@ export function SectionLink({
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
-      className={cn(
-        'flex items-center justify-between gap-2 rounded-(--radius-base) px-2 py-1 font-medium hover:bg-secondary max-lg:min-h-11',
-        active && 'bg-secondary',
-      )}
+      className="group flex min-h-8.5 items-center gap-1.5 text-sm max-lg:min-h-11"
     >
-      <span>{label}</span>
+      <span
+        className={cn(
+          'min-w-0 truncate py-0.5',
+          active
+            ? 'font-semibold shadow-[0_2px_0_0_var(--foreground)]'
+            : 'text-muted-foreground group-hover:text-foreground group-hover:underline group-hover:underline-offset-4',
+        )}
+      >
+        {label}
+      </span>
       {count > 0 ? (
-        <span
-          title={countLabel}
-          className={cn('rounded-full border px-1.5 text-xs font-medium tabular-nums', tone === 'warning' ? 'border-warning' : 'border-primary')}
-        >
+        <span title={countLabel} className="font-bold tabular-nums text-destructive">
           <span aria-hidden>{count}</span>
           <span className="sr-only">{countLabel}</span>
         </span>

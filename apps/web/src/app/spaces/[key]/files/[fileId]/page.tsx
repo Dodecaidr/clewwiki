@@ -3,11 +3,12 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Breadcrumbs } from '@/components/breadcrumbs';
+import { PageHead } from '@/components/page-head';
 import { CopyItem } from '@/components/copy-item';
 import { EditFile, NewVersion, RestoreVersion, TrashFile } from '@/components/files/file-actions';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { Who } from '@/components/who';
 import { listSpaceFolders } from '@/lib/files/folders';
 import { getFileAccess, listFileUses, listFileVersions } from '@/lib/files/service';
 import { readableSize } from '@/lib/files/size';
@@ -20,7 +21,7 @@ import { getSessionContext } from '@/lib/session';
 import { flattenTree } from '@/lib/spaces/tree';
 import { spaceFileHref, spaceFilesHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById } from '@/lib/spaces/visibility';
-import { cn, formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 import { assertSameWorkspace } from '@/lib/workspace';
 
 export const dynamic = 'force-dynamic';
@@ -67,6 +68,7 @@ export default async function SpaceFilePage({ params }: Props) {
   const tf = await getTranslations('pageFiles');
   const ts = await getTranslations('spaces');
   const format = await getFormatter();
+  const when = await getWhen();
   const canWrite = space.archivedAt === null && page?.archivedAt == null && canWriteSpace(session, space.id);
   const address = fileAddress(file);
   const upload =
@@ -76,43 +78,40 @@ export default async function SpaceFilePage({ params }: Props) {
   const back = file.pageId === null ? spaceFilesHref(space.key, { folder: file.folder }) : spaceFilesHref(space.key, { pages: true });
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <header className="grid gap-3 border-b border-border pb-5">
-        <Breadcrumbs
-          label={ts('breadcrumbLabel')}
-          items={[
-            { label: space.name, href: spaceHref(space.key) },
-            { label: t('title'), href: spaceFilesHref(space.key) },
-            ...(page
-              ? [{ label: page.title, href: spacePageHref(space.key, page.id) }]
-              : file.folder
-                  .split('/')
-                  .filter((part) => part !== '')
-                  .map((part, index, parts) => ({
-                    label: part,
-                    href: spaceFilesHref(space.key, { folder: parts.slice(0, index + 1).join('/') }),
-                  }))),
-            { label: file.name },
-          ]}
-        />
-        <h1 className="text-2xl font-semibold tracking-tight break-all">{file.name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {`v${file.latestVersion} · ${tf('caption', {
-            size: readableSize(file.latest.byteSize, format, t),
-            who: file.latest.createdByLabel,
-            date: formatDateTime(format, file.latest.createdAt) ?? '—',
-          })}`}
+    <div>
+      <PageHead
+        title={file.name}
+        size={[...file.name].length <= 20 ? 'h1m' : 'h1s'}
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: t('title'), href: spaceFilesHref(space.key) },
+          ...(page
+            ? [{ label: page.title, href: spacePageHref(space.key, page.id) }]
+            : file.folder
+                .split('/')
+                .filter((part) => part !== '')
+                .map((part, index, parts) => ({
+                  label: part,
+                  href: spaceFilesHref(space.key, { folder: parts.slice(0, index + 1).join('/') }),
+                }))),
+          { label: file.name },
+        ]}
+        stacked
+        actions={
+          <>
+            <a href={address} download className={buttonVariants({ size: 'sm' })}>
+              {t('download')}
+            </a>
+            <CopyItem label={tf('copyLink')} value={address} link button />
+            {canWrite && mayDelete(session) ? <TrashFile fileId={file.id} name={file.name} backHref={back} /> : null}
+          </>
+        }
+      >
+        <p className="mt-4 text-muted-foreground">
+          v{file.latestVersion}, {readableSize(file.latest.byteSize, format, t)}, {file.latest.createdByLabel}, {when(file.latest.createdAt)}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={address} download className={buttonVariants({ size: 'sm', className: 'max-lg:h-11' })}>
-            {t('download')}
-          </a>
-          <span className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'px-1 max-lg:h-11')}>
-            <CopyItem label={tf('copyLink')} value={address} link />
-          </span>
-          {canWrite && mayDelete(session) ? <TrashFile fileId={file.id} name={file.name} backHref={back} /> : null}
-        </div>
-      </header>
+      </PageHead>
 
       {PREVIEW.test(file.latest.contentType) && file.latest.byteSize <= PREVIEW_MAX_BYTES ? (
         // Uploaded bytes from this very instance: nothing for an optimiser to fetch.
@@ -120,90 +119,72 @@ export default async function SpaceFilePage({ params }: Props) {
         <img
           src={fileVersionHref(file.id, file.latestVersion)}
           alt={file.name}
-          className="max-h-96 w-auto max-w-full justify-self-start rounded-(--radius-base) border border-border"
+          className="mb-8 max-h-96 w-auto max-w-full border border-border"
         />
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{`${tf('history')} (${versions.length})`}</CardTitle>
-        </CardHeader>
-        <CardBody className="grid gap-5">
-          <ol className="grid gap-3 text-sm">
-            {versions.map((version) => (
-              <li key={version.version} className="grid gap-0.5">
-                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <a
-                    href={fileVersionHref(file.id, version.version)}
-                    download
-                    className="inline-flex min-h-6 items-center font-mono text-xs underline underline-offset-2 max-lg:min-h-11"
-                  >
-                    {`v${version.version}`}
-                  </a>
-                  <span className="text-xs text-muted-foreground">
-                    {tf('caption', {
-                      size: readableSize(version.byteSize, format, t),
-                      who: version.createdByLabel,
-                      date: formatDateTime(format, version.createdAt) ?? '—',
-                    })}
-                  </span>
-                  {version.restoredFrom !== null ? (
-                    <span className="text-xs text-muted-foreground">{tf('restoredFrom', { version: String(version.restoredFrom) })}</span>
-                  ) : null}
-                  {canWrite && filesEnabled() && version.version !== file.latestVersion ? (
-                    <RestoreVersion fileId={file.id} version={version.version} />
-                  ) : null}
+      <Section title={`${tf('history')}: ${versions.length}`}>
+        <ol className="rows">
+          {versions.map((version) => (
+            <li key={version.version} className="row">
+              <div className="grid min-w-0 gap-1">
+                <a href={fileVersionHref(file.id, version.version)} download className="row-title justify-self-start hover:underline">
+                  v{version.version}
+                </a>
+                {version.note ? <span className="[overflow-wrap:anywhere]">{version.note}</span> : null}
+                <span className="text-sm text-muted-foreground">
+                  {readableSize(version.byteSize, format, t)}
+                  {version.restoredFrom !== null ? `, ${tf('restoredFrom', { version: String(version.restoredFrom) })}` : ''}
                 </span>
-                {version.note ? <span>{version.note}</span> : null}
-              </li>
-            ))}
-          </ol>
-          {canWrite && filesEnabled() ? (
-            <div className="border-t border-border pt-4">
-              <NewVersion address={upload} />
-            </div>
-          ) : null}
-        </CardBody>
-      </Card>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <Who type={version.createdByType} name={version.createdByLabel}>
+                  {when(version.createdAt)}
+                </Who>
+                {canWrite && filesEnabled() && version.version !== file.latestVersion ? (
+                  <RestoreVersion fileId={file.id} version={version.version} />
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+        {canWrite && filesEnabled() ? (
+          <div className="mt-6">
+            <NewVersion address={upload} />
+          </div>
+        ) : null}
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('usesHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody className="text-sm">
+      <Section title={t('usesHeading')}>
+        <div>
           {visibleUses.length === 0 ? (
             <p className="text-muted-foreground">{t('usesNone')}</p>
           ) : (
-            <ul className="grid gap-1.5">
+            <ul className="rows">
               {visibleUses.map((use) => (
-                <li key={use.id}>
-                  <Link href={`/pages/${use.id}`} className="underline underline-offset-2">
+                <li key={use.id} className="row">
+                  <Link href={`/pages/${use.id}`} className="row-title cover">
                     {use.title}
                   </Link>
                 </li>
               ))}
             </ul>
           )}
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
 
       {canWrite ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('editHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <EditFile
-              fileId={file.id}
-              name={file.name}
-              folder={file.folder}
-              pageId={file.pageId}
-              folders={folders.map((entry) => entry.folder).filter((entry) => entry !== '')}
-              pages={flattenTree(tree)}
-              linked={file.pageId !== null && uses.length > 0}
-            />
-          </CardBody>
-        </Card>
+        <Section title={t('editHeading')}>
+          <EditFile
+            fileId={file.id}
+            name={file.name}
+            folder={file.folder}
+            pageId={file.pageId}
+            folders={folders.map((entry) => entry.folder).filter((entry) => entry !== '')}
+            pages={flattenTree(tree)}
+            linked={file.pageId !== null && uses.length > 0}
+          />
+        </Section>
       ) : null}
     </div>
   );

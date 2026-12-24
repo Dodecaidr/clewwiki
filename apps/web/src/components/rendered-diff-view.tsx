@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
+import { Icon } from '@/components/icons';
 import { PageBody } from '@/components/page-body';
 import type { RenderedBlock } from '@/lib/pages/rendered-diff';
 import { cn } from '@/lib/utils';
@@ -49,9 +50,9 @@ function Fold({ html }: { html: string[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 rounded-(--radius-base) bg-muted px-3 py-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
+        className="flex w-full items-center gap-2 bg-muted px-3 py-1.5 text-left text-sm text-muted-foreground hover:text-foreground"
       >
-        <span aria-hidden>{open ? '▾' : '▸'}</span>
+        <Icon name={open ? 'down' : 'right'} />
         {t('blocksSame', { count: html.length })}
       </button>
       {open ? <PageBody html={html.join('\n')} /> : null}
@@ -64,7 +65,7 @@ export function RenderedDiffView({ blocks }: { blocks: RenderedBlock[] }) {
   const t = useTranslations('reviews');
   const label = { changed: t('blockChanged'), added: t('blockAdded'), removed: t('blockRemoved'), same: '' };
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-(--radius-base) border border-border bg-card p-4 sm:p-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 py-2">
       {sections(blocks).map((section, index) =>
         section.type === 'fold' ? (
           <Fold key={index} html={section.html} />
@@ -74,7 +75,7 @@ export function RenderedDiffView({ blocks }: { blocks: RenderedBlock[] }) {
           <div
             key={index}
             data-change={section.first ? '' : undefined}
-            className={cn('min-w-0 scroll-mt-24', section.block.kind === 'changed' && 'border-l-3 border-warning pl-3')}
+            className={cn('min-w-0 scroll-mt-24', section.block.kind === 'changed' && 'border-l-2 border-foreground pl-3')}
           >
             <span className="sr-only">{label[section.block.kind]}: </span>
             <PageBody html={section.block.html} />

@@ -3,8 +3,10 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { OpenDiscussionForm } from '../open-form';
+import { PageHead } from '@/components/page-head';
 import { MentionHint } from '@/components/mention-hint';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { canCommentSpace } from '@/lib/roles';
 import { readDiscussionPolicy } from '@/lib/discussions/retention';
@@ -43,6 +45,7 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
   }
 
   const t = await getTranslations('discussions');
+  const ts = await getTranslations('spaces');
   const policy = readDiscussionPolicy(space.settings);
 
   const query = await searchParams;
@@ -59,7 +62,7 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
   if (space.archivedAt !== null) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
+        <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceDiscussionsHref(space.key) }, { label: t('createTitle') }]} />
         <Alert tone="info">{t('archivedNoNew')}</Alert>
       </div>
     );
@@ -67,35 +70,21 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('createIntro')}</p>
-      </div>
+      <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceDiscussionsHref(space.key) }, { label: t('createTitle') }]} lead={t('createIntro')} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('createFormHeading')}</CardTitle>
-          <CardDescription>
-            {t('retentionSummary', {
-              idleDays: policy.idleDays,
-              retentionDays: policy.retentionDays,
-            })}
-          </CardDescription>
-        </CardHeader>
-        <CardBody>
-          <OpenDiscussionForm
-            spaceKey={space.key}
-            pageId={page?.id ?? null}
-            pageTitle={page?.title ?? null}
-            streamId={streamHere?.id ?? null}
-            streamTitle={streamHere?.title ?? null}
-            cancelHref={spaceDiscussionsHref(space.key)}
-          />
-          <div className="mt-3">
-            <MentionHint />
-          </div>
-        </CardBody>
-      </Card>
+      <Section title={t('createFormHeading')} note={<p>{t('retentionSummary', { idleDays: policy.idleDays, retentionDays: policy.retentionDays, })}</p>}>
+        <OpenDiscussionForm
+          spaceKey={space.key}
+          pageId={page?.id ?? null}
+          pageTitle={page?.title ?? null}
+          streamId={streamHere?.id ?? null}
+          streamTitle={streamHere?.title ?? null}
+          cancelHref={spaceDiscussionsHref(space.key)}
+        />
+        <div className="mt-3">
+          <MentionHint />
+        </div>
+      </Section>
     </div>
   );
 }

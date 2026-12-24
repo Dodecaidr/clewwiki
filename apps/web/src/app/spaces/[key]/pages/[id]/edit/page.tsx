@@ -3,10 +3,13 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { PageForm } from '@/app/pages/page-form';
 import { UnsavedTexts } from '@/app/pages/unsaved-texts';
 import { buttonVariants } from '@/components/ui/button';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { holderName } from '@/lib/collab/label';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { getActiveClaimsForPage } from '@/lib/claims/service';
@@ -89,18 +92,15 @@ export default async function EditPage({ params }: Props) {
   if (heldByOther) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('editTitle')}</h1>
+        <PageHead title={t('editTitle')} />
         <Alert tone="error">
           {t('claimHeldByOther', {
-            name: heldByOther.holderLabel,
+            name: holderName(heldByOther.holderLabel),
             since: formatDateTime(format, heldByOther.createdAt) ?? '—',
           })}
         </Alert>
-        <Card>
-          <CardHeader>
-            <CardTitle>{page.title}</CardTitle>
-          </CardHeader>
-          <CardBody className="grid justify-items-start gap-4">
+        <Section title={page.title}>
+          <div className="grid justify-items-start gap-4">
             <p className="text-sm text-muted-foreground">{t('claimBlockedHint')}</p>
             <Link
               href={spacePageHref(space.key, page.id)}
@@ -108,8 +108,8 @@ export default async function EditPage({ params }: Props) {
             >
               {t('claimReadOnly')}
             </Link>
-          </CardBody>
-        </Card>
+          </div>
+        </Section>
       </div>
     );
   }
@@ -126,10 +126,11 @@ export default async function EditPage({ params }: Props) {
   return (
     <div>
       <PresenceHeartbeat pageId={page.id} mode="editing" />
-      <UnsavedTexts pageId={page.id} texts={unsaved} />
       <PageForm
         mode="edit"
         spaceKey={space.key}
+        spaceName={space.name}
+        notice={unsaved.length > 0 ? <UnsavedTexts pageId={page.id} texts={unsaved} /> : null}
         cancelHref={spacePageHref(space.key, page.id)}
         parents={flattenTree(tree).filter((entry) => !excluded.has(entry.id))}
         initial={{

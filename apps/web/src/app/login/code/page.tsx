@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SignIn } from '@/components/sign-in';
 import { pendingSecondStep } from '@/lib/members/two-factor';
 
 import { CodeForm } from './code-form';
@@ -23,14 +23,10 @@ export default async function LoginCodePage({ searchParams }: { searchParams: Pr
   const t = await getTranslations('loginCode');
 
   return (
-    <Card className="mx-auto max-w-md">
-      <CardHeader>
-        <CardTitle as="h1">{t('title')}</CardTitle>
-        <CardDescription>{t('intro')}</CardDescription>
-      </CardHeader>
-      <CardBody className="grid gap-4 text-sm">
+    <SignIn title={t('title')} lead={t('intro')}>
+      <div className="grid gap-4">
         <CodeForm org={query.org} next={query.next} />
-        <details className="rounded-(--radius-base) border border-border p-3">
+        <details className="border border-border p-3">
           <summary className="cursor-pointer font-medium">{t('help')}</summary>
           <ul className="mt-3 grid list-disc gap-2 pl-5 text-muted-foreground">
             <li>{t('helpTime')}</li>
@@ -40,11 +36,11 @@ export default async function LoginCodePage({ searchParams }: { searchParams: Pr
           </ul>
         </details>
         <p>
-          <Link href="/login" className="underline underline-offset-2">
+          <Link href="/login" className="tlink">
             {t('back')}
           </Link>
         </p>
-      </CardBody>
-    </Card>
+      </div>
+    </SignIn>
   );
 }

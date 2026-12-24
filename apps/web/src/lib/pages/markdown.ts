@@ -306,6 +306,72 @@ function rehypeOutline() {
   };
 }
 
+/** Who last changed a section, as the page view writes it beside the heading. */
+export interface SectionByline {
+  type: 'user' | 'agent';
+  /** One or two letters in the mark. */
+  mark: string;
+  /** "Dana, yesterday" — shown as text, never as markup. */
+  text: string;
+}
+
+/** Asks for the body to be laid out in sections. */
+export interface SectionLayout {
+  /** By the line of the body the section's heading is on. */
+  bylines: ReadonlyMap<number, SectionByline>;
+  /** Headings of this depth and above start a section. */
+  depth: number;
+}
+
+const element = (tagName: string, className: string[], children: ElementContent[], more: Properties = {}): Element => ({
+  type: 'element',
+  tagName,
+  properties: { className, ...more },
+  children,
+});
+
+/**
+ * Cuts the body into sections: the heading and who changed it last on one
+ * side, the text on the other. Runs last, on what is already sanitised and
+ * marked, and only for the page view: the export and the preview stay flat.
+ */
+function rehypeSections() {
+  return (tree: Root, file: { data: Record<string, unknown> }): void => {
+    const layout = file.data.sections as SectionLayout | undefined;
+    if (!layout) return;
+    const sections: Array<{ heading: Element | null; content: ElementContent[] }> = [{ heading: null, content: [] }];
+    for (const node of tree.children) {
+      if (node.type === 'doctype') continue;
+      const depth = node.type === 'element' ? Number(/^h([1-6])$/.exec(node.tagName)?.[1] ?? 0) : 0;
+      if (node.type === 'element' && depth > 0 && depth <= layout.depth) sections.push({ heading: node, content: [] });
+      else if (node.type === 'element' && node.tagName === 'table') {
+        sections.at(-1)?.content.push(element('div', ['table-scroll'], [node]));
+      } else sections.at(-1)?.content.push(node);
+    }
+    tree.children = sections
+      .filter(({ heading, content }) => heading !== null || content.some((node) => node.type === 'element'))
+      .map(({ heading, content }) => {
+        const main = element('div', ['sec-main'], content);
+        if (heading === null) return element('div', ['sec', 'sec-lead'], [element('div', ['sec-side'], []), main]);
+        const by = layout.bylines.get(heading.position?.start.line ?? -1);
+        const side = element('div', ['sec-side'], [heading]);
+        if (by) {
+          side.children.push(
+            element('p', ['sec-by'], [
+              element('span', ['mark', `mark-${by.type}`], [{ type: 'text', value: by.mark }], { ariaHidden: 'true' }),
+              element('span', ['sec-by-text'], [{ type: 'text', value: by.text }]),
+            ]),
+          );
+        }
+        return element('section', ['sec'], [
+          element('span', ['knot', `knot-${by?.type ?? 'user'}`], [], { ariaHidden: 'true' }),
+          side,
+          main,
+        ]);
+      });
+  };
+}
+
 /** Pieces of a text node: plain words, or a link to put in their place. */
 type TextPiece = { text: string; href?: string; className?: string; external?: boolean };
 
@@ -422,6 +488,7 @@ function createProcessor(labels: RenderLabels) {
       .use(rehypeIssueLinks)
       .use(rehypeMentionLinks)
       .use(rehypeOutline)
+      .use(rehypeSections)
       .use(rehypeStringify)
       .freeze()
   );
@@ -454,12 +521,14 @@ export async function renderMarkdown(
   issueLinker?: IssueLinker | null,
   mentionLinker?: MentionLinker | null,
   outline?: Outline,
+  sections?: SectionLayout,
 ): Promise<string> {
   const data: Record<string, unknown> = {};
   if (blockMarks) data.blockMarks = blockMarks;
   if (issueLinker) data.issueLinker = issueLinker;
   if (mentionLinker) data.mentionLinker = mentionLinker;
   if (outline) data.outline = outline;
+  if (sections) data.sections = sections;
   const file = await processorFor(labels).process(
     Object.keys(data).length > 0 ? { value: body, data } : body,
   );

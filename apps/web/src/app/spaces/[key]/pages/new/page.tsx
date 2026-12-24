@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { NewPageForm } from '@/app/pages/new-page-form';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
@@ -54,7 +55,7 @@ export default async function NewSpacePage({
   if (space.archivedAt) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('newTitle')}</h1>
+        <PageHead title={t('newTitle')} />
         <Alert tone="error">{ts('archivedNoNewPages')}</Alert>
       </div>
     );
@@ -67,6 +68,7 @@ export default async function NewSpacePage({
     <NewPageForm
       userId={session.userId}
       spaceKey={space.key}
+      spaceName={space.name}
       cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
       parents={parents}
       initial={{

@@ -16,13 +16,10 @@ export function SsoButton({ name }: { name: string }) {
   const t = useTranslations('login');
 
   return (
-    <div className="grid gap-3 border-t border-border pt-4">
-      <p className="text-sm text-muted-foreground">{t('ssoIntro')}</p>
-      <form action={signInWithSsoAction}>
-        <Button type="submit" variant="secondary">
-          {t('ssoSubmit', { name })}
-        </Button>
-      </form>
-    </div>
+    <form action={signInWithSsoAction}>
+      <Button type="submit" variant="outline">
+        {t('ssoSubmit', { name })}
+      </Button>
+    </form>
   );
 }

@@ -18,7 +18,7 @@ import { Alert } from '@/components/ui/card';
 const initialState: CommentFormState = {};
 
 const TEXTAREA =
-  'w-full rounded-(--radius-base) border border-input bg-card px-3 py-2 text-sm';
+  'field w-full px-3 py-2.5 text-base';
 
 function ErrorLine({ state }: { state: CommentFormState }) {
   const t = useTranslations('comments');
@@ -46,9 +46,8 @@ export function ReplyForm({ threadId }: { threadId: string }) {
   const form = useResetOnSave(state);
 
   return (
-    <form ref={form} action={action} className="grid gap-2">
+    <form ref={form} action={action} className="flex min-w-60 flex-1 flex-wrap items-start gap-2">
       <input type="hidden" name="threadId" value={threadId} />
-      <ErrorLine state={state} />
       <label className="sr-only" htmlFor={`reply-${threadId}`}>
         {t('replyLabel')}
       </label>
@@ -56,15 +55,14 @@ export function ReplyForm({ threadId }: { threadId: string }) {
         id={`reply-${threadId}`}
         name="body"
         required
-        rows={2}
+        rows={1}
         placeholder={t('replyPlaceholder')}
-        className={TEXTAREA}
+        className={`${TEXTAREA} wide`}
       />
-      <div>
-        <Button type="submit" size="sm" variant="outline" disabled={pending}>
-          {pending ? tc('loading') : t('reply')}
-        </Button>
-      </div>
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending ? tc('loading') : t('reply')}
+      </Button>
+      <ErrorLine state={state} />
     </form>
   );
 }
@@ -78,7 +76,7 @@ export function ResolveButton({ threadId, resolved }: { threadId: string; resolv
       <input type="hidden" name="resolved" value={resolved ? 'false' : 'true'} />
       <ErrorLine state={state} />
       <div>
-        <Button type="submit" size="sm" variant={resolved ? 'outline' : 'primary'} disabled={pending}>
+        <Button type="submit" variant={resolved ? 'outline' : 'ghost'} disabled={pending}>
           {resolved ? t('reopen') : t('resolve')}
         </Button>
       </div>
@@ -95,11 +93,11 @@ export function DeleteCommentButton({ commentId }: { commentId: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="text-xs text-muted-foreground underline underline-offset-2 hover:text-destructive"
+        className="tlink text-sm text-muted-foreground hover:text-destructive"
       >
         {t('delete')}
       </button>
-      {state.error ? <span className="ml-2 text-xs text-destructive">{state.message ?? t('errorGeneric')}</span> : null}
+      {state.error ? <span className="ml-2 text-sm text-destructive">{state.message ?? t('errorGeneric')}</span> : null}
     </form>
   );
 }
@@ -117,11 +115,10 @@ export function PageCommentForm({ pageId, version }: { pageId: string; version: 
       <input type="hidden" name="version" value={version} />
       <input type="hidden" name="blockIndex" value="" />
       <ErrorLine state={state} />
-      <label className="text-sm font-medium" htmlFor="page-comment">
+      <label className="text-sm font-semibold" htmlFor="page-comment">
         {t('pageCommentLabel')}
       </label>
       <MentionTextarea id="page-comment" name="body" required rows={3} className={TEXTAREA} />
-      <p className="text-xs text-muted-foreground">{t('pageCommentHint')}</p>
       <div>
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? tc('loading') : t('submit')}
@@ -139,7 +136,7 @@ export function JumpToBlock({ blockIndex, label }: { blockIndex: number; label: 
       onClick={() =>
         revealElement(document.querySelector<HTMLElement>(`[data-block="${blockIndex}"]`))
       }
-      className="text-xs underline underline-offset-2"
+      className="tlink"
     >
       {label}
     </button>

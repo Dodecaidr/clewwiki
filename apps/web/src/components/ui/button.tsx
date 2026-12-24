@@ -5,20 +5,22 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-(--radius-base) text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60',
+  'inline-flex cursor-pointer items-center justify-center gap-2 border text-center text-sm font-semibold disabled:pointer-events-none disabled:border-border disabled:bg-muted disabled:text-muted-foreground aria-disabled:pointer-events-none',
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        outline: 'border border-border bg-transparent hover:bg-secondary',
-        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-        ghost: 'bg-transparent hover:bg-secondary',
+        /** One on a screen or in a form. */
+        primary: 'border-foreground bg-primary text-primary-foreground hover:bg-background hover:text-foreground',
+        secondary: 'border-foreground bg-secondary text-secondary-foreground hover:bg-highlight',
+        outline: 'border-foreground bg-background text-foreground hover:bg-secondary',
+        destructive:
+          'border-destructive bg-background text-destructive hover:bg-destructive hover:text-destructive-foreground',
+        ghost: 'border-transparent bg-transparent hover:bg-secondary',
       },
       size: {
-        sm: 'h-8 px-3',
-        md: 'h-10 px-4',
-        lg: 'h-11 px-6',
+        sm: 'min-h-10 px-4 py-1.5 max-sm:min-h-11',
+        md: 'min-h-11 px-4 py-2',
+        lg: 'min-h-12 px-6 py-2 text-base',
       },
     },
     defaultVariants: { variant: 'primary', size: 'md' },

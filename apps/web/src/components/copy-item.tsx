@@ -3,10 +3,22 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { menuItem } from '@/components/ui/menu';
 
 /** A menu item that copies something. An address on this site is made whole. */
-export function CopyItem({ label, value, link = value.startsWith('/spaces/') }: { label: string; value: string; link?: boolean }) {
+export function CopyItem({
+  label,
+  value,
+  link = value.startsWith('/spaces/'),
+  button = false,
+}: {
+  label: string;
+  value: string;
+  link?: boolean;
+  /** Stands by itself, not in a menu: the answer takes the place of the label. */
+  button?: boolean;
+}) {
   const t = useTranslations('common');
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -21,11 +33,21 @@ export function CopyItem({ label, value, link = value.startsWith('/spaces/') }: 
     window.setTimeout(() => setState('idle'), 2500);
   }
 
+  const answer = state === 'copied' ? t('copied') : state === 'failed' ? t('copyFailed') : '';
+
+  if (button)
+    return (
+      <Button variant="outline" size="sm" onClick={() => void copy(link ? 'link' : 'text')}>
+        <span role="status">{answer}</span>
+        {answer ? null : label}
+      </Button>
+    );
+
   return (
     <button type="button" className={menuItem} onClick={() => void copy(link ? 'link' : 'text')}>
       {label}
-      <span role="status" className="ml-auto text-xs text-muted-foreground">
-        {state === 'copied' ? t('copied') : state === 'failed' ? t('copyFailed') : ''}
+      <span role="status" className="ml-auto text-sm text-muted-foreground">
+        {answer}
       </span>
     </button>
   );

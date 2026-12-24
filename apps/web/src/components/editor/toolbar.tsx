@@ -10,7 +10,9 @@ import type { ReactNode } from 'react';
 import type { BlockItemActions } from './block-items';
 import { CODE_LANGUAGES, insertTable, removeCallout, setCallout, setColumnAlign } from './commands';
 import type { ColumnAlign } from './commands';
+import { Icon } from '@/components/icons';
 import { DetailsMenu } from '@/components/ui/details-menu';
+import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import { cn } from '@/lib/utils';
 
 /**
@@ -24,6 +26,8 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(naviga
 const MOD = IS_MAC ? '⌘' : 'Ctrl';
 const ALT = IS_MAC ? '⌥' : 'Alt';
 
+const tool = 'inline-flex h-10 cursor-pointer items-center gap-1 px-1.5 hover:bg-secondary max-sm:h-11';
+
 function ToolButton({
   label,
   shortcut,
@@ -31,8 +35,7 @@ function ToolButton({
   disabled,
   onClick,
   children,
-  wide,
-  extra,
+  className,
 }: {
   label: string;
   shortcut?: string;
@@ -40,14 +43,11 @@ function ToolButton({
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
-  wide?: boolean;
-  /** Folded away on a phone until asked for. */
-  extra?: boolean;
+  className?: string;
 }) {
   return (
     <button
       type="button"
-      data-extra={extra ? '' : undefined}
       aria-label={label}
       title={shortcut ? `${label} (${shortcut})` : label}
       aria-pressed={pressed}
@@ -56,10 +56,10 @@ function ToolButton({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       className={cn(
-        'inline-flex h-8 items-center justify-center rounded-(--radius-base) text-sm transition-colors',
-        wide ? 'px-2' : 'min-w-8 px-1.5',
-        'hover:bg-secondary disabled:pointer-events-none disabled:opacity-40',
-        pressed && 'bg-secondary font-semibold text-foreground',
+        tool,
+        'min-w-9 justify-center disabled:pointer-events-none disabled:opacity-40 max-sm:min-w-11',
+        pressed && 'bg-secondary shadow-[inset_0_-3px_0_var(--color-foreground)]',
+        className,
       )}
     >
       {children}
@@ -67,43 +67,56 @@ function ToolButton({
   );
 }
 
-function Separator() {
-  return <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />;
-}
-
-function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+function Menu({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: (close: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <DetailsMenu
-      data-extra=""
-      className="relative"
+      className={cn('relative', className)}
       open={open}
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary
-        className="inline-flex h-8 cursor-pointer list-none items-center rounded-(--radius-base) px-2 text-sm hover:bg-secondary"
-        onMouseDown={(event) => event.preventDefault()}
-      >
-        {label} <span aria-hidden="true" className="ml-1 text-xs">▾</span>
+      <summary className={cn(tool, 'list-none')} onMouseDown={(event) => event.preventDefault()}>
+        {label}
+        <Icon name="down" />
       </summary>
       {open ? (
-        <div className="absolute left-0 z-20 mt-1 grid min-w-44 gap-0.5 rounded-(--radius-base) border border-border bg-card p-1 shadow-md">
-          {children(() => setOpen(false))}
-        </div>
+        <div className={cn(menuPanel, 'left-0 max-sm:left-auto max-sm:right-0')}>{children(() => setOpen(false))}</div>
       ) : null}
     </DetailsMenu>
   );
 }
 
-function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+function MenuItem({
+  onClick,
+  shortcut,
+  pressed,
+  className,
+  children,
+}: {
+  onClick: () => void;
+  shortcut?: string;
+  pressed?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
+      aria-pressed={pressed}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className="rounded-(--radius-base) px-2 py-1.5 text-left text-sm hover:bg-secondary"
+      className={cn(menuItem, pressed && 'font-semibold', className)}
     >
       {children}
+      {shortcut ? <span className="ml-auto pl-3 text-sm font-normal text-muted-foreground max-sm:hidden">{shortcut}</span> : null}
     </button>
   );
 }
@@ -114,7 +127,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, columns: number) => vo
   const t = useTranslations('editor');
   const [hover, setHover] = useState({ rows: 3, columns: 3 });
   return (
-    <div className="grid gap-2 p-1">
+    <div className="grid gap-2 p-3">
       <div
         role="group"
         aria-label={t('tableSize')}
@@ -134,12 +147,12 @@ function TablePicker({ onPick }: { onPick: (rows: number, columns: number) => vo
               onMouseEnter={() => setHover({ rows, columns })}
               onFocus={() => setHover({ rows, columns })}
               onClick={() => onPick(rows, columns)}
-              className={cn('size-5 rounded-sm border', active ? 'border-primary bg-primary/30' : 'border-border')}
+              className={cn('size-5 border', active ? 'border-foreground bg-foreground' : 'border-border')}
             />
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground" aria-live="polite">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         {t('tableInsert', { rows: hover.rows, columns: hover.columns })}
       </p>
     </div>
@@ -150,10 +163,13 @@ export function Toolbar({
   editor,
   actions,
   onLink,
+  onImport,
 }: {
   editor: Editor;
   actions: BlockItemActions;
   onLink: () => void;
+  /** Brings in a table or a document from a file. */
+  onImport: () => void;
 }) {
   const t = useTranslations('editor');
   const state = useEditorState({
@@ -181,110 +197,77 @@ export function Toolbar({
     }),
   });
 
-  const [more, setMore] = useState(false);
   const chain = () => editor.chain().focus();
   const blockType = state.h1 ? 'h1' : state.h2 ? 'h2' : state.h3 ? 'h3' : 'paragraph';
+  const lists = (close: () => void, className?: string) => (
+    <>
+      <MenuItem className={className} pressed={state.bullet} shortcut={`${MOD}+Shift+8`} onClick={() => {
+          chain().toggleBulletList().run();
+          close();
+        }}>
+        {t('bulletList')}
+      </MenuItem>
+      <MenuItem className={className} pressed={state.ordered} shortcut={`${MOD}+Shift+7`} onClick={() => {
+          chain().toggleOrderedList().run();
+          close();
+        }}>
+        {t('orderedList')}
+      </MenuItem>
+      <MenuItem className={className} pressed={state.task} shortcut={`${MOD}+Shift+9`} onClick={() => {
+          chain().toggleTaskList().run();
+          close();
+        }}>
+        {t('taskList')}
+      </MenuItem>
+    </>
+  );
 
   return (
-    <div
-      className={cn(
-        // Under the bar with the save button where there is one. Unfolded on a
-        // phone it would cover the text, so there it scrolls away.
-        'sticky top-(--editor-bar,0px) z-20 grid gap-1 border-b border-border bg-card px-2 py-1.5',
-        more && 'max-sm:static',
-      )}
-    >
-      <div
-        role="toolbar"
-        aria-label={t('toolbarLabel')}
-        className={cn('flex flex-wrap items-center gap-0.5', !more && 'max-sm:[&>[data-extra]]:hidden max-sm:[&>span]:hidden')}
-      >
+    <div className="grid gap-2">
+      <div role="toolbar" aria-label={t('toolbarLabel')} className="-ml-2 flex flex-wrap items-center">
+        <ToolButton label={t('undo')} shortcut={`${MOD}+Z`} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
+          <Icon name="undo" className="size-5" />
+        </ToolButton>
+        <ToolButton label={t('redo')} shortcut={`${MOD}+Shift+Z`} disabled={!state.canRedo} onClick={() => chain().redo().run()} className="max-sm:hidden sm:mr-2">
+          <Icon name="redo" className="size-5" />
+        </ToolButton>
+
         <label className="sr-only" htmlFor="editor-block-type">
           {t('blockType')}
         </label>
-        <select
-          id="editor-block-type"
-          value={blockType}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (value === 'paragraph') chain().setParagraph().run();
-            else chain().setHeading({ level: Number(value.slice(1)) as 1 | 2 | 3 }).run();
-          }}
-          className="h-8 rounded-(--radius-base) border border-input bg-card px-2 text-sm"
-        >
-          <option value="paragraph">{t('paragraph')}</option>
-          <option value="h1">{t('heading1')}</option>
-          <option value="h2">{t('heading2')}</option>
-          <option value="h3">{t('heading3')}</option>
-        </select>
+        <span className="relative inline-flex">
+          <select
+            id="editor-block-type"
+            value={blockType}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'paragraph') chain().setParagraph().run();
+              else chain().setHeading({ level: Number(value.slice(1)) as 1 | 2 | 3 }).run();
+            }}
+            className={cn(tool, 'field-sizing-content appearance-none bg-transparent pr-6')}
+          >
+            <option value="paragraph">{t('paragraph')}</option>
+            <option value="h1">{t('heading1')}</option>
+            <option value="h2">{t('heading2')}</option>
+            <option value="h3">{t('heading3')}</option>
+          </select>
+          <Icon name="down" className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" />
+        </span>
 
-        <Separator />
         <ToolButton label={t('bold')} shortcut={`${MOD}+B`} pressed={state.bold} onClick={() => chain().toggleBold().run()}>
-          <strong>B</strong>
+          <strong>{t('boldMark')}</strong>
         </ToolButton>
         <ToolButton label={t('italic')} shortcut={`${MOD}+I`} pressed={state.italic} onClick={() => chain().toggleItalic().run()}>
-          <em>I</em>
+          <em>{t('italicMark')}</em>
         </ToolButton>
-        <ToolButton extra label={t('strike')} shortcut={`${MOD}+Shift+S`} pressed={state.strike} onClick={() => chain().toggleStrike().run()}>
-          <s>S</s>
-        </ToolButton>
-        <ToolButton extra label={t('inlineCode')} shortcut={`${MOD}+E`} pressed={state.code} onClick={() => chain().toggleCode().run()}>
-          <code className="font-mono text-xs">{'</>'}</code>
-        </ToolButton>
-        <ToolButton extra label={t('link')} shortcut={`${MOD}+K`} pressed={state.link} onClick={onLink} wide>
+        <ToolButton label={t('link')} shortcut={`${MOD}+K`} pressed={state.link} onClick={onLink} className="max-sm:hidden">
           {t('linkShort')}
         </ToolButton>
 
-        <Separator />
-        <ToolButton label={t('bulletList')} shortcut={`${MOD}+Shift+8`} pressed={state.bullet} onClick={() => chain().toggleBulletList().run()}>
-          •≡
-        </ToolButton>
-        <ToolButton label={t('orderedList')} shortcut={`${MOD}+Shift+7`} pressed={state.ordered} onClick={() => chain().toggleOrderedList().run()}>
-          1≡
-        </ToolButton>
-        <ToolButton extra label={t('taskList')} shortcut={`${MOD}+Shift+9`} pressed={state.task} onClick={() => chain().toggleTaskList().run()}>
-          ☑
-        </ToolButton>
-        <ToolButton extra label={t('blockquote')} shortcut={`${MOD}+Shift+B`} pressed={state.quote} onClick={() => chain().toggleBlockquote().run()}>
-          ❝
-        </ToolButton>
-        <Menu label={t('callout')}>
-          {(close) => (
-            <>
-              {EDITOR_CALLOUTS.map(({ tone, kind }) => (
-                <MenuItem
-                  key={kind}
-                  onClick={() => {
-                    setCallout(editor, kind);
-                    close();
-                  }}
-                >
-                  <span className={cn('mr-2 inline-block size-2 rounded-full', `callout-dot-${tone}`)} aria-hidden="true" />
-                  {t(`callout_${tone}`)}
-                </MenuItem>
-              ))}
-              {state.callout ? (
-                <MenuItem
-                  onClick={() => {
-                    removeCallout(editor);
-                    close();
-                  }}
-                >
-                  {t('calloutRemove')}
-                </MenuItem>
-              ) : null}
-            </>
-          )}
+        <Menu label={t('list')} className="max-sm:hidden">
+          {(close) => lists(close)}
         </Menu>
-        <ToolButton extra label={t('horizontalRule')} onClick={() => chain().setHorizontalRule().run()}>
-          ―
-        </ToolButton>
-
-        <Separator />
-        <ToolButton extra label={t('codeBlock')} shortcut={`${MOD}+${ALT}+C`} pressed={state.codeBlock} onClick={() => chain().toggleCodeBlock().run()} wide>
-          {'{ }'}
-        </ToolButton>
-        <Menu label={t('table')}>
+        <Menu label={t('table')} className="max-sm:hidden">
           {(close) => (
             <TablePicker
               onPick={(rows, columns) => {
@@ -294,38 +277,70 @@ export function Toolbar({
             />
           )}
         </Menu>
-        <ToolButton extra label={t('image')} onClick={actions.openImage} wide>
+        <ToolButton label={t('image')} onClick={actions.openImage} className="max-[74rem]:hidden">
           {t('image')}
         </ToolButton>
-        <ToolButton extra label={t('mermaid')} onClick={actions.openMermaid} wide>
-          {t('mermaid')}
-        </ToolButton>
-        <ToolButton extra label={t('chart')} onClick={actions.openChart} wide>
-          {t('chart')}
-        </ToolButton>
 
-        <Separator />
-        <ToolButton label={t('undo')} shortcut={`${MOD}+Z`} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
-          ↶
-        </ToolButton>
-        <ToolButton extra label={t('redo')} shortcut={`${MOD}+Shift+Z`} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
-          ↷
-        </ToolButton>
-        <button
-          type="button"
-          aria-expanded={more}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setMore((value) => !value)}
-          className="ml-auto inline-flex h-8 items-center rounded-(--radius-base) px-2 text-sm hover:bg-secondary sm:hidden"
-        >
-          {t(more ? 'toolsLess' : 'toolsMore')}
-        </button>
-        <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">{t('slashHint')}</span>
+        <Menu label={t('toolsMore')}>
+          {(close) => {
+            const act = (run: () => void) => () => {
+              run();
+              close();
+            };
+            return (
+              <>
+                {/* On a phone the row holds the few that are used all the time. */}
+                <MenuItem className="sm:hidden" pressed={state.link} onClick={act(onLink)}>
+                  {t('link')}
+                </MenuItem>
+                {lists(close, 'sm:hidden')}
+                <MenuItem className="sm:hidden" onClick={act(() => insertTable(editor, 3, 3))}>
+                  {t('table')}
+                </MenuItem>
+                <MenuItem className="min-[74rem]:hidden" onClick={act(actions.openImage)}>
+                  {t('image')}
+                </MenuItem>
+                {state.canRedo ? (
+                  <MenuItem className="sm:hidden" onClick={act(() => chain().redo().run())}>
+                    {t('redo')}
+                  </MenuItem>
+                ) : null}
+                <MenuItem pressed={state.strike} shortcut={`${MOD}+Shift+S`} onClick={act(() => chain().toggleStrike().run())}>
+                  {t('strike')}
+                </MenuItem>
+                <MenuItem pressed={state.code} shortcut={`${MOD}+E`} onClick={act(() => chain().toggleCode().run())}>
+                  {t('inlineCode')}
+                </MenuItem>
+                <MenuItem pressed={state.quote} shortcut={`${MOD}+Shift+B`} onClick={act(() => chain().toggleBlockquote().run())}>
+                  {t('blockquote')}
+                </MenuItem>
+                <MenuItem pressed={state.codeBlock} shortcut={`${MOD}+${ALT}+C`} onClick={act(() => chain().toggleCodeBlock().run())}>
+                  {t('codeBlock')}
+                </MenuItem>
+                <MenuItem onClick={act(actions.openMermaid)}>{t('mermaid')}</MenuItem>
+                <MenuItem onClick={act(actions.openChart)}>{t('chart')}</MenuItem>
+                <MenuItem onClick={act(() => chain().setHorizontalRule().run())}>{t('horizontalRule')}</MenuItem>
+                <MenuItem onClick={act(onImport)}>{t('importTable')}</MenuItem>
+                <div className={menuDivider} />
+                <p className={menuHeading}>{t('callout')}</p>
+                {EDITOR_CALLOUTS.map(({ tone, kind }) => (
+                  <MenuItem key={kind} onClick={act(() => setCallout(editor, kind))}>
+                    <span className={cn('size-2.5', `callout-dot-${tone}`)} aria-hidden="true" />
+                    {t(`callout_${tone}`)}
+                  </MenuItem>
+                ))}
+                {state.callout ? (
+                  <MenuItem onClick={act(() => removeCallout(editor))}>{t('calloutRemove')}</MenuItem>
+                ) : null}
+              </>
+            );
+          }}
+        </Menu>
       </div>
 
       {state.codeBlock ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label htmlFor="editor-code-language" className="text-xs text-muted-foreground">
+          <label htmlFor="editor-code-language" className="text-sm text-muted-foreground">
             {t('codeLanguage')}
           </label>
           <input
@@ -346,7 +361,7 @@ export function Toolbar({
                 editor.commands.focus();
               }
             }}
-            className="h-8 w-40 rounded-(--radius-base) border border-input bg-card px-2 font-mono text-xs"
+            className="field h-10 w-44 px-2 font-mono text-sm"
           />
           <datalist id="editor-code-languages">
             {CODE_LANGUAGES.map((language) => (
@@ -357,27 +372,27 @@ export function Toolbar({
       ) : null}
 
       {state.table ? (
-        <div role="toolbar" aria-label={t('tableToolbar')} className="flex flex-wrap items-center gap-0.5 text-sm">
-          <ToolButton label={t('tableRowBefore')} onClick={() => chain().addRowBefore().run()} wide>
+        <div role="toolbar" aria-label={t('tableToolbar')} className="-ml-2 flex flex-wrap items-center border-t border-border pt-2 text-sm">
+          <ToolButton label={t('tableRowBefore')} onClick={() => chain().addRowBefore().run()}>
             {t('tableRowBefore')}
           </ToolButton>
-          <ToolButton label={t('tableRowAfter')} onClick={() => chain().addRowAfter().run()} wide>
+          <ToolButton label={t('tableRowAfter')} onClick={() => chain().addRowAfter().run()}>
             {t('tableRowAfter')}
           </ToolButton>
-          <ToolButton label={t('tableRowDelete')} onClick={() => chain().deleteRow().run()} wide>
+          <ToolButton label={t('tableRowDelete')} onClick={() => chain().deleteRow().run()}>
             {t('tableRowDelete')}
           </ToolButton>
-          <Separator />
-          <ToolButton label={t('tableColumnBefore')} onClick={() => chain().addColumnBefore().run()} wide>
+          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <ToolButton label={t('tableColumnBefore')} onClick={() => chain().addColumnBefore().run()}>
             {t('tableColumnBefore')}
           </ToolButton>
-          <ToolButton label={t('tableColumnAfter')} onClick={() => chain().addColumnAfter().run()} wide>
+          <ToolButton label={t('tableColumnAfter')} onClick={() => chain().addColumnAfter().run()}>
             {t('tableColumnAfter')}
           </ToolButton>
-          <ToolButton label={t('tableColumnDelete')} onClick={() => chain().deleteColumn().run()} wide>
+          <ToolButton label={t('tableColumnDelete')} onClick={() => chain().deleteColumn().run()}>
             {t('tableColumnDelete')}
           </ToolButton>
-          <Separator />
+          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
           {(
             [
               ['left', t('tableAlignLeft'), '⇤'],
@@ -390,11 +405,11 @@ export function Toolbar({
               {glyph}
             </ToolButton>
           ))}
-          <Separator />
-          <ToolButton label={t('tableDelete')} onClick={() => chain().deleteTable().run()} wide>
+          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <ToolButton label={t('tableDelete')} onClick={() => chain().deleteTable().run()}>
             {t('tableDelete')}
           </ToolButton>
-          <span className="text-xs text-muted-foreground">{t('tableHeaderNote')}</span>
+          <span className="text-sm text-muted-foreground">{t('tableHeaderNote')}</span>
         </div>
       ) : null}
     </div>

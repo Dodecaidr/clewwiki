@@ -5,8 +5,9 @@ import { useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
+import { Section } from '@/components/ui/section';
 import type { SkillFinding } from '@/lib/skills/inspect';
 import { spaceSkillHref } from '@/lib/spaces/urls';
 
@@ -77,8 +78,7 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
 
   return (
     <div className="grid gap-6">
-      <Card>
-        <CardBody className="grid gap-4">
+      <div className="grid gap-4 pb-6">
           <Field label={report ? t('otherArchive') : t('archive')} htmlFor="skill-archive">
             <Input
               id="skill-archive"
@@ -90,23 +90,14 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
           </Field>
           {busy && !report ? <p className="text-sm text-muted-foreground">{t('checking')}</p> : null}
           {error ? <Alert tone="error">{error}</Alert> : null}
-        </CardBody>
-      </Card>
+      </div>
 
       {report ? (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                {report.name}
-                {report.version ? ` ${report.version}` : ''}
-              </CardTitle>
-              <CardDescription>{report.description}</CardDescription>
-            </CardHeader>
-            <CardBody className="grid gap-3 text-sm">
+          <Section title={report.version ? `${report.name} ${report.version}` : report.name} note={<p>{report.description}</p>}>
+            <div className="grid gap-3">
               <p>
-                {t('uploadSlug', { slug: report.slug })}
-                {' · '}
+                {t('uploadSlug', { slug: report.slug })}{' '}
                 {report.replaces
                   ? t('uploadReplaces', { name: report.replaces.name, version: report.replaces.version ?? 'none' })
                   : t('uploadNew')}
@@ -119,7 +110,7 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
               ) : (
                 <details>
                   <summary className="cursor-pointer">{t('filesCount', { count: report.files.length })}</summary>
-                  <ul className="mt-2 grid gap-1 font-mono text-xs">
+                  <ul className="mt-2 grid gap-1 font-mono text-sm">
                     {report.files.map((file) => (
                       <li key={file.path} className="flex justify-between gap-4">
                         <span className="break-all">{file.path}</span>
@@ -131,15 +122,11 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
                   </ul>
                 </details>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </Section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t(report.findings.length > 0 ? 'findingsHeading' : 'filesHeading')}</CardTitle>
-              <CardDescription>{t(report.findings.length > 0 ? 'findingsIntro' : 'findingsNone')}</CardDescription>
-            </CardHeader>
-            <CardBody className="grid gap-5">
+          <Section title={t(report.findings.length > 0 ? 'findingsHeading' : 'filesHeading')} note={<p>{t(report.findings.length > 0 ? 'findingsIntro' : 'findingsNone')}</p>}>
+            <div className="grid gap-5">
               {report.findings.length > 0 ? (
                 <>
                   <SkillFindings findings={report.findings} />
@@ -163,8 +150,8 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
                   {t('publish')}
                 </Button>
               </div>
-            </CardBody>
-          </Card>
+            </div>
+          </Section>
         </>
       ) : null}
     </div>

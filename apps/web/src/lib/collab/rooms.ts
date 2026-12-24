@@ -11,6 +11,7 @@ import {
 } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
+import { LIVE_SESSION } from './label';
 import { recordAudit } from '../audit';
 import { acquireClaim, releaseClaim } from '../claims/service';
 import type { ClaimRecord } from '../claims/service';
@@ -180,7 +181,7 @@ function sessionActor(room: Pick<Room, 'pageId' | 'clients'>) {
   return {
     type: 'user' as const,
     id: `collab:${room.pageId}`,
-    label: names.length === 0 ? 'Live session' : `Live session: ${names.join(', ')}`.slice(0, 200),
+    label: names.length === 0 ? LIVE_SESSION : `${LIVE_SESSION}: ${names.join(', ')}`.slice(0, 200),
   };
 }
 

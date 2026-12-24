@@ -4,13 +4,15 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { ImportForm } from './import-form';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getImportMaxUploadMb } from '@/lib/env';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
 import { listImports } from '@/lib/imports/service';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { spaceImportHref, spaceImportRunHref } from '@/lib/spaces/urls';
+import { spaceHref, spaceImportHref, spaceImportRunHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
@@ -40,12 +42,13 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
   }
 
   const t = await getTranslations('imports');
+  const ts = await getTranslations('spaces');
   const format = await getFormatter();
 
   if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+        <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} />
         <Alert tone="info">{t('editorOnly')}</Alert>
       </div>
     );
@@ -54,7 +57,7 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
   if (space.archivedAt !== null) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+        <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} />
         <Alert tone="info">{t('archived')}</Alert>
       </div>
     );
@@ -64,52 +67,39 @@ export default async function SpaceImportPage({ params }: { params: Promise<{ ke
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('stagedNotice')}</p>
-      </div>
+      <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]} lead={t('intro')}>
+        <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{t('stagedNotice')}</p>
+      </PageHead>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('formHeading')}</CardTitle>
-          <CardDescription>{t('formIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <ImportForm
-            spaceKey={space.key}
-            reviewBase={spaceImportHref(space.key)}
-            uploadLimitMb={getImportMaxUploadMb()}
-          />
-        </CardBody>
-      </Card>
+      <Section title={t('formHeading')} note={<p>{t('formIntro')}</p>}>
+        <ImportForm
+          spaceKey={space.key}
+          reviewBase={spaceImportHref(space.key)}
+          uploadLimitMb={getImportMaxUploadMb()}
+        />
+      </Section>
 
       {previous.length === 0 ? null : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('previousHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <ul className="grid gap-3 text-sm">
-              {previous.map((record) => (
-                <li key={record.id} className="grid gap-0.5">
-                  <Link
-                    href={spaceImportRunHref(space.key, record.id)}
-                    className="font-medium underline-offset-2 hover:underline"
-                  >
-                    {t(`source_${record.source}`)} · {t(`status_${record.status}`)}
-                  </Link>
-                  <span className="text-xs text-muted-foreground">
-                    {formatDateTime(format, record.createdAt)}
-                    {typeof record.stats['parsed'] === 'number'
-                      ? ` · ${t('parsedCount', { count: record.stats['parsed'] })}`
-                      : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
+        <Section title={t('previousHeading')}>
+          <ul className="grid gap-3 text-sm">
+            {previous.map((record) => (
+              <li key={record.id} className="grid gap-0.5">
+                <Link
+                  href={spaceImportRunHref(space.key, record.id)}
+                  className="font-medium underline-offset-2 hover:underline"
+                >
+                  {t(`source_${record.source}`)}, {t(`status_${record.status}`)}
+                </Link>
+                <span className="text-sm text-muted-foreground">
+                  {formatDateTime(format, record.createdAt)}
+                  {typeof record.stats['parsed'] === 'number'
+                    ? ` · ${t('parsedCount', { count: record.stats['parsed'] })}`
+                    : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
     </div>
   );

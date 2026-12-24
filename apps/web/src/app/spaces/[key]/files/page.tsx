@@ -3,7 +3,6 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import { buttonVariants } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { FolderMenu, NewFolder } from '@/components/files/folders';
@@ -19,7 +18,7 @@ import { getSessionContext } from '@/lib/session';
 import { spaceFileHref, spaceFilesHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import type { FilesView } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
-import { formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 
 import { FileBrowser } from './file-browser';
 
@@ -88,6 +87,7 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
   const t = await getTranslations('files');
   const ts = await getTranslations('spaces');
   const format = await getFormatter();
+  const when = await getWhen();
   const canWrite = space.archivedAt === null && canWriteSpace(session, space.id);
   const canUpload = canWrite && filesEnabled() && !onPages;
   const place: FilesView = { folder: folder ?? undefined, pages: onPages, all };
@@ -104,98 +104,7 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <header className="grid gap-3 border-b border-border pb-5">
-        <Breadcrumbs
-          label={ts('breadcrumbLabel')}
-          items={[
-            { label: space.name, href: spaceHref(space.key) },
-            { label: t('title'), href: spaceFilesHref(space.key) },
-            ...parts.map((part, index) => ({
-              label: part,
-              href: spaceFilesHref(space.key, { folder: parts.slice(0, index + 1).join('/') }),
-            })),
-          ]}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{heading}</h1>
-            {canWrite && folder ? (
-              <FolderMenu
-                spaceKey={space.key}
-                path={folder}
-                files={found?.total ?? 0}
-                folders={paths}
-                canDelete={mayDelete(session)}
-                open
-              />
-            ) : null}
-          </div>
-          {canWrite && folder !== null && !missing ? <NewFolder spaceKey={space.key} parent={folder} /> : null}
-        </div>
-        {all ? <p className="max-w-2xl text-sm text-muted-foreground">{t('allIntro')}</p> : null}
-      </header>
-
-      <form method="get" className="flex flex-wrap items-end gap-2 text-sm">
-        {folder ? <input type="hidden" name="folder" value={folder} /> : null}
-        {folder === null ? <input type="hidden" name="in" value={onPages ? 'pages' : 'all'} /> : null}
-        <label className="grid min-w-48 flex-1 gap-1 max-sm:basis-full">
-          <span className="text-xs text-muted-foreground">{folder ? t('findIn', { name: parts.at(-1) as string }) : t('findLabel')}</span>
-          <Input type="search" name="q" defaultValue={q} maxLength={200} className="max-lg:h-11 max-lg:text-base" />
-        </label>
-        <label className="grid gap-1 max-sm:flex-1">
-          <span className="text-xs text-muted-foreground">{t('typeLabel')}</span>
-          <Select name="type" defaultValue={type ?? ''} className="max-lg:h-11">
-            <option value="">{t('typeAny')}</option>
-            {FILE_TYPE_FILTERS.map((entry) => (
-              <option key={entry} value={entry}>
-                {typeLabels[entry]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="grid gap-1 max-sm:flex-1">
-          <span className="text-xs text-muted-foreground">{t('sortLabel')}</span>
-          <Select name="sort" defaultValue={sort} className="max-lg:h-11">
-            <option value="name">{t('sortName')}</option>
-            <option value="updated">{t('sortUpdated')}</option>
-            <option value="size">{t('sortSize')}</option>
-          </Select>
-        </label>
-        <button type="submit" className={buttonVariants({ variant: 'outline', className: 'max-lg:h-11' })}>
-          {t('find')}
-        </button>
-      </form>
-
-      {canWrite && !filesEnabled() ? <p className="text-sm text-muted-foreground">{t('uploadsOff')}</p> : null}
-
-      {missing ? (
-        <p role="alert" className="text-sm">
-          {t('folderMissing')}{' '}
-          <Link href={spaceFilesHref(space.key)} className="underline underline-offset-2">
-            {t('openTop')}
-          </Link>
-        </p>
-      ) : filtered ? (
-        <p className="text-sm text-muted-foreground">
-          {empty ? t('nothingFound') : null}{' '}
-          {folder ? (
-            <>
-              {t('searchedIn', { name: parts.at(-1) as string })}{' '}
-              <Link href={spaceFilesHref(space.key, { q, type, sort })} className="text-foreground underline underline-offset-2">
-                {t('searchEverywhere')}
-              </Link>{' '}
-            </>
-          ) : null}
-          <Link href={spaceFilesHref(space.key, place)} className="text-foreground underline underline-offset-2">
-            {t('resetFilters')}
-          </Link>
-        </p>
-      ) : empty ? (
-        <p className="text-sm text-muted-foreground">
-          {folder ? t('emptyFolder') : onPages ? t('emptyPages') : canUpload ? t('emptySpace') : t('emptyReader')}
-        </p>
-      ) : null}
+    <div>
       <FileBrowser
         // Another folder is another list: nothing chosen or being uploaded there carries over.
         key={`${folder ?? '*'}:${onPages}`}
@@ -225,12 +134,105 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
               },
           version: file.latestVersion,
           size: readableSize(file.latest.byteSize, format, t),
-          updated: formatDateTime(format, file.updatedAt) ?? '—',
-          by: file.latest.createdByLabel,
+          kind: /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]?.toUpperCase() ?? '',
+          updated: when(file.updatedAt, { dayOnly: true }),
+          by: { type: file.latest.createdByType, name: file.latest.createdByLabel },
         }))}
-      />
+        head={{
+          title: heading,
+          lead: all ? t('allIntro') : undefined,
+          crumbsLabel: ts('breadcrumbLabel'),
+          crumbs: [
+            { label: space.name, href: spaceHref(space.key) },
+            ...(heading === t('title') ? [] : [{ label: t('title'), href: spaceFilesHref(space.key) }]),
+            ...parts.slice(0, -1).map((part, index) => ({
+              label: part,
+              href: spaceFilesHref(space.key, { folder: parts.slice(0, index + 1).join('/') }),
+            })),
+            { label: heading },
+          ],
+        }}
+        actions={
+          canWrite && folder !== null && !missing ? (
+            <>
+              <NewFolder spaceKey={space.key} parent={folder} />
+              {folder ? (
+                <FolderMenu
+                  spaceKey={space.key}
+                  path={folder}
+                  files={found?.total ?? 0}
+                  folders={paths}
+                  canDelete={mayDelete(session)}
+                  open
+                />
+              ) : null}
+            </>
+          ) : null
+        }
+      >
+      <form method="get" className="mb-6 flex flex-wrap items-end gap-3 text-sm">
+        {folder ? <input type="hidden" name="folder" value={folder} /> : null}
+        {folder === null ? <input type="hidden" name="in" value={onPages ? 'pages' : 'all'} /> : null}
+        <label className="grid min-w-48 flex-1 gap-1 max-sm:basis-full">
+          <span className="font-semibold">{folder ? t('findIn', { name: parts.at(-1) as string }) : t('findLabel')}</span>
+          <Input type="search" name="q" defaultValue={q} maxLength={200} />
+        </label>
+        <label className="grid gap-1 max-sm:flex-1">
+          <span className="font-semibold">{t('typeLabel')}</span>
+          <Select name="type" defaultValue={type ?? ''}>
+            <option value="">{t('typeAny')}</option>
+            {FILE_TYPE_FILTERS.map((entry) => (
+              <option key={entry} value={entry}>
+                {typeLabels[entry]}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="grid gap-1 max-sm:flex-1">
+          <span className="font-semibold">{t('sortLabel')}</span>
+          <Select name="sort" defaultValue={sort}>
+            <option value="name">{t('sortName')}</option>
+            <option value="updated">{t('sortUpdated')}</option>
+            <option value="size">{t('sortSize')}</option>
+          </Select>
+        </label>
+        <button type="submit" className={buttonVariants({ variant: 'outline' })}>
+          {t('find')}
+        </button>
+      </form>
+
+      {canWrite && !filesEnabled() ? <p className="mb-6 text-sm text-muted-foreground">{t('uploadsOff')}</p> : null}
+
+      {missing ? (
+        <p role="alert" className="mb-6">
+          {t('folderMissing')}{' '}
+          <Link href={spaceFilesHref(space.key)} className="tlink">
+            {t('openTop')}
+          </Link>
+        </p>
+      ) : filtered ? (
+        <p className="mb-6 text-sm text-muted-foreground">
+          {empty ? t('nothingFound') : null}{' '}
+          {folder ? (
+            <>
+              {t('searchedIn', { name: parts.at(-1) as string })}{' '}
+              <Link href={spaceFilesHref(space.key, { q, type, sort })} className="text-foreground tlink">
+                {t('searchEverywhere')}
+              </Link>{' '}
+            </>
+          ) : null}
+          <Link href={spaceFilesHref(space.key, place)} className="text-foreground tlink">
+            {t('resetFilters')}
+          </Link>
+        </p>
+      ) : empty ? (
+        <p className="mb-6 text-sm text-muted-foreground">
+          {folder ? t('emptyFolder') : onPages ? t('emptyPages') : canUpload ? t('emptySpace') : t('emptyReader')}
+        </p>
+      ) : null}
+      </FileBrowser>
       {offset > 0 || more ? (
-        <nav aria-label={t('pagesLabel')} className="flex gap-2">
+        <nav aria-label={t('pagesLabel')} className="mt-6 flex gap-2">
           {offset > 0 ? (
             <Link
               href={spaceFilesHref(space.key, { ...view, offset: Math.max(0, offset - PAGE_SIZE) })}

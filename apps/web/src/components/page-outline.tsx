@@ -4,13 +4,14 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 
 import type { OutlineEntry } from '@/lib/pages/markdown';
+import { Icon } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 /**
- * The headings of a page as links: beside the text where there is room, folded
- * above it where there is not. The one being read is marked in the margin.
+ * The headings of a page as links, folded above its text. The one being read is
+ * marked in the margin.
  */
-export function PageOutline({ entries, className }: { entries: OutlineEntry[]; className?: string }) {
+export function PageOutline({ entries }: { entries: OutlineEntry[] }) {
   const t = useTranslations('pages');
   const [current, setCurrent] = useState<string | null>(null);
 
@@ -39,7 +40,7 @@ export function PageOutline({ entries, className }: { entries: OutlineEntry[]; c
 
   const top = Math.min(...entries.map((entry) => entry.depth));
   const list = (
-    <ul className="grid gap-0.5 text-sm">
+    <ul className="grid text-sm">
       {entries.map((entry) => (
         <li key={entry.id}>
           <a
@@ -47,8 +48,8 @@ export function PageOutline({ entries, className }: { entries: OutlineEntry[]; c
             aria-current={entry.id === current ? 'location' : undefined}
             style={{ paddingInlineStart: `${0.75 + (entry.depth - top) * 0.75}rem` }}
             className={cn(
-              'block border-l-2 py-1 [overflow-wrap:anywhere] hover:text-foreground max-xl:py-2.5',
-              entry.id === current ? 'border-primary text-foreground' : 'border-border text-muted-foreground',
+              'block border-l-2 py-1.5 [overflow-wrap:anywhere] hover:text-foreground max-sm:py-2.5',
+              entry.id === current ? 'border-foreground font-semibold text-foreground' : 'border-border text-muted-foreground',
             )}
           >
             {entry.text}
@@ -59,20 +60,14 @@ export function PageOutline({ entries, className }: { entries: OutlineEntry[]; c
   );
 
   return (
-    <>
-      <details className="rounded-(--radius-base) border border-border px-4 py-3 xl:hidden">
-        <summary className="cursor-pointer text-sm font-medium">{t('outlineCount', { count: entries.length })}</summary>
-        <nav aria-label={t('outline')} className="mt-2">
+    <details className="group border-y border-border">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold">
+          <Icon name="right" className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+          {t('outlineCount', { count: entries.length })}
+        </summary>
+        <nav aria-label={t('outline')} className="pb-3">
           {list}
         </nav>
-      </details>
-      <nav
-        aria-label={t('outline')}
-        className={cn('sticky top-6 grid max-h-[calc(100dvh-3rem)] gap-2 self-start overflow-y-auto max-xl:hidden', className)}
-      >
-        <p className="text-xs font-medium text-muted-foreground">{t('outline')}</p>
-        {list}
-      </nav>
-    </>
+    </details>
   );
 }

@@ -126,7 +126,7 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
       }
     >
       <div className="grid gap-4 text-sm">
-        <div role="tablist" className="inline-flex w-fit rounded-(--radius-base) border border-border p-0.5">
+        <div role="tablist" className="inline-flex w-fit border border-border p-0.5">
           {(['file', 'google', 'tracker'] as const).map((value) => (
             <button
               key={value}
@@ -139,7 +139,7 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
                 setResult(null);
               }}
               className={cn(
-                'rounded-(--radius-base) px-3 py-1',
+                'px-3 py-1',
                 source === value ? 'bg-secondary font-medium' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -214,7 +214,7 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
         {result ? (
           <div className="grid gap-2">
             {result.sheets.length > 0 ? (
-              <ul className="grid gap-0.5 text-xs text-muted-foreground">
+              <ul className="grid gap-0.5 text-sm text-muted-foreground">
                 {result.sheets.map((sheet) => (
                   <li key={sheet.name}>
                     <span className="font-medium text-foreground">{sheet.name}</span> —{' '}
@@ -226,7 +226,7 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
             {result.dropped_images > 0 ? (
               <Alert>{t('droppedImages', { count: result.dropped_images })}</Alert>
             ) : null}
-            <pre className="max-h-72 overflow-auto rounded-(--radius-base) border border-border bg-muted p-3 font-mono text-xs">
+            <pre className="max-h-72 overflow-auto border border-border bg-muted p-3 font-mono text-sm">
               {result.markdown.length > 4000 ? `${result.markdown.slice(0, 4000)}\n…` : result.markdown}
             </pre>
           </div>

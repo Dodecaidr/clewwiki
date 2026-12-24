@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
+import { SignIn } from '@/components/sign-in';
 import { findOpenPasswordReset } from '@/lib/members/account';
 
 import { ResetForm } from './reset-form';
@@ -21,26 +22,16 @@ export default async function ResetPage({ params }: { params: Promise<{ token: s
   const { token } = await params;
   const reset = await findOpenPasswordReset(decodeURIComponent(token));
 
-  return (
-    <div className="mx-auto grid w-full max-w-md gap-6">
-      {reset ? (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h1">{t('heading')}</CardTitle>
-            <CardDescription>{t('intro')}</CardDescription>
-          </CardHeader>
-          <CardBody>
-            <ResetForm token={token} email={reset.email} />
-          </CardBody>
-        </Card>
-      ) : (
-        <div className="grid gap-3">
+  return reset ? (
+        <SignIn title={t('heading')} lead={t('intro')}>
+          <ResetForm token={token} email={reset.email} />
+        </SignIn>
+  ) : (
+    <SignIn title={t('heading')}>
           <Alert tone="error">{t('invalid')}</Alert>
-          <Link href="/forgot" className="text-sm underline underline-offset-2">
+          <Link href="/forgot" className="text-sm tlink">
             {tl('forgot')}
           </Link>
-        </div>
-      )}
-    </div>
+    </SignIn>
   );
 }

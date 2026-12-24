@@ -119,7 +119,7 @@ export function UploadList({ items, onStop }: { items: UploadItem[]; onStop: (ke
   const left = items.filter((item) => item.state === 'waiting' || item.state === 'sending').length;
   return (
     <div className="grid gap-2">
-      <p role="status" className="text-xs text-muted-foreground">
+      <p role="status" className="text-sm text-muted-foreground">
         {left > 0 ? t('uploadLeft', { count: left }) : t('uploadFinished')}
       </p>
       <ul className="grid gap-2 text-sm">
@@ -129,26 +129,26 @@ export function UploadList({ items, onStop }: { items: UploadItem[]; onStop: (ke
             <li key={item.key} className="grid gap-1">
               <div className="flex items-center gap-3">
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                {item.state === 'sending' ? <span className="text-xs tabular-nums text-muted-foreground">{`${percent}%`}</span> : null}
-                {item.state === 'waiting' ? <span className="text-xs text-muted-foreground">{t('uploadWaiting')}</span> : null}
-                {item.state === 'done' ? <span className="text-xs text-muted-foreground">{t('uploadDone')}</span> : null}
-                {item.state === 'stopped' ? <span className="text-xs text-muted-foreground">{t('uploadStopped')}</span> : null}
+                {item.state === 'sending' ? <span className="text-sm tabular-nums text-muted-foreground">{`${percent}%`}</span> : null}
+                {item.state === 'waiting' ? <span className="text-sm text-muted-foreground">{t('uploadWaiting')}</span> : null}
+                {item.state === 'done' ? <span className="text-sm text-muted-foreground">{t('uploadDone')}</span> : null}
+                {item.state === 'stopped' ? <span className="text-sm text-muted-foreground">{t('uploadStopped')}</span> : null}
                 {item.state === 'waiting' || item.state === 'sending' ? (
                   <button
                     type="button"
                     onClick={() => onStop(item.key)}
                     aria-label={t('uploadStopLabel', { name: item.name })}
-                    className="min-h-6 shrink-0 text-xs underline underline-offset-2 max-lg:min-h-11"
+                    className="min-h-6 shrink-0 text-sm tlink max-lg:min-h-11"
                   >
                     {t('uploadStop')}
                   </button>
                 ) : null}
               </div>
               {item.state === 'sending' ? (
-                <progress value={percent} max={100} aria-label={item.name} className="h-1.5 w-full accent-(--primary)" />
+                <progress value={percent} max={100} aria-label={item.name} className="h-2.5 w-full accent-(--foreground)" />
               ) : null}
               {item.state === 'failed' ? (
-                <p role="alert" className="text-xs text-destructive">
+                <p role="alert" className="text-sm text-destructive">
                   {tf(item.problem ?? 'errorGeneric')}
                 </p>
               ) : null}
@@ -205,7 +205,7 @@ export function DropArea({
     >
       {children}
       {over ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-(--radius-base) border-2 border-dashed border-primary bg-background/90 text-sm font-medium">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-primary bg-background/90 text-sm font-medium">
           {hint}
         </div>
       ) : null}
@@ -219,11 +219,13 @@ export function PickFiles({
   onFiles,
   multiple = true,
   variant,
+  size,
 }: {
   label: string;
   onFiles: (files: File[]) => void;
   multiple?: boolean;
   variant?: 'primary' | 'outline';
+  size?: 'sm' | 'md';
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -240,7 +242,7 @@ export function PickFiles({
           event.target.value = '';
         }}
       />
-      <Button variant={variant} className="max-lg:h-11" onClick={() => input.current?.click()}>
+      <Button variant={variant} size={size} onClick={() => input.current?.click()}>
         {label}
       </Button>
     </span>

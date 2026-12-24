@@ -141,10 +141,10 @@ export function SlashMenu({
 
   return (
     <div
-      className="fixed z-50 w-64 rounded-(--radius-base) border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
+      className="fixed z-50 w-64 border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
       style={{ top: Math.max(8, top), left: Math.max(8, left) }}
     >
-      <p id={`${listId}-label`} className="px-2 py-1 text-xs text-muted-foreground">
+      <p id={`${listId}-label`} className="px-2 py-1 text-sm text-muted-foreground">
         {t('slashMenuLabel')}
       </p>
       {state.items.length === 0 ? (
@@ -163,7 +163,7 @@ export function SlashMenu({
               aria-selected={index === state.index}
               data-index={index}
               className={cn(
-                'cursor-pointer rounded-(--radius-base) px-2 py-1.5',
+                'cursor-pointer px-2 py-1.5',
                 index === state.index ? 'bg-secondary text-secondary-foreground' : 'hover:bg-secondary',
               )}
               onMouseEnter={() => onHover(index)}

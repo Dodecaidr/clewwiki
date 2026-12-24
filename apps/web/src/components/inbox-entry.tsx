@@ -1,49 +1,48 @@
 import Link from 'next/link';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 
+import { When } from '@/components/when';
+import { Who } from '@/components/who';
 import { inboxItemHref } from '@/lib/inbox/serialize';
 import type { InboxItem } from '@/lib/inbox/service';
 import { plainMentions } from '@/lib/mentions/parse';
-import { cn, formatDateTime } from '@/lib/utils';
 
 /** One line of the inbox, the same on its own page and on the front page. */
-export async function InboxEntry({ item }: { item: InboxItem }) {
+export async function InboxEntry({ item, space }: { item: InboxItem; space?: string }) {
   const t = await getTranslations('inbox');
-  const format = await getFormatter();
   return (
-    <li
-      className={cn(
-        'grid gap-1 rounded-(--radius-base) border px-4 py-3',
-        item.unread ? 'border-foreground/30 bg-secondary' : 'border-border',
+    <li className="row">
+      <div>
+        <Link href={inboxItemHref(item)} className="row-title cover">
+          {item.title}
+        </Link>
+        <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {space ?? item.space.key}:{' '}
+          {/* Message keys cannot hold a dot: it would read as nesting. */}
+          {t(
+            `kind_${item.kind.replace('.', '_')}${
+              item.kind === 'discussion.resolved' || item.kind === 'review.decided' ? `_${item.decision}` : ''
+            }`,
+            {
+              file: item.file?.name ?? '',
+              version: item.file?.version ?? item.changes?.version ?? 0,
+              count: item.changes?.count ?? 0,
+            },
+          )}
+        </p>
+        {/* Rendered as text, never as markup: an excerpt is somebody's stored
+            words, not a piece of the interface. */}
+        {item.excerpt ? <p className="mt-1 text-base [overflow-wrap:anywhere]">{plainMentions(item.excerpt)}</p> : null}
+      </div>
+      {item.by ? (
+        <Who type={item.by.type} name={item.by.label} className="shrink-0">
+          <When at={item.at} />
+        </Who>
+      ) : (
+        <span className="shrink-0 text-sm text-muted-foreground">
+          <When at={item.at} />
+        </span>
       )}
-    >
-      <span className="text-xs text-muted-foreground">
-        {item.unread ? <strong className="font-semibold text-foreground">{t('unread')} · </strong> : null}
-        {/* Message keys cannot hold a dot: it would read as nesting. */}
-        {t(
-          `kind_${item.kind.replace('.', '_')}${
-            item.kind === 'discussion.resolved' || item.kind === 'review.decided' ? `_${item.decision}` : ''
-          }`,
-          {
-            who: item.by?.label ?? '',
-            file: item.file?.name ?? '',
-            version: item.file?.version ?? item.changes?.version ?? 0,
-            count: item.changes?.count ?? 0,
-          },
-        )}
-        {item.by?.type === 'agent' ? ` · ${t('agent')}` : ''}
-      </span>
-      <Link href={inboxItemHref(item)} className="font-medium underline-offset-2 hover:underline">
-        {item.title}
-      </Link>
-      {/* Rendered as text, never as markup: an excerpt is somebody's stored
-          words, not a piece of the interface. */}
-      {item.excerpt ? (
-        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{plainMentions(item.excerpt)}</p>
-      ) : null}
-      <span className="font-mono text-xs text-muted-foreground">
-        {item.space.key} · {formatDateTime(format, item.at)}
-      </span>
     </li>
   );
 }

@@ -1,19 +1,23 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 
+import { Icon } from '@/components/icons';
 import { InboxEntry } from '@/components/inbox-entry';
+import { PageHead } from '@/components/page-head';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Who } from '@/components/who';
 import { getFirstSteps, listAdministratorNames, listChangedPages, listRecentWork } from '@/lib/home';
-import { getInbox } from '@/lib/inbox/service';
+import { getInbox, INBOX_MAX_LIMIT } from '@/lib/inbox/service';
 import { countPendingBySpace, resolveActors } from '@/lib/reviews/service';
 import { canWriteSpace, mayCreateSpaces } from '@/lib/roles';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { listSpaceSummaries } from '@/lib/spaces/service';
 import { newSpacePageHref, spaceChangesHref, spaceHref, spaceImportHref, spacePageHref } from '@/lib/spaces/urls';
-import { cn, formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { hideFirstStepsAction } from '@/lib/view/actions';
 import { FIRST_STEPS_COOKIE } from '@/lib/view/prefs';
 import { hasAnyUser } from '@/lib/workspace';
@@ -23,7 +27,7 @@ export const dynamic = 'force-dynamic';
 const WAITING_ROWS = 5;
 const WORK_ROWS = 5;
 const CHANGED_ROWS = 10;
-const link = 'text-muted-foreground underline underline-offset-2 hover:text-foreground';
+const link = 'tlink inline-flex min-h-8 items-center text-foreground';
 
 export default async function HomePage({
   searchParams,
@@ -45,26 +49,20 @@ export default async function HomePage({
 
   if (!session) {
     return (
-      <div className="grid gap-8">
-        <div className="grid gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-2xl text-muted-foreground">{t('tagline')}</p>
+      <div>
+        <PageHead title={t('title')} lead={t('tagline')} />
+        <div className="sec">
+          <div className="col-span-full grid justify-items-start gap-4">
+            <p className="text-lg">{t('signedOutHint')}</p>
+            <Link href="/login" className={buttonVariants()}>
+              {t('signInLink')}
+            </Link>
+          </div>
         </div>
-        <Card>
-          <CardBody className="text-sm text-muted-foreground">
-            <p>
-              {t('signedOutHint')}{' '}
-              <Link href="/login" className="underline underline-offset-2 hover:text-foreground">
-                {t('signInLink')}
-              </Link>
-            </p>
-          </CardBody>
-        </Card>
       </div>
     );
   }
 
-  const format = await getFormatter();
   const cookieStore = await cookies();
   const showArchived = (await searchParams).archived === '1';
   const mayCreate = mayCreateSpaces(session);
@@ -81,7 +79,7 @@ export default async function HomePage({
       workspaceId: session.workspace.id,
       actor: { type: 'user', id: session.userId },
       spaceIds: session.spaceIds,
-      limit: WAITING_ROWS,
+      limit: INBOX_MAX_LIMIT,
       unreadOnly: true,
     }),
     // Only where they could accept or revert it.
@@ -97,230 +95,226 @@ export default async function HomePage({
   ]);
   const unread = inbox.items.filter((item) => item.unread);
   const toReview = inUse.filter((space) => pending.has(space.id));
-  const waiting = unread.length > 0 || toReview.length > 0;
-  const hasFeed = waiting || work.length > 0 || changed.length > 0;
+  const reviewCount = toReview.reduce((sum, space) => sum + (pending.get(space.id) ?? 0), 0);
+  const waiting = unread.length + reviewCount;
   const steppable = steps !== null && Object.values(steps).some((done) => !done) ? steps : null;
   const firstSpace = inUse[0];
+  const nameOfSpace = new Map(spaces.map((space) => [space.id, space.name]));
+  const stepList = [
+    ['space', '/spaces/new'],
+    ['page', firstSpace ? newSpacePageHref(firstSpace.key) : null],
+    ['people', '/settings/members'],
+    ['agent', '/connect'],
+  ] as const;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('heading')}</h1>
+    <div>
+      <h1 className="h1l mb-8 max-sm:mb-6">
+        {waiting > 0
+          ? t.rich('waitingHeading', { n: () => <span className="text-destructive tabular-nums">{waiting}</span> })
+          : t('heading')}
+      </h1>
 
       {steppable ? (
-        <section aria-labelledby="first-steps" className="grid gap-3 rounded-(--radius-base) border border-border bg-card p-5">
-          <div className="flex items-start justify-between gap-3">
-            <h2 id="first-steps" className="font-semibold">
-              {t('stepsHeading')}
-            </h2>
-            <form action={hideFirstStepsAction}>
-              <button type="submit" className={cn(link, 'text-sm')}>
-                {t('stepsHide')}
-              </button>
-            </form>
-          </div>
-          <ol className="grid gap-2 text-sm">
-            {(
-              [
-                ['space', '/spaces/new'],
-                ['page', firstSpace ? newSpacePageHref(firstSpace.key) : null],
-                ['people', '/settings/members'],
-                ['agent', '/connect'],
-              ] as const
-            ).map(([step, href]) => (
-              <li key={step} className="flex items-baseline gap-2">
-                <span aria-hidden className={steppable[step] ? 'text-success' : 'text-muted-foreground'}>
-                  {steppable[step] ? '✓' : '○'}
-                </span>
-                {steppable[step] ? (
-                  <span className="text-muted-foreground">
-                    {t(`step_${step}`)}
-                    <span className="sr-only"> ({t('stepDone')})</span>
+        <Section
+          titleId="first-steps"
+          title={t('stepsHeading')}
+          note={
+            <>
+              <p>{t('stepsDone', { done: stepList.filter(([step]) => steppable[step]).length, total: stepList.length })}</p>
+              <form action={hideFirstStepsAction}>
+                <button type="submit" className="tlink min-h-8 text-foreground">
+                  {t('stepsHide')}
+                </button>
+              </form>
+            </>
+          }
+        >
+          <ol className="rows">
+            {stepList.map(([step, href], index) => (
+              <li key={step} className="row">
+                <div className="flex items-start gap-4">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'grid size-8 shrink-0 place-items-center border-2 border-foreground text-sm font-bold',
+                      steppable[step] && 'bg-foreground text-background',
+                    )}
+                  >
+                    {steppable[step] ? <Icon name="check" /> : index + 1}
                   </span>
-                ) : href === null ? (
-                  <span>{t(`step_${step}`)}</span>
-                ) : (
-                  <span>
-                    <Link href={href} className="font-medium underline underline-offset-2">
-                      {t(`step_${step}`)}
-                    </Link>
-                    {step === 'page' && firstSpace ? (
-                      <>
-                        {' '}
+                  <div className="min-w-0 pt-0.5">
+                    {steppable[step] || href === null ? (
+                      <span className={cn('row-title', steppable[step] && 'text-muted-foreground')}>
+                        {t(`step_${step}`)}
+                        {steppable[step] ? <span className="sr-only"> ({t('stepDone')})</span> : null}
+                      </span>
+                    ) : (
+                      <Link href={href} className="row-title tlink">
+                        {t(`step_${step}`)}
+                      </Link>
+                    )}
+                    {step === 'page' && firstSpace && !steppable[step] ? (
+                      <p className="text-sm text-muted-foreground">
                         {t('stepOr')}{' '}
-                        <Link href={spaceImportHref(firstSpace.key)} className="font-medium underline underline-offset-2">
+                        <Link href={spaceImportHref(firstSpace.key)} className="tlink">
                           {t('stepImport')}
                         </Link>
-                      </>
+                      </p>
                     ) : null}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      ) : null}
+
+      {unread.length > 0 ? (
+        <Section
+          titleId="answer"
+          title={t('replyHeading', { count: unread.length })}
+          note={
+            <Link href="/inbox" className={link}>
+              {t('allInbox')}
+            </Link>
+          }
+        >
+          <ul className="rows">
+            {unread.slice(0, WAITING_ROWS).map((item) => (
+              <InboxEntry key={`${item.kind}:${item.id}`} item={item} space={nameOfSpace.get(item.space.id)} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {toReview.length > 0 ? (
+        <Section titleId="review" title={t('reviewHeading', { count: reviewCount })} note={<p>{t('reviewNote')}</p>}>
+          <ul className="rows">
+            {toReview.map((space) => (
+              <li key={space.id} className="row">
+                <div>
+                  <span className="row-title">{t('toReview', { space: space.name, count: pending.get(space.id) ?? 0 })}</span>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{t('toReviewNote')}</p>
+                </div>
+                <Link href={spaceChangesHref(space.key)} className="alink cover shrink-0">
+                  {t('reviewLink')}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {work.length > 0 ? (
+        <Section titleId="work" title={t('workHeading')} note={<p>{t('workNote')}</p>}>
+          <ul className="rows">
+            {work.map((item) => (
+              <li key={item.pageId ?? item.id} className="row">
+                <div>
+                  <Link href={spacePageHref(item.space.key, item.pageId ?? '')} className="row-title cover">
+                    {item.title}
+                  </Link>
+                  <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {nameOfSpace.get(item.space.id) ?? item.space.key},{' '}
+                    {item.by.type === 'user'
+                      ? t(`did_${item.kind}`)
+                      : t(`agentDid_${item.kind}`, { name: nameOf(item.by).label })}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  <When at={item.at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {changed.length > 0 ? (
+        <Section titleId="changed" title={t('changedHeading')} note={<p>{t('changedNote')}</p>}>
+          <ul className="rows">
+            {changed.map((page) => (
+              <li key={page.id} className="row">
+                <div>
+                  <Link href={spacePageHref(page.space.key, page.id)} className="row-title cover">
+                    {page.title}
+                  </Link>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{page.space.name}</p>
+                </div>
+                <Who type={page.by.type} id={page.by.id} name={nameOf(page.by).label} className="shrink-0">
+                  <When at={page.updatedAt} />
+                </Who>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      <Section
+        titleId="spaces"
+        title={t('spacesHeading')}
+        note={
+          <>
+            {mayCreate && spaces.length > 0 ? (
+              <Link href="/spaces/new" className={link}>
+                {t('createSpace')}
+              </Link>
+            ) : null}
+            <Link href={showArchived ? '/' : '/?archived=1'} className={link}>
+              {showArchived ? t('hideArchived') : t('showArchived')}
+            </Link>
+          </>
+        }
+      >
+        {spaces.length === 0 ? (
+          <div className="grid max-w-[44rem] justify-items-start gap-4 text-lg">
+            <p>{mayCreate ? t('spacesEmptyAdmin') : t('spacesEmptyMember', { names: administrators.join(', ') })}</p>
+            {mayCreate ? (
+              <Link href="/spaces/new" className={buttonVariants()}>
+                {t('createSpace')}
+              </Link>
+            ) : null}
+            <Link href="/guide#spaces" className="tlink text-sm">
+              {t('readGuide')}
+            </Link>
+          </div>
+        ) : (
+          <ul className="rows">
+            {spaces.map((space) => (
+              <li key={space.id} className="row">
+                <div>
+                  {space.icon ? <span aria-hidden>{space.icon} </span> : null}
+                  <Link href={spaceHref(space.key)} className="row-title cover">
+                    {space.name}
+                  </Link>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    <span className="font-mono">{space.key}</span>, {t('pageCount', { count: space.pageCount })}
+                    {space.archivedAt ? `, ${t('archivedBadge')}` : ''}
+                  </p>
+                  {space.description ? (
+                    <p className="mt-0.5 line-clamp-2 max-w-[44rem] text-sm text-muted-foreground">{space.description}</p>
+                  ) : null}
+                </div>
+                {space.lastUpdatedAt && space.lastUpdatedBy?.name ? (
+                  <Who
+                    type={space.lastUpdatedBy.type}
+                    id={space.lastUpdatedBy.id}
+                    name={space.lastUpdatedBy.name}
+                    className="shrink-0"
+                  >
+                    <When at={space.lastUpdatedAt} />
+                  </Who>
+                ) : (
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {space.lastUpdatedAt ? <When at={space.lastUpdatedAt} /> : t('neverUpdated')}
                   </span>
                 )}
               </li>
             ))}
-          </ol>
-        </section>
-      ) : null}
-
-      <div
-        className={cn(
-          'grid grid-cols-[minmax(0,1fr)] gap-8',
-          hasFeed && 'lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_auto_1fr] lg:gap-x-10',
+          </ul>
         )}
-      >
-        {waiting ? (
-          <section aria-labelledby="waiting" className="grid content-start gap-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 id="waiting" className="font-semibold">
-                {t('waitingHeading')}
-              </h2>
-              <Link href="/inbox" className={cn(link, 'text-sm')}>
-                {t('allInbox')}
-              </Link>
-            </div>
-            {toReview.length > 0 ? (
-              <ul className="grid gap-2 text-sm">
-                {toReview.map((space) => (
-                  <li key={space.id}>
-                    <Link
-                      href={spaceChangesHref(space.key)}
-                      className="flex min-h-11 items-center justify-between gap-3 rounded-(--radius-base) border border-warning/60 bg-warning/10 px-4 py-2 hover:bg-warning/20"
-                    >
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{t('toReview', { space: space.name })}</span>
-                      <span className="font-medium tabular-nums">{pending.get(space.id)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {unread.length > 0 ? (
-              <ul className="grid gap-2">
-                {unread.map((item) => (
-                  <InboxEntry key={`${item.kind}:${item.id}`} item={item} />
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
-
-        {work.length > 0 ? (
-          <section aria-labelledby="work" className="grid content-start gap-3">
-            <h2 id="work" className="font-semibold">
-              {t('workHeading')}
-            </h2>
-            <PageList
-              rows={work.map((item) => ({
-                id: item.pageId ?? item.id,
-                href: spacePageHref(item.space.key, item.pageId ?? ''),
-                title: item.title,
-                note: `${item.space.key} · ${item.by.type === 'user' ? t(`did_${item.kind}`) : t(`agentDid_${item.kind}`, { name: nameOf(item.by).label })} · ${formatDateTime(format, item.at)}`,
-              }))}
-            />
-          </section>
-        ) : null}
-
-        <section
-          aria-labelledby="spaces"
-          className={cn('grid content-start gap-3', hasFeed && 'lg:col-start-2 lg:row-span-3 lg:row-start-1')}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="spaces" className="font-semibold">
-              {t('spacesHeading')}
-            </h2>
-            {mayCreate ? (
-              <Link
-                href="/spaces/new"
-                className={cn(buttonVariants({ size: 'sm', variant: spaces.length === 0 ? 'primary' : 'outline' }), 'max-lg:h-11')}
-              >
-                {t('createSpace')}
-              </Link>
-            ) : null}
-          </div>
-          {spaces.length === 0 ? (
-            <Card>
-              <CardBody className="grid justify-items-start gap-3 text-sm text-muted-foreground">
-                <p>{mayCreate ? t('spacesEmptyAdmin') : t('spacesEmptyMember', { names: administrators.join(', ') })}</p>
-                <Link href="/guide#spaces" className={link}>
-                  {t('readGuide')}
-                </Link>
-              </CardBody>
-            </Card>
-          ) : (
-            <ul className={cn('grid gap-3', hasFeed ? 'sm:max-lg:grid-cols-2' : 'sm:grid-cols-2')}>
-              {spaces.map((space) => (
-                <li
-                  key={space.id}
-                  className="relative grid content-start gap-1.5 rounded-(--radius-base) border border-border bg-card px-4 py-3 hover:bg-secondary"
-                >
-                  <div className="flex items-baseline gap-2">
-                    {space.icon ? <span aria-hidden>{space.icon}</span> : null}
-                    <Link
-                      href={spaceHref(space.key)}
-                      className="min-w-0 font-medium underline-offset-2 [overflow-wrap:anywhere] after:absolute after:inset-0 hover:underline"
-                    >
-                      {space.name}
-                    </Link>
-                    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                      {space.key}
-                      {space.archivedAt ? ` · ${t('archivedBadge')}` : ''}
-                    </span>
-                  </div>
-                  {space.description ? (
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{space.description}</p>
-                  ) : null}
-                  <p className="text-xs text-muted-foreground">
-                    {t('pageCount', { count: space.pageCount })}
-                    {' · '}
-                    {space.lastUpdatedAt
-                      ? t('lastUpdated', {
-                          at: formatDateTime(format, space.lastUpdatedAt) ?? '—',
-                          name:
-                            space.lastUpdatedBy?.name ??
-                            (space.lastUpdatedBy?.type === 'agent' ? t('someAgent') : t('someone')),
-                        })
-                      : t('neverUpdated')}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link href={showArchived ? '/' : '/?archived=1'} className={cn(link, 'justify-self-start text-sm')}>
-            {showArchived ? t('hideArchived') : t('showArchived')}
-          </Link>
-        </section>
-
-        {changed.length > 0 ? (
-          <section aria-labelledby="changed" className="grid content-start gap-3">
-            <h2 id="changed" className="font-semibold">
-              {t('changedHeading')}
-            </h2>
-            <PageList
-              rows={changed.map((page) => ({
-                id: page.id,
-                href: spacePageHref(page.space.key, page.id),
-                title: page.title,
-                note: `${page.space.key} · ${nameOf(page.by).label} · ${formatDateTime(format, page.updatedAt)}`,
-              }))}
-            />
-          </section>
-        ) : null}
-      </div>
+      </Section>
     </div>
-  );
-}
-
-function PageList({ rows }: { rows: Array<{ id: string; href: string; title: string; note: string }> }) {
-  return (
-    <ul className="divide-y divide-border rounded-(--radius-base) border border-border">
-      {rows.map((row) => (
-        <li key={row.id} className="relative grid gap-0.5 px-4 py-2.5 hover:bg-secondary">
-          <Link
-            href={row.href}
-            className="text-sm font-medium underline-offset-2 [overflow-wrap:anywhere] after:absolute after:inset-0 hover:underline"
-          >
-            {row.title}
-          </Link>
-          <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.note}</span>
-        </li>
-      ))}
-    </ul>
   );
 }

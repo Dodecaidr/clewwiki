@@ -5,13 +5,15 @@ import type { Metadata } from 'next';
 
 import { ImportReview } from './review';
 import type { ReviewItem } from './review';
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Alert } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { listImportItems, previewImport } from '@/lib/imports/service';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { spaceImportHref, spaceImportRunHref, spacePageHref } from '@/lib/spaces/urls';
+import { spaceHref, spaceImportHref, spaceImportRunHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -43,11 +45,12 @@ export default async function ImportRunPage({ params }: Props) {
   }
 
   const t = await getTranslations('imports');
+  const ts = await getTranslations('spaces');
 
   if (!canWriteSpace(session, space.id)) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('reviewTitle')}</h1>
+        <PageHead title={t('reviewTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceImportHref(space.key) }, { label: t('reviewTitle') }]} />
         <Alert tone="info">{t('editorOnly')}</Alert>
       </div>
     );
@@ -59,18 +62,19 @@ export default async function ImportRunPage({ params }: Props) {
   }
 
   const header = (
-    <div className="grid gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('reviewTitle')}</h1>
-      <p className="text-sm text-muted-foreground">
-        {t(`source_${preview.import.source}`)} · {t(`status_${preview.import.status}`)}
+    <PageHead
+      title={t('reviewTitle')}
+      crumbsLabel={ts('breadcrumbLabel')}
+      crumbs={[
+        { label: space.name, href: spaceHref(space.key) },
+        { label: t('title'), href: spaceImportHref(space.key) },
+        { label: t('reviewTitle') },
+      ]}
+    >
+      <p className="mt-3 text-muted-foreground">
+        {t(`source_${preview.import.source}`)}, {t(`status_${preview.import.status}`)}
       </p>
-      <Link
-        href={spaceImportHref(space.key)}
-        className="justify-self-start text-sm underline underline-offset-2"
-      >
-        {t('backToImports')}
-      </Link>
-    </div>
+    </PageHead>
   );
 
   if (preview.import.status === 'failed') {
@@ -113,51 +117,40 @@ export default async function ImportRunPage({ params }: Props) {
     return (
       <div className="grid gap-6">
         {header}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('resultCreated', { count: created.length })}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            {created.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t('resultNothing')}</p>
-            ) : (
-              <ul className="grid gap-2 text-sm">
-                {created.map((item) => (
-                  <li key={item.id} className="grid gap-0.5">
-                    <Link
-                      href={spacePageHref(space.key, item.createdPageId ?? '')}
-                      className="font-medium underline-offset-2 hover:underline"
-                    >
-                      {titles.get(item.id) ?? item.title}
-                    </Link>
-                    <span className="font-mono text-xs text-muted-foreground">{item.targetPath}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardBody>
-        </Card>
+        <Section title={t('resultCreated', { count: created.length })}>
+          {created.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('resultNothing')}</p>
+          ) : (
+            <ul className="grid gap-2 text-sm">
+              {created.map((item) => (
+                <li key={item.id} className="grid gap-0.5">
+                  <Link
+                    href={spacePageHref(space.key, item.createdPageId ?? '')}
+                    className="font-medium underline-offset-2 hover:underline"
+                  >
+                    {titles.get(item.id) ?? item.title}
+                  </Link>
+                  <span className="font-mono text-sm text-muted-foreground">{item.targetPath}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
 
         {skipped.length === 0 ? null : (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('resultSkipped', { count: skipped.length })}</CardTitle>
-              <CardDescription>{t('resultSkippedIntro')}</CardDescription>
-            </CardHeader>
-            <CardBody>
-              <ul className="grid gap-2 text-sm">
-                {skipped.map((item) => (
-                  <li key={item.id} className="grid gap-0.5">
-                    <span className="font-medium">{item.title}</span>
-                    <span className="font-mono text-xs text-muted-foreground">{item.targetPath}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {item.decision === 'skip' ? t('skipReasonDecision') : t('skipReasonBlocked')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </CardBody>
-          </Card>
+          <Section title={t('resultSkipped', { count: skipped.length })} note={<p>{t('resultSkippedIntro')}</p>}>
+            <ul className="grid gap-2 text-sm">
+              {skipped.map((item) => (
+                <li key={item.id} className="grid gap-0.5">
+                  <span className="font-medium">{item.title}</span>
+                  <span className="font-mono text-sm text-muted-foreground">{item.targetPath}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {item.decision === 'skip' ? t('skipReasonDecision') : t('skipReasonBlocked')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
         )}
 
         <Link href={`/spaces/${encodeURIComponent(space.key)}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
@@ -202,19 +195,13 @@ export default async function ImportRunPage({ params }: Props) {
       </Alert>
       {preview.import.source === 'pdf' ? <Alert tone="info">{t('pdfNotice')}</Alert> : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('treeHeading')}</CardTitle>
-          <CardDescription>{t('treeIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          <ImportReview
-            importId={preview.import.id}
-            items={items}
-            resultHref={spaceImportRunHref(space.key, preview.import.id)}
-          />
-        </CardBody>
-      </Card>
+      <Section title={t('treeHeading')} note={<p>{t('treeIntro')}</p>}>
+        <ImportReview
+          importId={preview.import.id}
+          items={items}
+          resultHref={spaceImportRunHref(space.key, preview.import.id)}
+        />
+      </Section>
     </div>
   );
 }
