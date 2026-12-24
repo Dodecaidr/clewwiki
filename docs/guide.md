@@ -127,6 +127,14 @@ to refuse.
 - Changing who may see a space ends its live editing sessions: browsers
   reconnect by themselves and are let back in, or not. Nothing typed is lost.
 
+## Who did what
+
+**Manage → Audit log** shows administrators what was done in the organization, day
+by day: sign-ins, roles and tokens, spaces, pages, files. Pick a kind of event,
+people or agents, and the dates; a click on a name leaves only what they did.
+Page locks and single requests by agents are left out until you choose them or
+**Everything**. **Download CSV** takes what the filters match.
+
 ## Rules and skills
 
 Two things sit beside a space's pages rather than inside its tree, because they

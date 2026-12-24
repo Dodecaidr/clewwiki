@@ -294,7 +294,7 @@ export default async function SpaceLayout({
         />
         {/* The bar's links, for the drawer that stands in for its menu. */}
         <div className="border-t border-border pt-2 lg:hidden [&_a]:px-0 [&_p]:px-0">
-          <SiteLinks showOrgs={manage.showOrgs} pendingRequests={manage.pendingRequests} />
+          <SiteLinks isAdmin={session.role === 'admin'} showOrgs={manage.showOrgs} pendingRequests={manage.pendingRequests} />
         </div>
       </SpaceSidebar>
       <div className="space-main min-w-0 border-foreground lg:border-l-2">

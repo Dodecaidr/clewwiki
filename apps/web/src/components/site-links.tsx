@@ -35,7 +35,7 @@ export function getManageState(session: SessionContext) {
   return readManageState(session.userId, session.workspace.id, session.role === 'admin');
 }
 
-export async function ManageLinks({ showOrgs, pendingRequests }: { showOrgs: boolean; pendingRequests: number }) {
+export async function ManageLinks({ showOrgs, pendingRequests, isAdmin }: { showOrgs: boolean; pendingRequests: number; isAdmin: boolean }) {
   const t = await getTranslations('nav');
   return (
     <>
@@ -49,6 +49,11 @@ export async function ManageLinks({ showOrgs, pendingRequests }: { showOrgs: boo
       <Link href="/settings/trackers" className={menuItem}>
         {t('trackers')}
       </Link>
+      {isAdmin ? (
+        <Link href="/settings/audit" className={menuItem}>
+          {t('audit')}
+        </Link>
+      ) : null}
       {showOrgs ? (
         <Link href="/orgs" className={menuItem}>
           {t('organizations')}
@@ -76,7 +81,7 @@ export async function HelpLinks() {
 }
 
 /** Everything in the bar that has no room on a narrow screen, as one list. */
-export async function SiteLinks({ showOrgs, pendingRequests }: { showOrgs: boolean; pendingRequests: number }) {
+export async function SiteLinks({ showOrgs, pendingRequests, isAdmin }: { showOrgs: boolean; pendingRequests: number; isAdmin: boolean }) {
   const t = await getTranslations('nav');
   return (
     <>
@@ -88,7 +93,7 @@ export async function SiteLinks({ showOrgs, pendingRequests }: { showOrgs: boole
       </Link>
       <div className={menuDivider} />
       <p className={menuHeading}>{t('manage')}</p>
-      <ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} />
+      <ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} isAdmin={isAdmin} />
       <div className={menuDivider} />
       <p className={menuHeading}>{t('help')}</p>
       <HelpLinks />

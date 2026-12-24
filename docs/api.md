@@ -112,7 +112,7 @@
 | `POST /api/v1/pages/{id}/anchors/check` | session or token | `pages:write` | Recompute every anchor on the page against the repository, within a read budget. Takes `ref`. |
 | `POST /api/v1/anchors/{anchorId}/confirm` | session or token | `pages:write` | Clear a flag after review, re-baselining the anchor onto what is there now. |
 | `DELETE /api/v1/anchors/{anchorId}` | session or token | `pages:write` | Remove an anchor. |
-| `GET /api/v1/audit` | admin session or token | `audit:read` | The audit log, newest first. Takes `action`, `target`, `since`, `limit`. Refused to a token limited to some spaces. |
+| `GET /api/v1/audit` | admin session or token | `audit:read` | The audit log, newest first. Takes `action`, `target`, `since`, `until`, `actor_type`, `actor_id`, `limit`, and `group`: `main` leaves out page locks and single requests, others are one kind of event such as `signin`, `people`, `tokens` or `pages`. `before` with the id of the last entry gives the next ones. `format=csv` downloads everything that matches, up to 100 000 rows, and is recorded as `audit.exported`. Refused to a token limited to some spaces. |
 | `GET /api/v1/search` | session or token | `pages:read` | Full-text search. Takes `q`, `space`, `limit`, `kind`; without `space`, every unarchived space the caller can see. Archived pages are left out unless `archived=true`. `partial` is `true` when no page has every word: the results then have some of them, or words spelled alike. `unreviewed` on a result says an agent changed the page and no person has reviewed it. `files` lists the files whose name has every word. |
 | `GET /api/v1/export/{id}` | session or token | `pages:read` | Export a page. Takes `format=md` or `format=html`. |
 

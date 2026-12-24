@@ -154,6 +154,9 @@ issue tracker of your own.
   one person's agents have at most five in use. MCP: `wiki.create_space`.
 - `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
   where it can work before it tries.
+- **An audit log screen** for administrators, under **Manage**: filters by kind of
+  event, person or agent, and dates, with a CSV of what they match. Over REST
+  `GET /api/v1/audit` takes the same filters, `before` and `format=csv`.
 - **A link to a page is made by its title.** The link dialog finds pages as you
   type and still takes an address.
 - **Linked from** on a page lists the pages that link to it, and deleting a page

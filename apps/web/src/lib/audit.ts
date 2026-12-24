@@ -1,9 +1,12 @@
 import 'server-only';
 
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { auditLog } from '@clewwiki/db';
 import type { AuditLogRow } from '@clewwiki/db';
 
+import { AUDIT_GROUPS, QUIET_PREFIXES } from './audit-groups';
+import type { AuditGroup } from './audit-groups';
 import { getDatabase } from './db';
 import type { DbExecutor } from './db';
 
@@ -44,6 +47,14 @@ export interface ListAuditOptions {
   action?: string;
   target?: string;
   since?: Date;
+  /** Exclusive, so that a day can be asked for as midnight to midnight. */
+  until?: Date;
+  actor?: { type: AuditActorType; id: string };
+  actorType?: AuditActorType;
+  /** `main` is everything but locks and single requests. */
+  group?: AuditGroup | 'main';
+  /** The id of the last row already read; the answer continues after it. */
+  before?: string;
   limit?: number;
 }
 
@@ -51,24 +62,39 @@ export interface ListAuditOptions {
  * Reads the log back, newest first, scoped to one workspace.
  *
  * The filters are the ones an investigation actually starts from: what happened
- * (`action`), to what (`target`), and since when. Everything is bounded by
- * `limit` so a long-lived instance cannot be pulled through one request.
+ * (`action`, `group`), to what (`target`), by whom, and when. Everything is
+ * bounded by `limit` so a long-lived instance cannot be pulled through one
+ * request.
  */
 export async function listAuditEntries(
   workspaceId: string,
   options: ListAuditOptions = {},
 ): Promise<AuditLogRow[]> {
   const db = getDatabase();
-  const filters = [eq(auditLog.workspaceId, workspaceId)];
+  const filters: (SQL | undefined)[] = [eq(auditLog.workspaceId, workspaceId)];
+  const prefix = sql`split_part(${auditLog.action}, '.', 1)`;
 
   if (options.action) filters.push(eq(auditLog.action, options.action));
   if (options.target) filters.push(eq(auditLog.target, options.target));
   if (options.since) filters.push(gte(auditLog.createdAt, options.since));
+  if (options.until) filters.push(lt(auditLog.createdAt, options.until));
+  if (options.actorType) filters.push(eq(auditLog.actorType, options.actorType));
+  if (options.actor) {
+    filters.push(eq(auditLog.actorType, options.actor.type), eq(auditLog.actorId, options.actor.id));
+  }
+  if (options.group === 'main') filters.push(notInArray(prefix, [...QUIET_PREFIXES]));
+  else if (options.group) filters.push(inArray(prefix, [...AUDIT_GROUPS[options.group]]));
+  if (options.before) {
+    // Compared inside the database: its clock is finer than a JavaScript date.
+    filters.push(
+      sql`(${auditLog.createdAt}, ${auditLog.id}) < (select b.created_at, b.id from audit_log b where b.id = ${options.before} and b.workspace_id = ${workspaceId})`,
+    );
+  }
 
   return db
     .select()
     .from(auditLog)
     .where(and(...filters))
-    .orderBy(desc(auditLog.createdAt))
-    .limit(Math.min(Math.max(options.limit ?? 100, 1), 500));
+    .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+    .limit(Math.min(Math.max(options.limit ?? 100, 1), 1000));
 }

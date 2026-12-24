@@ -635,8 +635,8 @@ Each line is pass or fail, not a matter of judgement.
 - [ ] **The rate limit suits your agents.** The default is 60 requests per
       minute per token. It is enforced per application process, so running more
       than one replica multiplies the effective ceiling.
-- [ ] **The audit log is being read.** Every accepted agent-token request writes
-      a row. Refusals of a known token (`auth.rejected` for a revoked or expired
+- [ ] **The audit log is being read**, on **Manage → Audit log** or over REST.
+      Every accepted agent-token request writes a row. Refusals of a known token (`auth.rejected` for a revoked or expired
       one, `auth.rate_limited`) are written at most once per token per ten
       seconds, with a `suppressed` count of the rest; a burst from a token that
       is normally quiet is the signal that a token has leaked. Failed sign-ins
