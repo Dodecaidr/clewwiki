@@ -8,13 +8,14 @@ import {
   serviceErrorResponse,
   validationError,
 } from '@/lib/api-response';
-import { requireSpace, requireWorkspace } from '@/lib/api-auth';
+import { requireScopes, requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { authorizePagesRequest, READ_SCOPES, WRITE_SCOPES } from '@/lib/pages-api';
 import { getPageById } from '@/lib/pages/service';
 import { toPageReviewResource, toReviewResource } from '@/lib/reviews/serialize';
 import {
   MAX_REVIEW_NOTE_LENGTH,
   acceptPageChanges,
+  declinePage,
   getPageReviewState,
   revertPageChanges,
 } from '@/lib/reviews/service';
@@ -27,7 +28,7 @@ const paramsSchema = z.object({ id: z.uuid() });
 
 const decideBodySchema = z
   .object({
-    decision: z.enum(['accept', 'revert']),
+    decision: z.enum(['accept', 'revert', 'decline']),
     /** The version the reviewer was looking at; it must still be the newest. */
     version: z.number().int().min(1).max(2_147_483_647),
     note: z.string().max(MAX_REVIEW_NOTE_LENGTH * 2).nullish(),
@@ -107,10 +108,13 @@ export async function POST(request: Request, context: RouteContext) {
       headVersion: parsed.data.version,
       note: parsed.data.note ?? null,
     };
-    const result =
-      parsed.data.decision === 'accept'
-        ? await acceptPageChanges(input)
-        : await revertPageChanges(input);
+    if (parsed.data.decision === 'decline') {
+      // The page goes to the trash, so it takes the right to put it there.
+      const scopeError = requireScopes(auth.identity, ['pages:delete']);
+      if (scopeError) return scopeError;
+    }
+    const decide = { accept: acceptPageChanges, revert: revertPageChanges, decline: declinePage }[parsed.data.decision];
+    const result = await decide(input);
 
     return apiCreated(
       {

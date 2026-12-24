@@ -14,7 +14,7 @@ import { RenderedDiffView } from '@/components/rendered-diff-view';
 import { Alert } from '@/components/ui/card';
 import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
-import { canWriteSpace } from '@/lib/roles';
+import { canDeleteInSpace, canWriteSpace } from '@/lib/roles';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { renderedDiff } from '@/lib/pages/rendered-diff';
@@ -251,6 +251,7 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
             pageId={page.id}
             version={page.version}
             canRevert={state.baselineVersion > 0}
+            canDecline={state.baselineVersion === 0 && canDeleteInSpace(session, space.id)}
             baselineVersion={state.baselineVersion}
           />
         </Section>

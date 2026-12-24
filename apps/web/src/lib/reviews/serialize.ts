@@ -1,3 +1,4 @@
+import { isDeclined } from './decisions';
 import type { TextDiff } from '@clewwiki/content/diff';
 
 import type {
@@ -32,7 +33,8 @@ function toActor(actor: ActorRef): ActorResource {
 
 export interface ReviewResource {
   review_id: string;
-  decision: 'accepted' | 'reverted';
+  /** `declined`: a page an agent had made was sent to the trash. */
+  decision: 'accepted' | 'reverted' | 'declined';
   /** The baseline the reviewer compared against; exclusive, 0 for none. */
   from_version: number;
   to_version: number;
@@ -46,7 +48,7 @@ export interface ReviewResource {
 export function toReviewResource(review: PageReviewRecord): ReviewResource {
   return {
     review_id: review.id,
-    decision: review.decision,
+    decision: isDeclined(review) ? 'declined' : review.decision,
     from_version: review.fromVersion,
     to_version: review.toVersion,
     result_version: review.resultVersion,

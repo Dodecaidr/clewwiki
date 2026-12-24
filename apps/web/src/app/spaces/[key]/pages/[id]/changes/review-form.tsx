@@ -13,7 +13,7 @@ import { Field } from '@/components/ui/field';
 const initialState: ReviewFormState = {};
 
 /** Errors the form has its own sentence for; anything else shows the server's message. */
-const KNOWN_ERRORS = ['stale_base', 'nothing_pending', 'no_baseline', 'conflict'] as const;
+const KNOWN_ERRORS = ['stale_base', 'nothing_pending', 'no_baseline', 'note_required', 'has_subpages', 'conflict'] as const;
 
 /**
  * Accept or revert, with one optional note for both.
@@ -27,11 +27,14 @@ export function ReviewForm({
   pageId,
   version,
   canRevert,
+  canDecline,
   baselineVersion,
 }: {
   pageId: string;
   version: number;
   canRevert: boolean;
+  /** An agent made the page, and this person may delete. */
+  canDecline: boolean;
   baselineVersion: number;
 }) {
   const t = useTranslations('reviews');
@@ -50,7 +53,7 @@ export function ReviewForm({
       <input type="hidden" name="pageId" value={pageId} />
       <input type="hidden" name="version" value={version} />
       {errorText ? <Alert tone="error">{errorText}</Alert> : null}
-      <Field label={t('noteLabel')} htmlFor="review-note" hint={t('noteHint')}>
+      <Field label={t(canDecline ? 'noteLabelDecline' : 'noteLabel')} htmlFor="review-note" hint={t(canDecline ? 'noteHintDecline' : 'noteHint')}>
         <MentionTextarea
           id="review-note"
           name="note"
@@ -69,9 +72,14 @@ export function ReviewForm({
             {t('revertTo', { version: baselineVersion })}
           </Button>
         ) : null}
+        {canDecline ? (
+          <Button type="submit" name="decision" value="decline" variant="destructive" disabled={pending}>
+            {t('decline')}
+          </Button>
+        ) : null}
       </div>
       <p className="text-sm text-muted-foreground">
-        {canRevert ? t('decisionHint', { version: baselineVersion }) : t('decisionHintCreated')}
+        {canRevert ? t('decisionHint', { version: baselineVersion }) : t(canDecline ? 'decisionHintDecline' : 'decisionHintCreated')}
       </p>
     </form>
   );

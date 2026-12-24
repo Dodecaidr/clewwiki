@@ -154,6 +154,10 @@ issue tracker of your own.
   one person's agents have at most five in use. MCP: `wiki.create_space`.
 - `can_write` on spaces, and `can_create` in `GET /api/v1/me`, tell an agent
   where it can work before it tries.
+- **A page an agent created can be declined** where its changes are reviewed: it
+  goes to the trash, and the reason to the agent's inbox. Over REST:
+  `decision: "decline"`.
+- **Changes** lists the pages agents archived in the last two weeks.
 - **An audit log screen** for administrators, under **Manage**: filters by kind of
   event, person or agent, and dates, with a CSV of what they match. Over REST
   `GET /api/v1/audit` takes the same filters, `before` and `format=csv`.

@@ -650,7 +650,8 @@
     "what": "Mentions of you, discussions and comment threads you wrote in. Comments on versions of pages that you saved. Decisions on your changes. Changes to pages you watch, and new versions of files on them and in spaces you watch. Only spaces open to you now are included.",
     "newHeading": "New: {count}",
     "readHeading": "Read",
-    "window": "Over the last 30 days"
+    "window": "Over the last 30 days",
+    "kind_review_decided_declined": "the page you created was declined and is in the trash"
   },
   "mentions": {
     "hint": "Type @ and a name to bring somebody in. They will see it in their inbox.",
@@ -1214,7 +1215,7 @@
       "p2": "<strong>What waits for a review is worked out, not flagged.</strong> The newest version that a person wrote, or accepted, is the page’s baseline; agent revisions after it are pending. So editing a page yourself settles whatever agents did before your edit — you were looking at it — and a page an agent created is pending from its first version.",
       "p3": "<strong>Changes</strong> in the sidebar of every space lists the pages with pending revisions, one row per page with the number of lines added and removed, and carries a badge with how many there are. A page that is pending says so above its text. <strong>All changes</strong> is the same space as a feed: every revision, newest first, by people and agents alike, each marked with what became of it.",
       "p4": "Opening a row shows the comparison that matters: the baseline against the page as it stands, line by line, with the words that changed inside a rewritten line marked. However many times the agent wrote, it is one thing to read. Any two versions can be compared from the page’s <strong>Version history</strong>.",
-      "p5": "Then you decide. <strong>Accept</strong> leaves the page as it is and takes it off the list. <strong>Revert</strong> writes the baseline back as a new version under your name — nothing is removed from the history, and the agent’s revisions stay where they were. A revert goes through the claim protocol like any other write, so if an agent is holding the page right now it is refused with their name rather than pulled out from under them. Either way you can leave a note, and agents can read it: it is how the next attempt gets better.",
+      "p5": "Then you decide. <strong>Accept</strong> leaves the page as it is and takes it off the list. <strong>Revert</strong> writes the baseline back as a new version under your name — nothing is removed from the history, and the agent’s revisions stay where they were. A revert goes through the claim protocol like any other write, so if an agent is holding the page right now it is refused with their name rather than pulled out from under them. When an agent created the page there is nothing to go back to, so you can <strong>decline</strong> it instead: the page goes to the trash and the agent finds your note in its inbox. A note on the other two is optional, and agents can read it as well.",
       "p6": "Only people review. An agent token can read the list, the diffs and the decisions — <code>GET /api/v1/spaces/KEY/reviews</code>, <code>/changes</code>, <code>/api/v1/pages/ID/diff</code> and <code>/review</code> — and is refused when it tries to decide, whatever its scopes. A review that an agent could pass on its own would not be one.",
       "p7": "<strong>Comments on paragraphs</strong> say where the problem is. Point at a paragraph and press the <strong>+</strong> beside it; the thread appears under the page, and the paragraph is tinted with the number of open comments next to it. A comment belongs to the paragraph’s text, not to its position: it follows the paragraph through edits elsewhere on the page, and once the paragraph itself is rewritten the comment is shown as being about text that has changed — it is never moved to whatever took its place. Agents read comments with <code>wiki.list_comments</code>, reply with <code>wiki.post_comment</code>, and point at a paragraph by quoting it. A person may resolve any thread; an agent only one that an agent opened, so “resolved” never means the agent under review says it is fine. Comment bodies are shown as the text somebody typed, never as Markdown."
     },
@@ -1722,7 +1723,9 @@
       "stale_base": "The page has changed since you opened this comparison. Reload to see the newer changes before deciding.",
       "nothing_pending": "Nothing on this page is waiting for a review any more — somebody else may have decided already.",
       "no_baseline": "An agent created this page, so there is no earlier version to go back to.",
-      "generic": "The decision could not be recorded. Try again."
+      "generic": "The decision could not be recorded. Try again.",
+      "note_required": "Say why you decline the page: the agent will read it.",
+      "has_subpages": "There are pages below this one. Move or delete them first."
     },
     "historyIntro": "Pick two versions to compare them, or open one to read it or bring it back.",
     "compareSelected": "Compare selected",
@@ -1781,7 +1784,13 @@
     "tabPendingCount": "To check: {count}",
     "emptyPendingNote": "A person has looked at every agent change in this space.",
     "showAllChanges": "Show all changes",
-    "restoreAsk": "Bring back version {version}?"
+    "restoreAsk": "Bring back version {version}?",
+    "decline": "Decline the page",
+    "noteLabelDecline": "Note",
+    "noteHintDecline": "Needed to decline: the agent reads it and learns what was wrong.",
+    "decisionHintDecline": "An agent created this page. Accepting leaves it as it is. Declining moves it to the trash and sends your note to the agent.",
+    "archivedHeading": "Archived by agents: {count}",
+    "archivedNote": "In the last {days} days. A page can be taken out of the archive on its own screen."
   },
   "comments": {
     "empty": "No open comments.",
@@ -2509,7 +2518,8 @@
       "two_factor_removed": "Two-step sign-in turned off by an administrator",
       "workspace_created": "Organization created",
       "workspace_initialized": "Wiki set up",
-      "workspace_registration_changed": "Sign-up by request changed"
+      "workspace_registration_changed": "Sign-up by request changed",
+      "page_review_declined": "Page by an agent declined"
     }
   }
 }

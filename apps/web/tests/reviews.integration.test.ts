@@ -561,6 +561,61 @@ describe.skipIf(!probe.reachable)('review after agents', () => {
       expect(accepted.body).toMatchObject({ from_version: 0, to_version: 1 });
     });
 
+    it('declines a page an agent created, with a reason the agent gets', async () => {
+      const id = (await create(writer, 'RVA', 'Not needed', 'text\n')).page_id as string;
+      const silent = await decide(admin, id, { decision: 'decline', version: 1, note: '  ' });
+      expect(silent.status).toBe(400);
+      expect(silent.body.error.details.reason).toBe('note_required');
+      expect((await decide(admin, id, { decision: 'decline', version: 2, note: 'x' })).status).toBe(409);
+      expect((await decide(writer, id, { decision: 'decline', version: 1, note: 'x' })).status).toBe(403);
+
+      const reason = `The runbook says this already. ${'Look there first. '.repeat(30)}`.trim();
+      const declined = await decide(admin, id, { decision: 'decline', version: 1, note: reason });
+      expect(declined.status, JSON.stringify(declined.body)).toBe(201);
+      expect(declined.body).toMatchObject({ decision: 'declined', from_version: 0, to_version: 1, result_version: null });
+      expect((await page(admin, id)).status).toBe(404);
+      expect(await auditRow(id, 'page.review_declined')).toMatchObject({ title: 'Not needed' });
+
+      const inboxRoute = await import('@/app/api/v1/inbox/route');
+      const inbox = await json(await inboxRoute.GET(as(writer, '/api/v1/inbox?limit=100')));
+      const item = (inbox.body.items as JsonRecord[]).find((entry) => entry.page_id === id);
+      expect(item).toMatchObject({ kind: 'review.decided', decision: 'declined', excerpt: reason });
+    });
+
+    it('does not decline a page with others below it, nor one with a version by a person', async () => {
+      const parent = await create(writer, 'RVA', 'Declined parent', 'text\n');
+      const child = await create(editor, 'RVA', 'Kept child', 'text\n');
+      await db
+        .update(schema.pages)
+        .set({ parentId: parent.page_id as string, path: `${parent.path as string}/kept-child` })
+        .where(drizzle.eq(schema.pages.id, child.page_id as string));
+      const refused = await decide(admin, parent.page_id as string, { decision: 'decline', version: 1, note: 'No.' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.details.reason).toBe('has_subpages');
+      expect((await page(admin, parent.page_id as string)).status).toBe(200);
+
+      const mine = (await create(editor, 'RVA', 'By a person', 'v1\n')).page_id as string;
+      await write(writer, mine, { body: 'v2\n' });
+      const other = await decide(admin, mine, { decision: 'decline', version: 2, note: 'No.' });
+      expect(other.status).toBe(409);
+      expect(other.body.error.details.reason).toBe('has_baseline');
+    });
+
+    it('lists the pages agents archived', async () => {
+      const { listArchivedByAgents } = await import('@/lib/reviews/service');
+      const { archivePage } = await import('@/lib/pages/places');
+      const mine = (await create(editor, 'RVA', 'Archived by a person', 'x\n')).page_id as string;
+      const theirs = (await create(editor, 'RVA', 'Archived by an agent', 'x\n')).page_id as string;
+      const row = (await page(admin, theirs)).body;
+      const [token] = await db.select().from(schema.agentTokens).where(drizzle.eq(schema.agentTokens.workspaceId, workspaceId)).limit(1);
+      await archivePage({ workspaceId, pageId: mine, actor: { type: 'user', id: admin.userId } });
+      await archivePage({ workspaceId, pageId: theirs, actor: { type: 'agent', id: token!.id } });
+      const [stored] = await db.select().from(schema.pages).where(drizzle.eq(schema.pages.id, row.page_id as string));
+      const listed = await listArchivedByAgents(workspaceId, stored!.spaceId, 1);
+      expect(listed.map((entry) => entry.title)).toEqual(['Archived by an agent']);
+      expect(listed[0]!.by.label).toBe(token!.name);
+    });
+
     it('lets the reviewer keep a lease they already held', async () => {
       const created = await create(editor, 'RVA', 'Open in the editor', 'v1\n');
       const id = created.page_id as string;

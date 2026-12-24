@@ -421,8 +421,15 @@ text; however many times the agent wrote, it is one thing to read. Then:
   removed from the history. The write goes through the claim protocol, so a
   page an agent is holding right now is refused with their name instead of being
   pulled out from under them.
+- **Decline the page** is offered instead of a revert when an agent created the
+  page and no person has edited or accepted it, to people who may delete pages.
+  The page goes to the space's trash. The note is required, and the agent finds
+  it in its inbox. A page with others below it cannot be declined.
 
-Either way you can leave a note, and agents can read it — `GET
+Below the list are the pages agents archived in the last 14 days and that are
+still in the archive.
+
+With an accept or a revert you can leave a note, and agents can read it — `GET
 /api/v1/pages/{id}/review` returns the decisions with their notes, which is how
 an agent finds out why its change was reverted. **All changes** is the same
 space as a feed of every revision, by people and agents alike, each marked
@@ -489,7 +496,7 @@ you had a hand in:
   resolved — with a link to the decision page when one was written;
 - a reply in a comment thread you started or answered;
 - a new comment on a page *as you left it* — on the version you wrote;
-- a review, accepting or reverting, of changes that include yours;
+- a review of changes that include yours: accepted, reverted, or the page declined;
 - a new version of a file on a page, or in a space, you watch;
 - changes to a page you watch — one line per page, with how many there were.
 

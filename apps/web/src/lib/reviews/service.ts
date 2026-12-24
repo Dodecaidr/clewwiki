@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { agentTokens, formerMembers, pageReviews, pageRevisions, pages, users } from '@clewwiki/db';
+import { agentTokens, auditLog, formerMembers, pageReviews, pageRevisions, pages, users } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import type { ActorKind, ReviewDecisionValue, RevisionOrigin } from '@clewwiki/db';
 import { diffText } from '@clewwiki/content/diff';
@@ -13,7 +13,7 @@ import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
 import { recordMentions } from '../mentions/service';
 import { PageServiceError, isPageServiceError } from '../pages/errors';
-import { getRevision, requirePage, updatePage } from '../pages/service';
+import { deletePage, getRevision, requirePage, updatePage } from '../pages/service';
 import type { PageRecord, RevisionRecord } from '../pages/service';
 
 /**
@@ -1113,4 +1113,105 @@ export async function revertPageChanges(input: ReviewPageInput): Promise<ReviewP
   });
 
   return { review, page: reverted };
+}
+
+/**
+ * Declines a page an agent created and nobody has reviewed: the page goes to the
+ * trash and the reason to the agent. There is no earlier version to go back to,
+ * so this is what a revert means for such a page.
+ *
+ * Only the page itself is judged. With pages below it the answer is a refusal,
+ * because the reviewer has not looked at those.
+ */
+export async function declinePage(input: ReviewPageInput): Promise<ReviewPageResult> {
+  const note = normalizeReviewNote(input.note);
+  if (note === null) {
+    throw new PageServiceError('validation', 'Say why the page is declined: its author reads the note', { reason: 'note_required' });
+  }
+  const page = await requirePage(input.workspaceId, input.pageId);
+  if (page.version !== input.headVersion) throw staleHead(page, input.headVersion);
+  const baseline = await readBaseline(getDatabase(), input.workspaceId, input.pageId);
+  if (page.updatedByType !== 'agent' || page.version <= baseline) throw nothingPending(page, baseline);
+  if (baseline !== 0) {
+    throw new PageServiceError('conflict', 'This page has an earlier version by a person. Revert to it instead.', {
+      reason: 'has_baseline',
+      baseline_version: baseline,
+    });
+  }
+
+  const review = await getDatabase().transaction(async (tx) => {
+    // Deleted first: it locks the page, and refuses while somebody holds it.
+    const { deleted } = await deletePage(
+      { workspaceId: input.workspaceId, pageId: page.id, actor: { type: 'user', id: input.reviewer.id } },
+      tx,
+    );
+    if (deleted > 1) {
+      throw new PageServiceError('conflict', 'There are pages below this one. Move or delete them first.', {
+        reason: 'has_subpages',
+      });
+    }
+    const [head] = await tx.select({ version: pages.version }).from(pages).where(eq(pages.id, page.id));
+    if (head?.version !== input.headVersion) throw staleHead({ ...page, version: head?.version ?? page.version }, input.headVersion);
+
+    const [row] = await tx
+      .insert(pageReviews)
+      .values({
+        workspaceId: input.workspaceId,
+        spaceId: page.spaceId,
+        pageId: page.id,
+        decision: 'reverted',
+        fromVersion: 0,
+        toVersion: page.version,
+        reviewerId: input.reviewer.id,
+        reviewerLabel: input.reviewer.label,
+        note,
+      })
+      .returning(reviewColumns);
+    if (!row) throw new Error('review insert returned no row');
+    await recordAudit(
+      {
+        workspaceId: input.workspaceId,
+        actorType: 'user',
+        actorId: input.reviewer.id,
+        action: 'page.review_declined',
+        target: page.id,
+        metadata: { result: 'declined', path: page.path, title: page.title, to_version: page.version },
+      },
+      tx,
+    );
+    return row;
+  });
+  return { review, page };
+}
+
+export interface ArchivedByAgent {
+  id: string;
+  title: string;
+  at: Date;
+  by: ActorRef;
+}
+
+/** Pages an agent put in the archive lately and that are still there. No version is written for that, so the feed does not show it. */
+export async function listArchivedByAgents(workspaceId: string, spaceId: string, days: number): Promise<ArchivedByAgent[]> {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await getDatabase()
+    .selectDistinctOn([pages.id], { id: pages.id, title: pages.title, at: auditLog.createdAt, actorType: auditLog.actorType, actorId: auditLog.actorId })
+    .from(auditLog)
+    .innerJoin(pages, sql`${pages.id}::text = ${auditLog.target}`)
+    .where(
+      and(
+        eq(auditLog.workspaceId, workspaceId),
+        eq(auditLog.action, 'page.archived'),
+        gt(auditLog.createdAt, since),
+        eq(pages.spaceId, spaceId),
+        isNull(pages.deletedAt),
+        // Somebody may have taken it out and a person put it back since.
+        sql`${pages.archivedAt} is not null`,
+      ),
+    )
+    .orderBy(pages.id, desc(auditLog.createdAt))
+    .limit(200);
+  const mine = rows.filter((row) => row.actorType === 'agent').sort((a, b) => b.at.getTime() - a.at.getTime());
+  const nameOf = await resolveActors(workspaceId, mine.map((row) => ({ type: 'agent', id: row.actorId })));
+  return mine.map((row) => ({ id: row.id, title: row.title, at: row.at, by: nameOf({ type: 'agent', id: row.actorId }) }));
 }

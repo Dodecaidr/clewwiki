@@ -1579,8 +1579,12 @@ export interface DeletePageInput {
  * administrator may override, which releases those claims as `forced`. A
  * refusal is audited as `page.delete_rejected`.
  */
-export async function deletePage(input: DeletePageInput): Promise<{ deleted: number }> {
-  const db = getDatabase();
+export async function deletePage(
+  input: DeletePageInput,
+  /** To make the delete part of a larger transaction. */
+  executor?: DbExecutor,
+): Promise<{ deleted: number }> {
+  const db = executor ?? getDatabase();
 
   try {
     return await db.transaction(async (tx) => {
