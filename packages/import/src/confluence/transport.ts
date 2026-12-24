@@ -94,7 +94,7 @@ export interface GuardedFetchOptions {
   privateHosts?: PrivateHosts;
   /** Largest response body read, in bytes. */
   maxResponseBytes: number;
-  /** How long one request may take end to end, in ms. */
+  /** How long one request may take end to end, in ms. With `streamBody`, how long it may be silent. */
   timeoutMs?: number;
   /**
    * Hand the body over as a stream as soon as the headers arrive, instead of
@@ -220,6 +220,15 @@ export function createGuardedFetch(options: GuardedFetchOptions): typeof fetch {
       );
 
       outgoing.on('timeout', () => outgoing.destroy(new Error('timed out')));
+      // The socket's own timeout only sees silence: an answer sent a byte at a
+      // time never trips it. A streamed file is as long as it is, so not there.
+      if (options.streamBody !== true) {
+        const deadline = setTimeout(() => {
+          reject(new ImportError('unavailable', 'Confluence could not be reached'));
+          outgoing.destroy(new Error('timed out'));
+        }, timeoutMs);
+        outgoing.on('close', () => clearTimeout(deadline));
+      }
       outgoing.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code === NON_PUBLIC) {
           reject(

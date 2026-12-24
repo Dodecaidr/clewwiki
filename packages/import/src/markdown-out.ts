@@ -45,7 +45,10 @@ export function image(alt: string, src: string): string {
  * code macro happily stores `Java 8` in that parameter.
  */
 export function codeBlock(source: string, language?: string): string {
-  const body = source.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const normalized = source.replace(/\r\n?/g, '\n');
+  let end = normalized.length;
+  while (normalized[end - 1] === '\n') end -= 1;
+  const body = normalized.slice(0, end);
   const longest = /`{3,}/g.exec(body);
   const fence = '`'.repeat(Math.max(3, (longest?.[0].length ?? 0) + 1));
   return `${fence}${normalizeLanguage(language)}\n${body}\n${fence}`;
@@ -113,10 +116,25 @@ export function heading(level: number, text: string): string {
   return `${'#'.repeat(depth)} ${text.replace(/\r\n?|\n/g, ' ').trim()}`;
 }
 
+/**
+ * Takes the spaces off the end of every line. By hand: an expression that ends
+ * in `$` tries a run of spaces in the middle of a line from each of them.
+ */
+function trimLineEnds(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      let end = line.length;
+      while (line[end - 1] === ' ' || line[end - 1] === '\t') end -= 1;
+      return line.slice(0, end);
+    })
+    .join('\n');
+}
+
 /** Joins blocks with exactly one blank line and no leading or trailing space. */
 export function joinBlocks(blocks: readonly string[]): string {
   return blocks
-    .map((block) => block.replace(/[ \t]+$/gm, '').trim())
+    .map((block) => trimLineEnds(block).trim())
     .filter((block) => block !== '')
     .join('\n\n');
 }
@@ -127,9 +145,7 @@ export function joinBlocks(blocks: readonly string[]): string {
  * import looks the same whichever source it came from.
  */
 export function finishBody(markdown: string): string {
-  const normalized = markdown
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+$/gm, '')
+  const normalized = trimLineEnds(markdown.replace(/\r\n?/g, '\n'))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return normalized === '' ? '' : `${normalized}\n`;

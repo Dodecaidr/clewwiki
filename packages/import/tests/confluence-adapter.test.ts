@@ -280,6 +280,12 @@ describe('where an import will send requests', () => {
       '::ffff:127.0.0.1',
       '::ffff:7f00:1',
       '64:ff9b::10.0.0.1',
+      '64:ff9b::7f00:1',
+      '64:ff9b:1::a00:1',
+      '::7f00:1',
+      '::127.0.0.1',
+      '0:0:0:0:0:ffff:a00:1',
+      '2002:7f00:1::1',
       'fc00::1',
       'fd12:3456::1',
       'fe80::1',
@@ -289,7 +295,7 @@ describe('where an import will send requests', () => {
     ]) {
       expect(isNonPublicAddress(address), address).toBe(true);
     }
-    for (const address of ['104.192.136.1', '8.8.8.8', '172.32.0.1', '2606:4700::6810:84e5']) {
+    for (const address of ['104.192.136.1', '8.8.8.8', '172.32.0.1', '2606:4700::6810:84e5', '64:ff9b::808:808', '2002:808:808::1', '2001:4860:4860::8888']) {
       expect(isNonPublicAddress(address), address).toBe(false);
     }
   });
@@ -471,6 +477,15 @@ describe('the address is checked as the socket connects', () => {
     }
     expect(asked).toEqual([]);
   });
+
+  it('gives up in the time it was given, however the other side stalls', async () => {
+    const stalled = createGuardedFetch({
+      resolve: () => new Promise(() => undefined),
+      maxResponseBytes: 1_000,
+      timeoutMs: 50,
+    });
+    await expect(stalled('https://slow.example/hook')).rejects.toMatchObject({ code: 'unavailable' });
+  }, 2_000);
 
   it('speaks https only, and says nothing of the cause when a host cannot be reached', async () => {
     const guardedFetch = createGuardedFetch({ resolve: async () => [PUBLIC], maxResponseBytes: 1_000 });

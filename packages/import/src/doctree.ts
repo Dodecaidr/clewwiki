@@ -20,7 +20,7 @@
  */
 
 import { filePlaceholderFor, imagePlaceholderFor } from './images';
-import { placeholderFor } from './links';
+import { placeholderFor, replaceLinks } from './links';
 import { escapeInline } from './markdown-out';
 import { warn } from './types';
 import type { ImportNode, ImportWarning } from './types';
@@ -206,11 +206,12 @@ export function rewriteRelativeLinks(
   // and are left alone rather than half-rewritten.
   // A destination may hold one level of balanced parentheses, as CommonMark
   // allows and as `Untitled (1).png` needs.
-  const pattern = /(!?)\[([^\]]*)\]\(\s*<?((?:[^()<>\s]|\([^()\s]*\))+)>?(\s+"[^"]*")?\s*\)/g;
+  const destination = /\]\(\s*<?((?:[^()<>\s]|\([^()\s]*\))+)>?(\s+"[^"]*")?\s*\)/g;
 
-  const rewritten = markdown.replace(
-    pattern,
-    (match, bang: string, text: string, target: string, title: string | undefined) => {
+  const rewritten = replaceLinks(
+    markdown,
+    destination,
+    (match, bang, text, [target = '', title]) => {
       if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('#')) {
         return match;
       }
@@ -299,7 +300,10 @@ export function splitFrontMatter(text: string): { title: string | null; body: st
 
 /** The first ATX heading of a body, and the body with that heading removed. */
 export function takeLeadingHeading(body: string): { title: string | null; body: string } {
-  const match = /^\s*#\s+(.+?)\s*(?:\r?\n|$)/.exec(body);
-  if (!match?.[1]) return { title: null, body };
-  return { title: match[1].trim(), body: body.slice(match[0].length) };
+  const marks = /^\s*#\s+(?=\S)/.exec(body);
+  if (!marks) return { title: null, body };
+  const rest = body.slice(marks[0].length);
+  const end = rest.indexOf('\n');
+  if (end === -1) return { title: rest.trim(), body: '' };
+  return { title: rest.slice(0, end).trim(), body: rest.slice(end + 1).replace(/^(?:[ \t\r]*\n)+/, '') };
 }

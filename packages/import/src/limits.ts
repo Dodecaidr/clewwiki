@@ -84,5 +84,8 @@ export function utf8Length(value: string): number {
 export function truncateToBytes(value: string, limit: number): string {
   if (utf8Length(value) <= limit) return value;
   const buffer = Buffer.from(value, 'utf8').subarray(0, limit);
-  return new TextDecoder('utf-8', { fatal: false }).decode(buffer).replace(/�+$/u, '');
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+  let end = text.length;
+  while (text[end - 1] === '\ufffd') end -= 1;
+  return text.slice(0, end);
 }

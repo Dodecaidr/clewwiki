@@ -43,7 +43,35 @@ export function hasPlaceholders(markdown: string): boolean {
  * `placeholderFor` percent-encodes the source id, so the pattern can stay this
  * simple.
  */
-const PLACEHOLDER = /(!?)\[([^\]]*)\]\(clewwiki-import:([^)\s#]*)(#[^)\s]*)?\)/g;
+const PLACEHOLDER = /\]\(clewwiki-import:([^()\s#]*)(#[^()\s]*)?\)/g;
+
+/**
+ * Replaces inline links and images. `destination` matches from the `](` on; the
+ * label is looked up from there, because an expression that begins with it reads
+ * a run of `[` to the end from every one of them.
+ */
+export function replaceLinks(
+  markdown: string,
+  destination: RegExp,
+  replace: (match: string, bang: '!' | '', text: string, groups: Array<string | undefined>) => string,
+): string {
+  let out = '';
+  let last = 0;
+  for (const found of markdown.matchAll(destination)) {
+    const close = found.index;
+    const before = close === 0 ? -1 : markdown.lastIndexOf(']', close - 1);
+    const from = Math.max(before + 1, last);
+    const label = markdown.slice(from, close);
+    const open = label.indexOf('[');
+    if (open === -1) continue;
+    const bang = label[open - 1] === '!' ? '!' : '';
+    const start = from + open - bang.length;
+    const end = close + found[0].length;
+    out += markdown.slice(last, start) + replace(markdown.slice(start, end), bang, label.slice(open + 1), found.slice(1));
+    last = end;
+  }
+  return out + markdown.slice(last);
+}
 
 export interface RewriteResult {
   markdown: string;
@@ -61,9 +89,10 @@ export function rewriteLinks(
   const warnings: ImportWarning[] = [];
   const seen = new Set<string>();
 
-  const rewritten = markdown.replace(
+  const rewritten = replaceLinks(
+    markdown,
     PLACEHOLDER,
-    (_match, bang: string, text: string, encodedId: string, fragment: string | undefined) => {
+    (_match, bang, text, [encodedId = '', fragment]) => {
       const sourceId = safeDecode(encodedId);
       const target = resolve(sourceId);
       if (target === null) {
