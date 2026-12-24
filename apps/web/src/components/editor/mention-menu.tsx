@@ -109,7 +109,7 @@ export function MentionMenu({ store }: { store: MentionMenuStore }) {
   const top = state.rect.bottom + 6 + height > window.innerHeight ? state.rect.top - 6 : state.rect.bottom + 6;
   return (
     <div
-      className="fixed z-50 w-72 max-w-[calc(100vw-1rem)] rounded-(--radius-base) border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
+      className="fixed z-50 w-72 max-w-[calc(100vw-1rem)] border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
       style={{
         top,
         left: Math.max(8, Math.min(state.rect.left, window.innerWidth - 296)),

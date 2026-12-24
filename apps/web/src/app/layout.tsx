@@ -36,8 +36,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <NextIntlClientProvider>
           <TimeZoneSync />
           <SiteHeader view={view} />
-          <main className={`mx-auto w-full ${shell} flex-1 px-4 py-6 sm:px-6 lg:py-10`}>{children}</main>
-          <SiteFooter shellClass={shell} />
+          <main id="content" className={`screen ${shell} flex-1`}>
+            {children}
+          </main>
+          <SiteFooter />
         </NextIntlClientProvider>
       </body>
     </html>

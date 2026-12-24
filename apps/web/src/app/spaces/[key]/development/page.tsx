@@ -3,21 +3,23 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Card, CardBody } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { buttonVariants } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { buildOverview, countOpenProblems, isMerged, lastSyncedAt, listReleases, listStreams, OPEN_STATES } from '@/lib/development/service';
 import type { StreamRecord } from '@/lib/development/service';
 import { readRepositorySettings } from '@/lib/repository';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { spaceDevelopmentHref, spaceReleaseHref } from '@/lib/spaces/urls';
+import { spaceDevelopmentHref, spaceHref, spaceReleaseHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 import { cn } from '@/lib/utils';
 
 import { NewReleaseForm, NewStreamForm, QuickReleaseForm, SyncButton } from './forms';
 import { dueLabel, MergedBar, ReleaseBadge, releaseStatus } from './release-status';
 import { buildRows } from './rows';
-import { StreamRow } from './stream-row';
+import { StreamFacts, StreamRow } from './stream-row';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,8 +30,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const TABS = ['releases', 'streams', 'shipped'] as const;
 const FILTERS = ['all', 'open', 'merged', 'paused', 'dropped'] as const;
-
-const PANEL = 'rounded-(--radius-base) border border-border px-4 py-3 text-sm';
 
 /**
  * Development in three lists: the releases ahead and what each still lacks,
@@ -91,7 +91,7 @@ export default async function DevelopmentPage({
   const listed = streams.filter(matches[show]);
 
   const streamList = (items: StreamRecord[]) => (
-    <ul className="grid gap-2">
+    <ul className="rows">
       {items.map((stream) => {
         const data = rows.get(stream.id);
         const filed = stream.releaseId !== null && plannedOptions.some((release) => release.id === stream.releaseId);
@@ -111,25 +111,41 @@ export default async function DevelopmentPage({
     </ul>
   );
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-3xl text-sm text-muted-foreground">{t('intro')}</p>
-        </div>
-        {hasRepository ? (
-          <div className="grid gap-1">
-            {writer ? <SyncButton spaceKey={space.key} /> : null}
-            <p className="text-xs text-muted-foreground">
-              {synced ? t('syncedAgo', { when: format.relativeTime(synced, new Date()) }) : t('neverSynced')}
-            </p>
-          </div>
-        ) : null}
-      </div>
-      {!hasRepository ? <p className="text-xs text-muted-foreground">{t('noRepository')}</p> : null}
+  const openForm = tab === 'streams' ? 'new-stream' : 'new-release';
 
-      <nav aria-label={t('title')} className="flex gap-1 overflow-x-auto border-b border-border text-sm">
+  return (
+    <div>
+      <PageHead
+        title={t('title')}
+        crumbsLabel={t('title')}
+        crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]}
+        actions={
+          writer ? (
+            <>
+              {tab === 'shipped' ? null : (
+                <a href={`#${openForm}`} className={buttonVariants({ size: 'sm' })}>
+                  {t(tab === 'streams' ? 'newStreamHeading' : 'newReleaseHeading')}
+                </a>
+              )}
+              {hasRepository ? <SyncButton spaceKey={space.key} /> : null}
+            </>
+          ) : null
+        }
+        lead={
+          <>
+            {t('intro')}{' '}
+            <span className="text-muted-foreground">
+              {!hasRepository
+                ? t('noRepository')
+                : synced
+                  ? t('syncedAgo', { when: format.relativeTime(synced, new Date()) })
+                  : t('neverSynced')}
+            </span>
+          </>
+        }
+      />
+
+      <nav aria-label={t('title')} className="tabs mb-8">
         {(
           [
             ['releases', t('tabReleases'), planned.length],
@@ -137,16 +153,8 @@ export default async function DevelopmentPage({
             ['shipped', t('tabShipped'), shipped.length],
           ] as const
         ).map(([name, label, count]) => (
-          <Link
-            key={name}
-            href={name === 'releases' ? base : `${base}?tab=${name}`}
-            aria-current={tab === name ? 'page' : undefined}
-            className={cn(
-              '-mb-px whitespace-nowrap border-b-2 px-3 py-2',
-              tab === name ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label} <span className="text-xs text-muted-foreground">{count}</span>
+          <Link key={name} href={name === 'releases' ? base : `${base}?tab=${name}`} aria-current={tab === name ? 'page' : undefined}>
+            {label} {count}
           </Link>
         ))}
       </nav>
@@ -154,66 +162,98 @@ export default async function DevelopmentPage({
       {tab === 'releases' ? (
         <>
           {overview.mergedUnreleased.length > 0 ? (
-            <details className={cn(PANEL, 'border-warning')}>
-              <summary className="cursor-pointer font-medium">{t('moreMerged', { count: overview.mergedUnreleased.length })}</summary>
-              <div className="mt-3 grid gap-3">
-                <p className="text-xs text-muted-foreground">{t('mergedUnreleasedIntro')}</p>
+            <details className="mb-8" open={planned.length === 0}>
+              <summary className="band cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <strong>{t('moreMerged', { count: overview.mergedUnreleased.length })}</strong>{' '}
+                  <span className="font-mono text-sm">
+                    {overview.mergedUnreleased
+                      .slice(0, 3)
+                      .map((stream) => stream.title)
+                      .join(', ')}
+                    {overview.mergedUnreleased.length > 3 ? '…' : ''}
+                  </span>
+                </span>
+                <span className="alink">{t(writer ? 'chooseRelease' : 'showList')}</span>
+              </summary>
+              <div className="px-4 pt-4 max-sm:px-0">
+                <p className="max-w-[44rem] text-sm text-muted-foreground">{t('mergedUnreleasedIntro')}</p>
                 {streamList(overview.mergedUnreleased)}
               </div>
             </details>
           ) : null}
 
-          {planned.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('firstRelease')}</p>
-          ) : (
-            <ul className="grid gap-2">
-              {planned.map(({ release, streams: included, missing, due }) => {
-                const open = included.reduce((sum, stream) => sum + (problems.get(stream.id) ?? 0), 0);
-                return (
-                  <li key={release.id}>
-                    <Link
-                      href={spaceReleaseHref(space.key, release.id)}
-                      className={cn(PANEL, 'grid gap-2 hover:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center')}
-                    >
-                      <span className="grid min-w-0 gap-1">
-                        <span className="break-words font-medium">{release.name}</span>
-                        <span className={cn('text-xs', due.late ? 'text-destructive' : 'text-muted-foreground')}>{due.text}</span>
-                      </span>
-                      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                        {open > 0 ? <span className="text-xs text-warning">{labels.problems(open)}</span> : null}
-                        {included.length > 0 ? (
-                          <MergedBar
-                            merged={included.length - missing.length}
-                            total={included.length}
-                            label={t('progress', { merged: included.length - missing.length, total: included.length })}
-                          />
-                        ) : null}
-                        <ReleaseBadge status={releaseStatus(release, included.length, missing.length)} />
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          {planned.length === 0 ? <p className="mb-8 text-muted-foreground">{t('firstRelease')}</p> : null}
+          {planned.map(({ release, streams: included, missing, due }) => {
+            const open = included.reduce((sum, stream) => sum + (problems.get(stream.id) ?? 0), 0);
+            const href = spaceReleaseHref(space.key, release.id);
+            const merged = included.length - missing.length;
+            return (
+              <section key={release.id} aria-labelledby={`release-${release.id}`} className="sec">
+                <div className="grid content-start justify-items-start gap-2 text-sm">
+                  <h2
+                    id={`release-${release.id}`}
+                    className={cn('font-bold tracking-tight [overflow-wrap:anywhere]', [...release.name].length <= 6 ? 'text-6xl leading-none' : 'sec-title')}
+                  >
+                    {release.name}
+                  </h2>
+                  <p className={due.late ? 'font-semibold text-destructive' : 'text-muted-foreground'}>{due.text}</p>
+                  <Link href={href} aria-label={t('openReleaseNamed', { name: release.name })} className="tlink">
+                    {t('openRelease')}
+                  </Link>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                    <MergedBar merged={merged} total={included.length} className="min-w-40 flex-1" />
+                    <span>
+                      <ReleaseBadge status={releaseStatus(release, included.length, missing.length)} />
+                      {included.length > 0 ? <strong className="font-semibold">: {t('progress', { merged, total: included.length })}</strong> : null}
+                      {open > 0 ? <span className="text-muted-foreground">, {labels.problems(open)}</span> : null}
+                    </span>
+                  </div>
+                  {missing.length > 0 ? (
+                    <>
+                      <h3 className="mt-4 text-sm font-semibold">{t('blockersTitle')}</h3>
+                      <ul className="rows">
+                        {missing.map((stream) => {
+                          const row = rows.get(stream.id);
+                          return row ? (
+                            <li key={stream.id} className="row">
+                              <div className="grid min-w-0 gap-1">
+                                <Link
+                                  href={row.href}
+                                  className={cn('row-title cover', row.ref === row.title && 'font-mono text-base font-medium')}
+                                >
+                                  {row.title}
+                                </Link>
+                                <p className="text-sm text-muted-foreground">
+                                  <StreamFacts row={row} labels={labels} />
+                                </p>
+                              </div>
+                            </li>
+                          ) : null;
+                        })}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+              </section>
+            );
+          })}
 
           {writer ? (
-            <details className={PANEL} open={planned.length === 0}>
-              <summary className="cursor-pointer font-medium">{t('newReleaseHeading')}</summary>
-              <div className="mt-3 grid gap-3">
-                <p className="text-xs text-muted-foreground">{t('newReleaseIntro')}</p>
-                <NewReleaseForm spaceKey={space.key} />
-              </div>
-            </details>
+            <Section id="new-release" title={t('newReleaseHeading')} titleId="new-release-title" note={<p>{t('newReleaseIntro')}</p>} className="scroll-mt-20">
+              <NewReleaseForm spaceKey={space.key} />
+            </Section>
           ) : null}
 
           {cancelled.length > 0 ? (
-            <details className={PANEL}>
-              <summary className="cursor-pointer text-muted-foreground">{t('cancelledHeading', { count: cancelled.length })}</summary>
-              <ul className="mt-3 grid gap-1">
+            <details className="border-t-2 border-foreground py-4 text-sm">
+              <summary className="tlink cursor-pointer">{t('cancelledHeading', { count: cancelled.length })}</summary>
+              <ul className="rows mt-3">
                 {cancelled.map((release) => (
-                  <li key={release.id}>
-                    <Link href={spaceReleaseHref(space.key, release.id)} className="hover:underline">
+                  <li key={release.id} className="row">
+                    <Link href={spaceReleaseHref(space.key, release.id)} className="row-title cover">
                       {release.name}
                     </Link>
                   </li>
@@ -226,66 +266,60 @@ export default async function DevelopmentPage({
 
       {tab === 'streams' ? (
         <>
-          <nav aria-label={t('state')} className="flex flex-wrap gap-1.5 text-xs">
+          <nav aria-label={t('state')} className="seg mb-4">
             {FILTERS.map((name) => (
               <Link
                 key={name}
                 href={name === 'all' ? `${base}?tab=streams` : `${base}?tab=streams&show=${name}`}
                 aria-current={show === name ? 'true' : undefined}
-                className={cn(
-                  'rounded-full border px-2.5 py-1',
-                  show === name ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:bg-muted',
-                )}
               >
                 {t(`filter${name.charAt(0).toUpperCase()}${name.slice(1)}`)} {streams.filter(matches[name]).length}
               </Link>
             ))}
           </nav>
-          {listed.length === 0 ? <p className="text-sm text-muted-foreground">{t('nothingHere')}</p> : streamList(listed)}
+          {listed.length === 0 ? <p className="py-4 text-muted-foreground">{t('nothingHere')}</p> : streamList(listed)}
           {writer ? (
-            <details className={PANEL}>
-              <summary className="cursor-pointer font-medium">{t('newStreamHeading')}</summary>
-              <div className="mt-3 grid gap-3">
-                <p className="text-xs text-muted-foreground">{t('newStreamIntro')}</p>
-                <NewStreamForm spaceKey={space.key} releases={plannedOptions} />
-              </div>
-            </details>
+            <Section
+              id="new-stream"
+              title={t('newStreamHeading')}
+              titleId="new-stream-title"
+              note={<p>{t('newStreamIntro')}</p>}
+              className="mt-8 scroll-mt-20"
+            >
+              <NewStreamForm spaceKey={space.key} releases={plannedOptions} />
+            </Section>
           ) : null}
         </>
       ) : null}
 
       {tab === 'shipped' ? (
         shipped.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('noShipped')}</p>
+          <p className="text-muted-foreground">{t('noShipped')}</p>
         ) : (
-          <Card>
-            <CardBody className="grid gap-0 p-0">
-              {shipped.map(({ release }) => {
-                const without = release.shippedItems?.filter((item) => !item.included).length ?? 0;
-                const firstLine = release.notes
-                  .split('\n')
-                  .filter((line) => !/^\s*#/.test(line))
-                  .map((line) => line.replace(/^[>*\s-]+/, '').trim())
-                  .find((line) => line !== '');
-                return (
-                  <Link
-                    key={release.id}
-                    href={spaceReleaseHref(space.key, release.id)}
-                    className="grid gap-1 border-b border-border px-4 py-3 text-sm last:border-b-0 hover:bg-muted"
-                  >
-                    <span className="flex flex-wrap items-baseline gap-x-3">
-                      <span className="font-medium">{release.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {release.shippedAt ? format.dateTime(release.shippedAt, { dateStyle: 'medium' }) : ''}
-                      </span>
-                      {without > 0 ? <span className="text-xs text-warning">{t('withoutCount', { count: without })}</span> : null}
-                    </span>
-                    {firstLine ? <span className="truncate text-xs text-muted-foreground">{firstLine}</span> : null}
-                  </Link>
-                );
-              })}
-            </CardBody>
-          </Card>
+          <ul className="rows border-t-2 border-foreground pt-3">
+            {shipped.map(({ release }) => {
+              const without = release.shippedItems?.filter((item) => !item.included).length ?? 0;
+              const firstLine = release.notes
+                .split('\n')
+                .filter((line) => !/^\s*#/.test(line))
+                .map((line) => line.replace(/^[>*\s-]+/, '').trim())
+                .find((line) => line !== '');
+              return (
+                <li key={release.id} className="row">
+                  <div className="grid min-w-0 gap-1">
+                    <Link href={spaceReleaseHref(space.key, release.id)} className="row-title cover">
+                      {release.name}
+                    </Link>
+                    {firstLine ? <p className="truncate text-sm text-muted-foreground">{firstLine}</p> : null}
+                    {without > 0 ? <p className="text-sm font-semibold">{t('withoutCount', { count: without })}</p> : null}
+                  </div>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {release.shippedAt ? format.dateTime(release.shippedAt, { dateStyle: 'medium' }) : ''}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )
       ) : null}
     </div>

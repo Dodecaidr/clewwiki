@@ -3,9 +3,11 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTimeZone, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { MentionText } from '@/components/mentions/mention-text';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { Mark } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import {
   foldActivity,
@@ -26,7 +28,8 @@ import {
   spacePageVersionHref,
 } from '@/lib/spaces/urls';
 import { issueUrl, readTrackers, trackerForKey } from '@/lib/trackers/settings';
-import { cn, formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +45,7 @@ const FEED_ROWS = 100;
 const TEXT_LENGTH = 280;
 const KINDS: ActivityKind[] = ['version', 'comment', 'message', 'review', 'file'];
 const WHO = ['all', 'own', 'agents'] as const;
-const link = 'underline underline-offset-2';
+const link = 'tlink';
 
 async function resolve({ params }: Props) {
   const session = await getSessionContext();
@@ -67,6 +70,7 @@ export default async function PersonPage(props: Props) {
   const t = await getTranslations('people');
   const tm = await getTranslations('members');
   const format = await getFormatter();
+  const when = await getWhen();
   const timeZone = await getTimeZone();
   const now = new Date();
 
@@ -134,156 +138,142 @@ export default async function PersonPage(props: Props) {
   };
 
   return (
-    <div className="grid gap-6">
-      <header className="grid gap-2">
-        <h1 className="break-words text-2xl font-semibold tracking-tight">{person.name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {person.type === 'agent' ? t('kindAgent') : person.role ? (person.roleName ?? tm(`role_${person.role}`)) : t('kindPerson')}
-          {person.since
-            ? ` · ${t(person.type === 'agent' ? 'tokenSince' : 'memberSince', { at: format.dateTime(person.since, { dateStyle: 'medium' }) })}`
-            : ''}
-          {person.gone ? ` · ${t(person.type === 'agent' ? 'goneAgent' : 'gonePerson')}` : ''}
-        </p>
-        {person.owner ? (
-          <p className="text-sm">
-            <Link href={personHref({ type: 'user', id: person.owner.id })} className={link}>
-              {t('ownedBy', { name: person.owner.name })}
-            </Link>
+    <div>
+      <PageHead title={person.name}>
+        <div className="mt-4 grid gap-2">
+          <p className="flex items-start gap-x-2 text-muted-foreground">
+            <Mark type={person.type} name={person.name} />
+            <span>{[
+              person.type === 'agent' ? t('kindAgent') : person.role ? (person.roleName ?? tm(`role_${person.role}`)) : t('kindPerson'),
+              person.since
+                ? t(person.type === 'agent' ? 'tokenSince' : 'memberSince', { at: format.dateTime(person.since, { dateStyle: 'medium' }) })
+                : null,
+              person.gone ? t(person.type === 'agent' ? 'goneAgent' : 'gonePerson') : null,
+            ]
+              .filter(Boolean)
+              .join(', ')}</span>
           </p>
-        ) : null}
-        {person.agents.length > 0 ? (
-          <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-            <span className="text-muted-foreground">{t('agentsLabel')}</span>
-            {person.agents.map((agent) => (
-              <span key={agent.id}>
-                <Link href={personHref({ type: 'agent', id: agent.id })} className={link}>
-                  {agent.name}
-                </Link>
-                {agent.gone ? <span className="text-xs text-muted-foreground"> ({t('agentGone')})</span> : null}
-              </span>
-            ))}
-          </p>
-        ) : null}
-        {current.length > 0 ? (
-          <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-            <span className="text-muted-foreground">
-              <span className="mr-1 inline-block size-1.5 rounded-full bg-success align-middle" aria-hidden />
-              {t('now')}:
-            </span>
-            {current.map((work) => (
-              <Link key={`${work.pageId}:${work.by.id}`} href={spacePageHref(work.spaceKey, work.pageId)} className={link}>
-                {work.title}
+          {person.owner ? (
+            <p>
+              <Link href={personHref({ type: 'user', id: person.owner.id })} className={link}>
+                {t('ownedBy', { name: person.owner.name })}
               </Link>
-            ))}
-          </p>
-        ) : null}
+            </p>
+          ) : null}
+          {person.agents.length > 0 ? (
+            <p className="flex flex-wrap gap-x-3 gap-y-1">
+              <span className="text-muted-foreground">{t('agentsLabel')}</span>
+              {person.agents.map((agent) => (
+                <span key={agent.id}>
+                  <Link href={personHref({ type: 'agent', id: agent.id })} className={link}>
+                    {agent.name}
+                  </Link>
+                  {agent.gone ? <span className="text-sm text-muted-foreground"> ({t('agentGone')})</span> : null}
+                </span>
+              ))}
+            </p>
+          ) : null}
+          {current.length > 0 ? (
+            <p className="flex flex-wrap gap-x-3 gap-y-1">
+              <span className="font-semibold">{t('now')}:</span>
+              {current.map((work) => (
+                <Link key={`${work.pageId}:${work.by.id}`} href={spacePageHref(work.spaceKey, work.pageId)} className={link}>
+                  {work.title}
+                </Link>
+              ))}
+            </p>
+          ) : null}
+        </div>
         {agents.length > 0 ? (
-          <nav aria-label={t('whoLabel')} className="flex flex-wrap gap-2 pt-1">
+          <nav aria-label={t('whoLabel')} className="seg mt-6">
             {WHO.map((value) => (
-              <Link
-                key={value}
-                href={href({ who: value })}
-                aria-current={who === value ? 'true' : undefined}
-                className={cn(buttonVariants({ variant: who === value ? 'primary' : 'outline', size: 'sm' }), 'max-lg:h-11')}
-              >
+              <Link key={value} href={href({ who: value })} aria-current={who === value ? 'true' : undefined}>
                 {t(value === 'all' ? 'whoAll' : value === 'own' ? 'whoOwn' : 'whoAgents')}
               </Link>
             ))}
           </nav>
         ) : null}
-      </header>
+      </PageHead>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('tasks')}</CardTitle>
-          <CardDescription>
-            {trackers.length === 0
-              ? t('noTrackers')
-              : tasks.length === 0
-                ? t('tasksNone')
-                : t('tasksIntro', { days: TASK_DAYS })}
-          </CardDescription>
-        </CardHeader>
-        {tasks.length > 0 ? (
-          <CardBody>
-            <ul className="grid divide-y divide-border">
-              {tasks.map((task) => {
-                const tracker = trackerForKey(trackers, task.issue);
-                return (
-                  <li
-                    key={task.issue}
-                    className="grid gap-x-4 gap-y-1 py-2.5 text-sm first:pt-0 last:pb-0 sm:grid-cols-[8rem_1fr_auto]"
+      <Section
+        title={t('tasks')}
+        note={<p>{trackers.length === 0 ? t('noTrackers') : tasks.length === 0 ? t('tasksNone') : t('tasksIntro', { days: TASK_DAYS })}</p>}
+      >
+        <ul className="rows">
+          {tasks.map((task) => {
+            const tracker = trackerForKey(trackers, task.issue);
+            return (
+              <li key={task.issue} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <Link
+                    href={href({ issue: task.issue })}
+                    aria-label={t('showIssue', { issue: task.issue })}
+                    aria-current={issue === task.issue ? 'true' : undefined}
+                    className="row-title font-mono hover:underline"
                   >
-                    <Link
-                      href={href({ issue: task.issue })}
-                      aria-label={t('showIssue', { issue: task.issue })}
-                      aria-current={issue === task.issue ? 'true' : undefined}
-                      className={cn(link, 'font-mono font-medium')}
+                    {task.issue}
+                  </Link>
+                  <span className="text-sm text-muted-foreground">
+                    {KINDS.flatMap((kind) => {
+                      const count = task.counts[kind];
+                      return count ? [t(`count_${kind}`, { count })] : [];
+                    }).join(', ')}
+                  </span>
+                </div>
+                <span className="flex shrink-0 flex-wrap gap-x-3 text-sm text-muted-foreground">
+                  {when(task.last)}
+                  {tracker ? (
+                    <a
+                      href={issueUrl(tracker, task.issue)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={t('openIssue', { issue: task.issue })}
+                      className={link}
                     >
-                      {task.issue}
-                    </Link>
-                    <span>
-                      {KINDS.flatMap((kind) => {
-                        const count = task.counts[kind];
-                        return count ? [t(`count_${kind}`, { count })] : [];
-                      }).join(', ')}
-                    </span>
-                    <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                      {formatDateTime(format, task.last)}
-                      {tracker ? (
-                        <a
-                          href={issueUrl(tracker, task.issue)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={t('openIssue', { issue: task.issue })}
-                          className={link}
-                        >
-                          {tracker.name} ↗
-                        </a>
-                      ) : null}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </CardBody>
-        ) : null}
-      </Card>
+                      {tracker.name}
+                    </a>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
 
-      <section className="grid gap-4" aria-labelledby="feed">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 id="feed" className="text-lg font-semibold">
-            {issue ? t('feedIssue', { issue }) : t('feed')}
-          </h2>
-          {issue ? (
-            <Link href={href({ issue: null })} className={cn(link, 'text-sm')}>
+      <Section
+        title={issue ? t('feedIssue', { issue }) : t('feed')}
+        titleId="feed"
+        note={
+          issue ? (
+            <Link href={href({ issue: null })} className={link}>
               {t('allIssues')}
             </Link>
           ) : before ? (
-            <Link href={href({})} className={cn(link, 'text-sm')}>
+            <Link href={href({})} className={link}>
               {t('newest')}
             </Link>
-          ) : null}
-        </div>
-        {lines.length === 0 ? <p className="text-sm text-muted-foreground">{t('feedNone')}</p> : null}
+          ) : null
+        }
+      >
+        {lines.length === 0 ? <p className="text-muted-foreground">{t('feedNone')}</p> : null}
         {[...days].map(([day, items]) => (
-          <div key={day} className="grid gap-2">
-            <h3 className="text-sm font-medium text-muted-foreground">
+          <div key={day} className="mb-6">
+            <h3 className="text-sm font-semibold">
               {items[0] ? format.dateTime(items[0].at, { dateStyle: 'full' }) : day}
             </h3>
-            <ul className="grid divide-y divide-border rounded-(--radius-base) border border-border">
+            <ul className="rows">
               {items.map((line) => {
                 const agent = line.by.type === 'agent' && person.type === 'user' ? names.get(line.by.id) : undefined;
                 const elsewhere = line.by.type === 'user' && line.by.id !== person.id;
                 return (
-                  <li key={`${line.kind}:${line.id}`} className="grid gap-1 px-4 py-3">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <li key={`${line.kind}:${line.id}`} className="row sm:!block">
+                    <p className="flex flex-wrap items-baseline gap-x-2">
                       <span className="text-muted-foreground">{saidOf(line)}</span>
-                      <Link href={targetOf(line)} className="min-w-0 break-words font-medium underline-offset-2 hover:underline">
+                      <Link href={targetOf(line)} className="min-w-0 font-semibold [overflow-wrap:anywhere] hover:underline">
                         {line.title}
                       </Link>
                       {(line.added ?? 0) + (line.removed ?? 0) > 0 ? (
-                        <span className="font-mono text-xs tabular-nums">
+                        <span className="font-mono text-sm tabular-nums">
                           <span aria-hidden>
                             <span className="text-success">+{line.added}</span>{' '}
                             <span className="text-destructive">−{line.removed}</span>
@@ -302,7 +292,7 @@ export default async function PersonPage(props: Props) {
                         />
                       </p>
                     ) : null}
-                    <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
                       <span>{format.dateTime(line.at, { timeStyle: 'short' })}</span>
                       <span className="font-mono">{line.space.key}</span>
                       {agent ? <span>{t('viaAgent', { name: agent })}</span> : null}
@@ -322,12 +312,12 @@ export default async function PersonPage(props: Props) {
         {!issue && oldest ? (
           <Link
             href={href({ before: oldest.at.toISOString() })}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'justify-self-start max-lg:h-11')}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
           >
             {t('older')}
           </Link>
         ) : null}
-      </section>
+      </Section>
     </div>
   );
 }

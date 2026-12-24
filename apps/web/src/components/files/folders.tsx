@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 
 import { EditorDialog } from '@/components/editor/editor-dialog';
+import { Icon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -59,10 +60,10 @@ function FolderDialog({
       description={description}
       footer={
         <>
-          <Button variant="outline" size="sm" className="max-lg:h-11" onClick={onClose}>
+          <Button variant="outline" size="sm" onClick={onClose}>
             {t('cancel')}
           </Button>
-          <Button type="submit" form={formId} size="sm" className="max-lg:h-11" disabled={busy}>
+          <Button type="submit" form={formId} size="sm" disabled={busy}>
             {submit}
           </Button>
         </>
@@ -127,7 +128,7 @@ export function NewFolder({ spaceKey, parent, compact = false }: { spaceKey: str
         size="sm"
         aria-label={compact ? t('newFolder') : undefined}
         title={compact ? t('newFolder') : undefined}
-        className={compact ? 'size-7 p-0 text-base max-lg:size-11' : 'max-lg:h-11'}
+        className={compact ? 'size-7 p-0 text-base max-lg:size-11' : ''}
         onClick={() => {
           setName('');
           setOpen(true);
@@ -207,11 +208,11 @@ export function FolderMenu({
         <summary
           aria-label={t('folderMenu', { name: nameOf(path) })}
           title={t('folderMenu', { name: nameOf(path) })}
-          className="flex size-7 cursor-pointer list-none items-center justify-center rounded-(--radius-base) hover:bg-secondary max-lg:size-11"
+          className={cn('flex cursor-pointer list-none items-center justify-center hover:bg-secondary max-lg:size-11', isOpen ? 'size-10 border border-foreground' : 'size-9')}
         >
-          <span aria-hidden>⋯</span>
+          <Icon name="more" className="size-5" />
         </summary>
-        <div className={cn(menuPanel, isOpen ? 'left-0' : 'right-0')}>
+        <div className={cn(menuPanel, 'right-0')}>
           <button type="button" className={menuItem} onClick={ask('rename')}>
             {t('rename')}
           </button>
@@ -219,7 +220,7 @@ export function FolderMenu({
             {t('moveDots')}
           </button>
           {canDelete ? (
-            <button type="button" className={menuItem} onClick={ask('delete')}>
+            <button type="button" className={cn(menuItem, 'text-destructive')} onClick={ask('delete')}>
               {t('trash')}
             </button>
           ) : null}
@@ -284,7 +285,7 @@ export function FolderSelect({
   // A folder keeps the case it was made in; a file may name it in another.
   const known = folders.find((entry) => entry.toLowerCase() === value.toLowerCase()) ?? value;
   return (
-    <Select {...props} value={known} onChange={(event) => onChange(event.target.value)} className="max-lg:h-11">
+    <Select {...props} value={known} onChange={(event) => onChange(event.target.value)}>
       <option value="">{t('top')}</option>
       {folders.map((entry) => (
         <option key={entry} value={entry}>

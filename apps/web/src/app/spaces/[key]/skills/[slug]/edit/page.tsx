@@ -3,11 +3,12 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SkillForm } from '../../skill-form';
+import { PageHead } from '@/components/page-head';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getSkillBySlug } from '@/lib/skills/service';
-import { spaceHref, spaceSkillHref } from '@/lib/spaces/urls';
+import { spaceHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -42,13 +43,11 @@ export default async function EditSkillPage({ params }: Props) {
   }
 
   const t = await getTranslations('skills');
+  const ts = await getTranslations('spaces');
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('editTitle')}</h1>
-        <p className="font-mono text-xs text-muted-foreground">{skill.slug}</p>
-      </div>
+      <PageHead title={t('editTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: skill.name, href: spaceSkillHref(space.key, skill.slug) }, { label: t('editTitle') }]} />
       <SkillForm
         mode="edit"
         spaceKey={space.key}

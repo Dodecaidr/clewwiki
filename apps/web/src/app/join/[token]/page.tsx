@@ -4,8 +4,9 @@ import { users } from '@clewwiki/db';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { SignIn } from '@/components/sign-in';
 import { getDatabase } from '@/lib/db';
 import { findOpenInvitation } from '@/lib/members/service';
 import { getSignedInUser } from '@/lib/session';
@@ -48,15 +49,9 @@ export default async function JoinPage({
   // another organization — so they join with it rather than making a second.
   const existing = invitation ? await accountExists(invitation.email) : false;
 
-  return (
-    <div className="mx-auto grid w-full max-w-md gap-6">
-      {invitation && workspace ? (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h1">{t('heading', { workspace: workspace.name })}</CardTitle>
-            <CardDescription>{t(`intro_${invitation.role}`)}</CardDescription>
-          </CardHeader>
-          <CardBody className="grid gap-4 text-sm">
+  return invitation && workspace ? (
+        <SignIn title={t('heading', { workspace: workspace.name })} lead={t(`intro_${invitation.role}`)}>
+          <div className="grid gap-4 text-sm">
             {failed ? <Alert tone="error">{t('error_invalidInvitation')}</Alert> : null}
             {user && user.email.toLowerCase() === invitation.email ? (
               <form action={acceptAsMemberAction} className="grid gap-3">
@@ -71,18 +66,18 @@ export default async function JoinPage({
             ) : existing ? (
               <p>
                 {t('existingSignIn', { email: invitation.email })}{' '}
-                <Link href={`/login?next=${encodeURIComponent(`/join/${token}`)}`} className="underline underline-offset-2">
+                <Link href={`/login?next=${encodeURIComponent(`/join/${token}`)}`} className="tlink">
                   {t('signInToJoin')}
                 </Link>
               </p>
             ) : (
               <JoinForm token={token} email={invitation.email} />
             )}
-          </CardBody>
-        </Card>
-      ) : (
-        <Alert tone="error">{t('invalid')}</Alert>
-      )}
-    </div>
+          </div>
+        </SignIn>
+  ) : (
+    <SignIn title={t('title')}>
+      <Alert tone="error">{t('invalid')}</Alert>
+    </SignIn>
   );
 }

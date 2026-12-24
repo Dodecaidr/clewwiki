@@ -12,7 +12,8 @@ import type { AnchorPanelItem, AnchorPanelLabels } from './anchor-panel';
 import { ArchivePageButton } from './archive-button';
 import { DeletePageButton } from './delete-button';
 import { mentionLinker } from '@/lib/mentions/service';
-import { Breadcrumbs } from '@/components/breadcrumbs';
+import { Icon } from '@/components/icons';
+import { PageTop, titleSize } from '@/components/page-head';
 import { PageOutline } from '@/components/page-outline';
 import { PageBody } from '@/components/page-body';
 import { PutAwayActions } from '@/components/put-away-actions';
@@ -21,7 +22,11 @@ import { Alert } from '@/components/ui/card';
 import { CopyItem } from '@/components/copy-item';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Mark, Who } from '@/components/who';
 import { WatchButton } from '@/components/watch-button';
+import { holderName, isLiveSession } from '@/lib/collab/label';
 import { loginHref } from '@/lib/login-href';
 import { getFallbackShare, listAnchorsForPage } from '@/lib/anchors/service';
 import { imageHref, referencedImageIds } from '@/lib/images/detect';
@@ -32,16 +37,19 @@ import { readableSize } from '@/lib/files/size';
 import { filesEnabled } from '@/lib/files/store';
 import { isWatching } from '@/lib/files/watches';
 import type { AnchorRecord } from '@/lib/anchors/service';
+import { getSectionAuthors, sectionDepth } from '@/lib/pages/sections';
+import { initials } from '@/lib/people/initials';
+import { getWhen } from '@/lib/when';
 import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/service';
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import type { Outline } from '@/lib/pages/markdown';
+import { countPagesBelow } from '@/lib/pages/places';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
 import { getPageReviewState, resolveActors } from '@/lib/reviews/service';
 import { listPageComments } from '@/lib/comments/service';
 import { splitParagraphs } from '@clewwiki/content/paragraphs';
-import { ActorName } from '@/components/actor-name';
 import { CommentableBody } from '@/components/commentable-body';
 import { CommentsPanel } from '@/components/comments-panel';
 import { readRepositorySettings } from '@/lib/repository/settings';
@@ -182,6 +190,7 @@ export default async function PageView({ params, searchParams }: Props) {
     pageFileVersions,
     watchingPage,
     nameOf,
+    below,
   ] = await Promise.all([
       listPageComments(session.workspace.id, page.id, 'all'),
       page.linkedPageId
@@ -202,6 +211,7 @@ export default async function PageView({ params, searchParams }: Props) {
       listFileVersionsForPage(session.workspace.id, page.id),
       isWatching(session.workspace.id, { type: 'user', id: session.userId }, { kind: 'page', id: page.id }),
       resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]),
+      countPagesBelow(page),
     ]);
   const editedBy = nameOf({ type: page.updatedByType, id: page.updatedById });
 
@@ -217,6 +227,24 @@ export default async function PageView({ params, searchParams }: Props) {
   }
   const trackers = readTrackers(session.workspace);
   const outline: Outline = { linkLabel: t('sectionLink'), entries: [] };
+  const depth = sectionDepth(page.body);
+  const sectionAuthors = await getSectionAuthors(session.workspace.id, page, depth);
+  const nameSection = await resolveActors(session.workspace.id, [...sectionAuthors.values()]);
+  const when = await getWhen();
+  const tc = await getTranslations('common');
+  const bylines = new Map(
+    [...sectionAuthors].map(([line, author]) => {
+      const name = nameSection(author).label;
+      return [
+        line,
+        {
+          type: author.type,
+          mark: author.type === 'agent' ? tc('agentMark') : initials(name),
+          text: `${name}, ${when(author.at, { dayOnly: true })}`,
+        },
+      ];
+    }),
+  );
   const html = await renderMarkdown(
     page.body,
     await renderLabels(),
@@ -229,6 +257,7 @@ export default async function PageView({ params, searchParams }: Props) {
     issueLinker(trackers),
     await mentionLinker(session.workspace.id),
     outline,
+    { depth, bylines },
   );
   // Two headings are read at a glance; from three on it helps to see them listed.
   const hasOutline = outline.entries.length >= 3;
@@ -338,70 +367,53 @@ export default async function PageView({ params, searchParams }: Props) {
   const canDelete = mayWrite && canDeleteInSpace(session, space.id);
   const canComment = !space.archivedAt && page.archivedAt === null && canCommentSpace(session, space.id);
 
+  const watch = (
+    <WatchButton
+      target={{ page_id: page.id }}
+      watching={watchingPage}
+      labels={{ watch: tw('watchPage'), unwatch: tw('unwatch'), hint: tw('hintPage'), error: tw('error') }}
+    />
+  );
+
   return (
-    <article className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <article>
       <PresenceHeartbeat pageId={page.id} mode="viewing" />
       {restored && /^[1-9]\d{0,8}$/.test(restored) && Number(restored) < page.version ? (
-        <Alert tone="success">{trev('restored', { from: Number(restored), version: page.version })}</Alert>
+        <Alert tone="success" className="mb-6">
+          {trev('restored', { from: Number(restored), version: page.version })}
+        </Alert>
       ) : null}
-      <header className="grid grid-cols-[minmax(0,1fr)] gap-3 border-b border-border pb-5">
-        <Breadcrumbs
-          label={ts('breadcrumbLabel')}
-          items={[
-            { label: space.name, href: spaceHref(space.key) },
-            ...ancestors.map((ancestor) => ({
-              label: ancestor.title,
-              href: spacePageHref(space.key, ancestor.id),
-            })),
-            { label: page.title },
-          ]}
-        />
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="grid min-w-0 gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{page.title}</h1>
-            <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{page.path}</p>
-            {here.length > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                <span className="mr-1 inline-block size-1.5 rounded-full bg-success align-middle" aria-hidden />
-                {tlive('hereNow')}: {here.join(', ')}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+      <PageTop
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          ...ancestors.map((ancestor) => ({ label: ancestor.title, href: spacePageHref(space.key, ancestor.id) })),
+        ]}
+        actions={
+          <>
             {canChange ? (
-              <Link href={spacePageEditHref(space.key, page.id)} className={cn(buttonVariants({ size: 'sm' }), 'max-lg:h-10')}>
+              <Link href={spacePageEditHref(space.key, page.id)} className={buttonVariants({ size: 'sm' })}>
                 {t('edit')}
               </Link>
             ) : null}
-            {canChange ? (
-              <Link
-                href={newSpacePageHref(space.key, page.id)}
-                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-lg:h-10')}
-              >
-                <span aria-hidden>+</span>
-                {t('addChild')}
-              </Link>
-            ) : null}
-            <WatchButton
-              target={{ page_id: page.id }}
-              watching={watchingPage}
-              labels={{ watch: tw('watchPage'), unwatch: tw('unwatch'), hint: tw('hintPage'), error: tw('error') }}
-            />
+            <span className="max-sm:hidden">{watch}</span>
             <DetailsMenu className="relative">
               <summary
                 aria-label={t('moreActions')}
                 title={t('moreActions')}
-                className={cn(
-                  buttonVariants({ variant: 'outline', size: 'sm' }),
-                  'cursor-pointer list-none max-lg:h-10',
-                )}
+                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'w-10 list-none px-0 max-sm:w-11')}
               >
-                <span aria-hidden>⋯</span>
+                <Icon name="more" className="size-5" />
               </summary>
-              <div className={cn(menuPanel, 'right-0 w-64 max-sm:left-0 max-sm:right-auto')}>
+              <div className={cn(menuPanel, 'right-0')}>
                 <Link href={spacePageHistoryHref(space.key, page.id)} className={menuItem}>
                   {t('history')}
                 </Link>
+                {canChange ? (
+                  <Link href={newSpacePageHref(space.key, page.id)} className={menuItem}>
+                    {t('addChild')}
+                  </Link>
+                ) : null}
                 {/* Prefilled with this page, so a question about it is attached
                     to it rather than to the space in general. */}
                 {canComment ? (
@@ -440,149 +452,159 @@ export default async function PageView({ params, searchParams }: Props) {
                         <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
                           {t('move')}
                         </Link>
-                        <ArchivePageButton pageId={page.id} />
+                        <ArchivePageButton pageId={page.id} title={page.title} below={below} />
                       </>
                     ) : null}
                     {canDelete ? (
-                      <DeletePageButton pageId={page.id} label={t('delete')} confirm={t('deleteConfirm')} />
+                      <DeletePageButton pageId={page.id} title={page.title} below={below} />
                     ) : null}
                   </>
                 ) : null}
               </div>
             </DetailsMenu>
-          </div>
-        </div>
-
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span>
-            {t('updatedLabel')} {formatDateTime(format, page.updatedAt)}
-          </span>
-          <span aria-hidden>·</span>
-          <ActorName type={page.updatedByType} id={page.updatedById}>
-            {editedBy.label}
-          </ActorName>
-          <span aria-hidden>·</span>
-          <Link
-            href={spacePageHistoryHref(space.key, page.id)}
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            {t('versionLabel')} {page.version}
-          </Link>
-          <span aria-hidden>·</span>
-          <span>{t(`kind_${page.kind}`)}</span>
-          {linked ? (
-            <>
-              <span aria-hidden>·</span>
-              <span>
-                {t('linkedLabel')}:{' '}
-                <Link
-                  href={spacePageHref(space.key, linked.id)}
-                  className="font-medium text-foreground underline underline-offset-2"
-                >
+          </>
+        }
+      />
+      <div className="thread">
+        <header className="page-title relative pb-6 max-sm:pb-5">
+          <span aria-hidden className={cn('knot', `knot-${page.updatedByType}`)} />
+          <h1 className={titleSize(page.title)}>{page.title}</h1>
+        </header>
+        <div className="sec border-t-0 pt-0 before:hidden">
+          <div className="grid content-start justify-items-start gap-2 text-sm text-muted-foreground">
+            <Who type={page.updatedByType} id={page.updatedById} name={editedBy.label}>
+              <When at={page.updatedAt} />
+            </Who>
+            <p className="flex flex-wrap gap-x-4">
+              <Link href={spacePageHistoryHref(space.key, page.id)} className="tlink py-1 text-foreground max-sm:py-2.5">
+                {t('versionHistory', { version: page.version })}
+              </Link>
+              {openThreads.length > 0 ? (
+                <a href="#comments" className="tlink py-1 text-foreground max-sm:py-2.5">
+                  {t('commentCount', { count: openThreads.length })}
+                </a>
+              ) : null}
+            </p>
+            {linked ? (
+              <p>
+                {t(linked.kind === 'technical' ? 'linkedForAgents' : 'linkedForPeople')}{' '}
+                <Link href={spacePageHref(space.key, linked.id)} className="tlink inline-block py-1 text-foreground max-sm:py-2.5">
                   {linked.title}
                 </Link>
-              </span>
-            </>
-          ) : null}
-        </p>
-
-        {page.archivedAt ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--radius-base) border border-border bg-muted px-3 py-2 text-sm">
-            <p>{taway('pageArchived', { at: formatDateTime(format, page.archivedAt) ?? '—' })}</p>
-            {mayWrite ? <PutAwayActions kind="page" id={page.id} title={page.title} from="archive" canRestore /> : null}
+              </p>
+            ) : (
+              <p>{t(`kind_${page.kind}`)}</p>
+            )}
+            {here.length > 0 ? (
+              <p>
+                {tlive('hereNow')}: {here.join(', ')}
+              </p>
+            ) : null}
+            {bylines.size > 0 ? (
+              <p className="flex flex-wrap gap-x-4 gap-y-1" aria-hidden>
+                <span className="inline-flex items-center gap-2">
+                  <span className="knot knot-user static size-3" />
+                  {t('knotUser')}
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="knot knot-agent static size-3" />
+                  {t('knotAgent')}
+                </span>
+              </p>
+            ) : null}
+            <div className="sm:hidden">{watch}</div>
           </div>
-        ) : null}
-
-        {/* Said above the text, not in the margin: a reader should know that
-            what follows was changed by an agent and that nobody has read the
-            change yet, before they rely on it. */}
-        {review.pending ? (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--radius-base) border border-warning/60 bg-warning/10 px-3 py-2 text-xs">
-            <span>
-              {review.baselineVersion === 0
-                ? trev('bannerCreated')
-                : trev('bannerChanged', {
-                    count: review.pendingRevisions.length,
-                    version: review.baselineVersion,
-                  })}
-            </span>
-            <Link
-              href={spacePageChangesHref(space.key, page.id)}
-              className="font-medium underline underline-offset-2"
-            >
-              {trev('reviewLink')}
-            </Link>
-          </p>
-        ) : null}
-
-        {claim ? (
-          <p className="rounded-(--radius-base) border border-border bg-muted px-3 py-2 text-xs">
-            <span className="font-medium">
-              {t('claimHeldBy', {
-                name: claim.holderLabel,
-                since: formatDateTime(format, claim.createdAt) ?? '—',
-              })}
-            </span>{' '}
-            <span className="text-muted-foreground">
-              {claim.sectionId
-                ? t('claimSection', { section: claim.sectionId })
-                : t('claimWholePage')}
-              {' · '}
-              {t('claimExpires', { until: formatDateTime(format, claim.expiresAt) ?? '—' })}
-            </span>
-          </p>
-        ) : null}
-
-        {openDiscussions.length > 0 ? (
-          <ul className="grid gap-1 text-xs">
-            {openDiscussions.map((discussion) => (
-              <li key={discussion.id}>
-                <Link
-                  href={spaceDiscussionHref(space.key, discussion.id)}
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  {tdis('openAboutThisPage', { title: discussion.title })}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {notes.length > 0 ? (
-          <ul className="grid gap-2">
-            {notes.map((note) => (
-              <li
-                key={note.id}
-                className="rounded-(--radius-base) border border-border bg-card px-3 py-2 text-sm"
-              >
-                {/* A note is text somebody wrote while holding the page. It is
-                    shown as their words, with their name on it, and is never
-                    folded into the page body. */}
-                <p className="whitespace-pre-wrap">{note.text}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('noteBy', {
-                    name: note.authorLabel,
-                    at: formatDateTime(format, note.createdAt) ?? '—',
-                  })}
+          <div className="grid min-w-0 content-start gap-5">
+            {page.summary ? <p className="max-w-[44rem] text-xl leading-snug">{page.summary}</p> : null}
+            {page.archivedAt ? (
+              <div className="band">
+                <p>{taway('pageArchived', { at: formatDateTime(format, page.archivedAt) ?? '—' })}</p>
+                {mayWrite ? <PutAwayActions kind="page" id={page.id} title={page.title} from="archive" canRestore /> : null}
+              </div>
+            ) : null}
+    
+            {/* Said above the text, not in the margin: a reader should know that
+                what follows was changed by an agent and that nobody has read the
+                change yet, before they rely on it. */}
+            {review.pending ? (
+              <div className="band">
+                <p className="flex min-w-0 flex-[1_1_18rem] items-center gap-2.5">
+                  <Mark type="agent" name="" />
+                  <span>
+                    {review.baselineVersion === 0
+                      ? trev('bannerCreated')
+                      : trev('bannerChanged', {
+                          count: review.pendingRevisions.length,
+                          version: review.baselineVersion,
+                        })}
+                  </span>
                 </p>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {page.summary ? <p className="text-sm text-muted-foreground">{page.summary}</p> : null}
-      </header>
-
-      <div
-        className={cn(
-          'grid grid-cols-[minmax(0,1fr)] gap-6',
-          hasOutline && 'xl:grid-cols-[minmax(0,1fr)_14rem] xl:gap-10',
-        )}
-      >
-        {hasOutline ? <PageOutline entries={outline.entries} className="xl:order-last" /> : null}
-        {page.body.trim() === '' ? (
-          <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
-        ) : !canChange ? (
+                <Link href={spacePageChangesHref(space.key, page.id)} className="alink max-sm:py-2.5">
+                  {trev('reviewLink')}
+                </Link>
+              </div>
+            ) : null}
+    
+            {claim ? (
+              <p className="band block">
+                <span className="font-semibold">
+                  {t(isLiveSession(claim.holderLabel) ? 'claimEditedBy' : 'claimHeldBy', {
+                    name: holderName(claim.holderLabel),
+                    since: formatDateTime(format, claim.createdAt) ?? '—',
+                  })}
+                </span>{' '}
+                <span className="text-muted-foreground">
+                  {claim.sectionId
+                    ? t('claimSection', { section: claim.sectionId })
+                    : t('claimWholePage')}
+                  {'. '}
+                  {t('claimExpires', { until: formatDateTime(format, claim.expiresAt) ?? '—' })}
+                </span>
+              </p>
+            ) : null}
+    
+            {openDiscussions.length > 0 ? (
+              <ul className="grid gap-1">
+                {openDiscussions.map((discussion) => (
+                  <li key={discussion.id}>
+                    <Link
+                      href={spaceDiscussionHref(space.key, discussion.id)}
+                      className="tlink"
+                    >
+                      {tdis('openAboutThisPage', { title: discussion.title })}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+    
+            {notes.length > 0 ? (
+              <ul className="grid gap-2">
+                {notes.map((note) => (
+                  <li
+                    key={note.id}
+                    className="border-l-2 border-foreground pl-4"
+                  >
+                    {/* A note is text somebody wrote while holding the page. It is
+                        shown as their words, with their name on it, and is never
+                        folded into the page body. */}
+                    <p className="whitespace-pre-wrap">{note.text}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {t('noteBy', {
+                        name: note.authorLabel,
+                        at: formatDateTime(format, note.createdAt) ?? '—',
+                      })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+    
+            {hasOutline ? <PageOutline entries={outline.entries} /> : null}
+            {page.body.trim() === '' ? <p className="text-muted-foreground">{t('emptyBody')}</p> : null}
+          </div>
+        </div>
+        {page.body.trim() === '' ? null : !canChange ? (
           <PageBody html={html} />
         ) : (
           <CommentableBody
@@ -595,18 +617,17 @@ export default async function PageView({ params, searchParams }: Props) {
       </div>
 
       {issueKeys.length > 0 ? (
-        <section className="grid gap-2 rounded-(--radius-base) border border-border p-4 text-sm">
-          <h2 className="font-semibold">{ttr('panelHeading', { count: issueKeys.length })}</h2>
-          <ul className="grid gap-1">
+        <Section title={ttr('panelHeading', { count: issueKeys.length })}>
+          <ul className="rows">
             {issueKeys.map((key) => {
               const issue = issueSummaries.get(key);
               const tracker = trackerForKey(trackers, key);
               return (
-                <li key={key} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <li key={key} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-border py-2.5">
                   <a
                     href={issue?.url ?? (tracker ? issueUrl(tracker, key) : '#')}
                     rel="noopener noreferrer"
-                    className={cn('font-mono text-xs text-primary underline underline-offset-2', issue?.resolved && 'line-through')}
+                    className={cn('tlink font-mono text-sm', issue?.resolved && 'line-through')}
                   >
                     {key}
                   </a>
@@ -614,18 +635,18 @@ export default async function PageView({ params, searchParams }: Props) {
                     <>
                       <span className="min-w-0">{issue.summary}</span>
                       {issue.status ? (
-                        <span className="rounded-(--radius-base) border border-border px-1.5 text-xs text-muted-foreground">
+                        <span className="text-sm font-semibold">
                           {issue.status}
                         </span>
                       ) : null}
-                      <span className="text-xs text-muted-foreground">{issue.assignee ?? ttr('unassigned')}</span>
+                      <span className="text-sm text-muted-foreground">{issue.assignee ?? ttr('unassigned')}</span>
                     </>
                   ) : null}
                 </li>
               );
             })}
           </ul>
-        </section>
+        </Section>
       ) : null}
 
       <FilesPanel
@@ -635,24 +656,6 @@ export default async function PageView({ params, searchParams }: Props) {
         canWrite={canChange}
         canDelete={canDelete}
         spaceKey={space.key}
-        labels={{
-          heading: tf('heading'),
-          intro: tf('intro'),
-          empty: tf('empty'),
-          choose: tf('choose'),
-          note: tf('note'),
-          notePlaceholder: tf('notePlaceholder'),
-          history: tf('history'),
-          version: tf('version'),
-          restoredFrom: tf('restoredFrom', { version: '{version}' }),
-          restore: tf('restore'),
-          restoreConfirm: tf('restoreConfirm', { version: '{version}' }),
-          remove: tf('remove'),
-          removeConfirm: tf('removeConfirm'),
-          copyLink: tf('copyLink'),
-          copied: tf('copied'),
-          errorGeneric: tf('errorGeneric'),
-        }}
       />
 
       <CommentsPanel
@@ -689,15 +692,6 @@ export default async function PageView({ params, searchParams }: Props) {
           }),
           inUse: imagesInText.has(image.id),
         }))}
-        labels={{
-          heading: ti('heading'),
-          intro: ti('intro'),
-          unused: ti('unused'),
-          remove: ti('remove'),
-          removeConfirm: ti('removeConfirm'),
-          errorNotFound: ti('errorNotFound'),
-          errorGeneric: ti('errorGeneric'),
-        }}
       />
     </article>
   );

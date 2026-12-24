@@ -3,7 +3,8 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { listAllOrganizations } from '@/lib/orgs/service';
@@ -41,88 +42,68 @@ export default async function OrganizationsPage() {
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
+      <PageHead title={t('title')} lead={t('intro')} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('mineHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody>
-          {mine.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('mineNone')}</p>
-          ) : (
-            <ul className="grid gap-2">
-              {mine.map((org) => {
-                const current = session?.workspaceId === org.workspaceId;
-                return (
-                  <li
-                    key={org.workspaceId}
-                    className="flex flex-wrap items-center gap-3 rounded-(--radius-base) border border-border px-3 py-2 text-sm"
-                  >
-                    <span className="font-medium">{org.name}</span>
-                    <span className="font-mono text-xs text-muted-foreground">/o/{org.slug}</span>
-                    <span className="text-xs text-muted-foreground">{t(`role_${org.role}`)}</span>
-                    <span className="ml-auto">
-                      {current ? (
-                        <span className="text-xs text-muted-foreground">{t('current')}</span>
-                      ) : (
-                        <form action={switchOrganizationAction}>
-                          <input type="hidden" name="workspaceId" value={org.workspaceId} />
-                          <Button type="submit" variant="outline" size="sm">
-                            {t('switch')}
-                          </Button>
-                        </form>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardBody>
-      </Card>
+      <Section title={t('mineHeading')}>
+        {mine.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('mineNone')}</p>
+        ) : (
+          <ul className="grid gap-2">
+            {mine.map((org) => {
+              const current = session?.workspaceId === org.workspaceId;
+              return (
+                <li
+                  key={org.workspaceId}
+                  className="flex flex-wrap items-center gap-3 border border-border px-3 py-2 text-sm"
+                >
+                  <span className="font-medium">{org.name}</span>
+                  <span className="font-mono text-sm text-muted-foreground">/o/{org.slug}</span>
+                  <span className="text-sm text-muted-foreground">{t(`role_${org.role}`)}</span>
+                  <span className="ml-auto">
+                    {current ? (
+                      <span className="text-sm text-muted-foreground">{t('current')}</span>
+                    ) : (
+                      <form action={switchOrganizationAction}>
+                        <input type="hidden" name="workspaceId" value={org.workspaceId} />
+                        <Button type="submit" variant="outline" size="sm">
+                          {t('switch')}
+                        </Button>
+                      </form>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
 
       {admin ? (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('createHeading')}</CardTitle>
-              <CardDescription>{t('createIntro')}</CardDescription>
-            </CardHeader>
-            <CardBody>
-              <CreateOrgForm />
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('allHeading', { count: all.length })}</CardTitle>
-              <CardDescription>{t('allIntro')}</CardDescription>
-            </CardHeader>
-            <CardBody>
-              <ul className="grid gap-2">
-                {all.map((org) => (
-                  <li
-                    key={org.id}
-                    className="flex flex-wrap items-center gap-3 rounded-(--radius-base) border border-border px-3 py-2 text-sm"
-                  >
-                    <span className="font-medium">{org.name}</span>
-                    <span className="font-mono text-xs text-muted-foreground break-all">
-                      {base}/o/{org.slug}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {t('memberCount', { count: org.memberCount })}
-                    </span>
-                    {mineIds.has(org.id) ? null : (
-                      <span className="ml-auto text-xs text-muted-foreground">{t('notMember')}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </CardBody>
-          </Card>
+          <Section title={t('createHeading')} note={<p>{t('createIntro')}</p>}>
+            <CreateOrgForm />
+          </Section>
+          <Section title={t('allHeading', { count: all.length })} note={<p>{t('allIntro')}</p>}>
+            <ul className="grid gap-2">
+              {all.map((org) => (
+                <li
+                  key={org.id}
+                  className="flex flex-wrap items-center gap-3 border border-border px-3 py-2 text-sm"
+                >
+                  <span className="font-medium">{org.name}</span>
+                  <span className="font-mono text-sm text-muted-foreground break-all">
+                    {base}/o/{org.slug}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {t('memberCount', { count: org.memberCount })}
+                  </span>
+                  {mineIds.has(org.id) ? null : (
+                    <span className="ml-auto text-sm text-muted-foreground">{t('notMember')}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Section>
         </>
       ) : null}
     </div>

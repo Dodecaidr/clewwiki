@@ -4,10 +4,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 
+import type { Crumb } from '@/components/breadcrumbs';
+import { EditorDialog } from '@/components/editor/editor-dialog';
 import { FolderMenu, FolderSelect } from '@/components/files/folders';
 import { DropArea, PickFiles, UploadList, useUploads } from '@/components/files/uploads';
+import { Icon } from '@/components/icons';
+import { PageHead } from '@/components/page-head';
 import { Button } from '@/components/ui/button';
+import { Alert } from '@/components/ui/card';
+import { DetailsMenu } from '@/components/ui/details-menu';
+import { menuItem, menuPanel } from '@/components/ui/menu';
+import { Who } from '@/components/who';
+import { cn } from '@/lib/utils';
 
 export interface FileRow {
   id: string;
@@ -18,8 +28,10 @@ export interface FileRow {
   place: { label: string; href: string };
   version: number;
   size: string;
+  /** What follows the last dot, in capitals. */
+  kind: string;
   updated: string;
-  by: string;
+  by: { type: 'user' | 'agent'; name: string };
 }
 
 export interface FolderRow {
@@ -44,6 +56,9 @@ export function FileBrowser({
   canUpload,
   canWrite,
   canDelete,
+  head,
+  actions,
+  children,
 }: {
   spaceKey: string;
   rows: FileRow[];
@@ -57,12 +72,19 @@ export function FileBrowser({
   canUpload: boolean;
   canWrite: boolean;
   canDelete: boolean;
+  head: { title: string; lead?: string; crumbs: Crumb[]; crumbsLabel: string };
+  /** What can be done here besides uploading. */
+  actions?: ReactNode;
+  /** The filters and what they found, between the title and the list. */
+  children?: ReactNode;
 }) {
   const t = useTranslations('files');
+  const tc = useTranslations('common');
   const router = useRouter();
   const [chosen, setChosen] = useState<string[]>([]);
   const [target, setTarget] = useState('');
-  const [moving, setMoving] = useState(false);
+  /** What is being asked about the chosen files. */
+  const [asking, setAsking] = useState<'move' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ name: string; reason: 'taken' | 'folder' | 'generic' }[]>([]);
   const query = folder ? `?folder=${encodeURIComponent(folder)}` : '';
@@ -79,7 +101,7 @@ export function FileBrowser({
       : [
           ...(entry.folders > 0 ? [t('folderCount', { count: entry.folders })] : []),
           ...(entry.files > 0 ? [t('fileCount', { count: entry.files })] : []),
-        ].join(' · ');
+        ].join(', ');
   const all = rows.length > 0 && selected.length === rows.length;
 
   async function each(send: (row: FileRow) => Promise<Response>) {
@@ -97,137 +119,168 @@ export function FileBrowser({
     setFailed(problems);
     setChosen(selected.filter((row) => problems.some((problem) => problem.name === row.name)).map((row) => row.id));
     setBusy(false);
-    setMoving(false);
+    setAsking(null);
     router.refresh();
   }
 
+  const ask = (what: 'move' | 'delete', ids?: string[]) => {
+    if (ids) setChosen(ids);
+    setTarget('');
+    setAsking(what);
+  };
+
   const body = (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      {canUpload ? (
-        <div className="grid gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <PickFiles label={t('upload')} onFiles={uploads.add} />
-            <p className="text-xs text-muted-foreground">
-              {folder ? t('uploadInto', { folder }) : t('uploadLoose')}
-            </p>
-          </div>
+    <>
+      <PageHead
+        title={head.title}
+        crumbsLabel={head.crumbsLabel}
+        crumbs={head.crumbs}
+        lead={head.lead}
+        stacked
+        actions={
+          <>
+            {canUpload ? <PickFiles label={t('upload')} size="sm" onFiles={uploads.add} /> : null}
+            {actions}
+          </>
+        }
+      />
+      {children}
+
+      {uploads.items.length > 0 ? (
+        <div className="mb-6">
           <UploadList items={uploads.items} onStop={uploads.stop} />
         </div>
       ) : null}
 
       {selected.length > 0 ? (
-        <div className="grid gap-3 rounded-(--radius-base) border border-border bg-muted p-3 text-sm">
+        <div className="band sticky top-0 z-20 mb-4 border-b-2 border-foreground">
+          <span role="status" className="font-semibold">
+            {t('chosen', { count: selected.length })}
+          </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className="mr-auto font-medium">
-              {t('chosen', { count: selected.length })}
-            </span>
-            <Button variant="outline" size="sm" className="max-lg:h-11" disabled={busy} onClick={() => setMoving(!moving)}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => ask('move')}>
               {t('moveChosen')}
             </Button>
             {canDelete ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="max-lg:h-11"
-                disabled={busy}
-                onClick={() => {
-                  if (window.confirm(t('trashConfirm', { count: selected.length }))) {
-                    void each((row) => fetch(`/api/v1/files/${row.id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }));
-                  }
-                }}
-              >
+              <Button variant="destructive" size="sm" disabled={busy} onClick={() => ask('delete')}>
                 {t('trashChosen')}
               </Button>
             ) : null}
-            <Button variant="ghost" size="sm" className="max-lg:h-11" onClick={() => setChosen([])}>
+            <Button variant="ghost" size="sm" onClick={() => setChosen([])}>
               {t('clearChosen')}
             </Button>
           </div>
-          {moving ? (
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void each((row) =>
-                  fetch(`/api/v1/files/${row.id}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ folder: target }),
-                  }),
-                );
-              }}
-            >
-              <label className="grid min-w-56 flex-1 gap-1">
-                <span>{t('moveTo')}</span>
-                <FolderSelect folders={folders} value={target} onChange={setTarget} />
-              </label>
-              <Button type="submit" disabled={busy}>
-                {t('move')}
-              </Button>
-              <p className="w-full text-xs text-muted-foreground">{t('moveHint')}</p>
-            </form>
-          ) : null}
         </div>
       ) : null}
+      {asking !== null && selected.length > 0 ? (
+        <EditorDialog
+          open
+          onClose={() => setAsking(null)}
+          title={asking === 'move' ? t('moveCount', { count: selected.length }) : t('trashCount', { count: selected.length })}
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setAsking(null)}>
+                {t('cancel')}
+              </Button>
+              <Button type="submit" form="files-ask" size="sm" variant={asking === 'delete' ? 'destructive' : 'primary'} disabled={busy}>
+                {busy ? tc('loading') : asking === 'move' ? t('move') : t('trashChosen')}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="files-ask"
+            className="grid gap-3 text-sm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const headers = { 'Content-Type': 'application/json' };
+              void each((row) =>
+                asking === 'move'
+                  ? fetch(`/api/v1/files/${row.id}`, { method: 'PATCH', headers, body: JSON.stringify({ folder: target }) })
+                  : fetch(`/api/v1/files/${row.id}`, { method: 'DELETE', headers }),
+              );
+            }}
+          >
+            {asking === 'move' ? (
+              <>
+                <label className="grid gap-1.5">
+                  <span className="font-semibold">{t('moveTo')}</span>
+                  <FolderSelect folders={folders} value={target} onChange={setTarget} />
+                </label>
+                <p className="text-muted-foreground">{t('moveHint')}</p>
+              </>
+            ) : (
+              <p>{t('trashWhat')}</p>
+            )}
+          </form>
+        </EditorDialog>
+      ) : null}
       {failed.length > 0 ? (
-        <ul role="alert" className="grid gap-1 text-sm text-destructive">
-          {failed.map((problem) => (
-            <li key={problem.name}>
-              {t(problem.reason === 'taken' ? 'failedTaken' : problem.reason === 'folder' ? 'failedFolder' : 'failedGeneric', {
-                name: problem.name,
-              })}
-            </li>
-          ))}
-        </ul>
+        <Alert tone="error" className="mb-4">
+          <ul className="grid gap-1">
+            {failed.map((problem) => (
+              <li key={problem.name}>
+                {t(problem.reason === 'taken' ? 'failedTaken' : problem.reason === 'folder' ? 'failedFolder' : 'failedGeneric', {
+                  name: problem.name,
+                })}
+              </li>
+            ))}
+          </ul>
+        </Alert>
       ) : null}
 
       {rows.length + subfolders.length > 0 ? (
-        <table className="block w-full text-sm sm:table">
-          <thead className="hidden text-left text-xs text-muted-foreground sm:table-header-group">
-            <tr className="border-b border-border">
+        <table className="block w-full border-collapse sm:table">
+          <thead className="hidden text-left text-sm sm:table-header-group">
+            <tr className="border-b-2 border-foreground">
               {canWrite ? (
-                <th scope="col" className="w-8 py-2">
+                <th scope="col" className="w-9 py-2.5">
                   {rows.length > 0 ? (
                     <input
                       type="checkbox"
                       aria-label={t('chooseAll')}
                       checked={all}
                       onChange={() => setChosen(all ? [] : rows.map((row) => row.id))}
-                      className="size-4 align-middle"
+                      className="size-4.5 align-middle"
                     />
                   ) : null}
                 </th>
               ) : null}
-              <th scope="col" className="py-2 pr-3 font-medium">{t('columnName')}</th>
-              {showPlace ? <th scope="col" className="py-2 pr-3 font-medium">{t('columnPlace')}</th> : null}
-              <th scope="col" className="py-2 pr-3 text-right font-medium">{t('columnSize')}</th>
-              <th scope="col" className="py-2 font-medium">{t('columnUpdated')}</th>
+              <th scope="col" className="py-2.5 pr-4 font-semibold">{t('columnName')}</th>
+              {showPlace ? <th scope="col" className="py-2.5 pr-4 font-semibold">{t('columnPlace')}</th> : null}
+              <th scope="col" className="hidden py-2.5 pr-4 font-semibold md:table-cell">{t('typeLabel')}</th>
+              <th scope="col" className="py-2.5 pr-4 font-semibold">{t('columnUpdated')}</th>
+              <th scope="col" className="py-2.5 pr-4 text-right font-semibold">{t('columnSize')}</th>
+              <th scope="col" className="w-11">
+                <span className="sr-only">{t('columnActions')}</span>
+              </th>
             </tr>
           </thead>
           <tbody className="block sm:table-row-group">
             {subfolders.map((entry) => (
               <tr
                 key={entry.path}
-                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-1 sm:table-row sm:py-0"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-1 sm:table-row sm:py-0"
               >
                 {canWrite ? <td className="hidden sm:table-cell" /> : null}
-                <td className="col-span-2 min-w-0 sm:py-1.5 sm:pr-3">
-                  <Link href={entry.href} className="flex min-w-0 items-center gap-2 font-medium max-sm:min-h-11">
-                    <FolderIcon />
+                <td className="min-w-0 sm:py-2 sm:pr-4">
+                  <Link href={entry.href} className="flex min-w-0 items-center gap-2.5 font-semibold hover:underline max-sm:min-h-11">
+                    <Icon name="folder" className="size-5" />
                     <span className="sr-only">{t('folderWord')}</span>
-                    <span className="min-w-0 break-words underline-offset-2 hover:underline">{entry.path.split('/').at(-1)}</span>
-                    <span className="text-xs font-normal text-muted-foreground sm:hidden">{contents(entry)}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{entry.path.split('/').at(-1)}</span>
+                    <span className="text-sm font-normal text-muted-foreground sm:hidden">{contents(entry)}</span>
                   </Link>
                 </td>
                 {showPlace ? (
-                  <td className="hidden text-muted-foreground sm:table-cell sm:py-1.5 sm:pr-3">
+                  <td className="hidden text-muted-foreground sm:table-cell sm:py-2 sm:pr-4">
                     {entry.path.split('/').slice(0, -1).join('/') || t('top')}
                   </td>
                 ) : null}
-                <td className="hidden whitespace-nowrap text-right text-muted-foreground sm:table-cell sm:py-1.5 sm:pr-3">
+                <td className="hidden md:table-cell" />
+                <td colSpan={2} className="hidden text-muted-foreground sm:table-cell sm:py-2 sm:pr-4">
                   {contents(entry)}
                 </td>
-                <td className="sm:py-1.5">
+                <td className="sm:py-1">
                   {canWrite ? (
                     <div className="flex justify-end">
                       <FolderMenu
@@ -247,11 +300,14 @@ export function FileBrowser({
               // On a phone a row is a card: the name with its tick, the rest below it.
               <tr
                 key={row.id}
-                className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 border-b border-border py-2 align-top sm:table-row sm:py-0"
+                className={cn(
+                  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 border-b border-border py-1.5 sm:table-row sm:py-0',
+                  chosen.includes(row.id) && 'bg-muted',
+                )}
               >
                 {canWrite ? (
                   <td className="sm:py-2">
-                    <label className="flex items-center max-sm:size-11 max-sm:justify-center">
+                    <label className="flex items-center max-sm:size-11 max-sm:justify-center sm:min-h-9">
                       <input
                         type="checkbox"
                         aria-label={t('choose', { name: row.name })}
@@ -259,44 +315,86 @@ export function FileBrowser({
                         onChange={() =>
                           setChosen((list) => (list.includes(row.id) ? list.filter((id) => id !== row.id) : [...list, row.id]))
                         }
-                        className="size-4 align-middle"
+                        className="size-4.5"
                       />
                     </label>
                   </td>
                 ) : (
                   <td className="hidden max-sm:block" aria-hidden />
                 )}
-                <td className="min-w-0 sm:py-2 sm:pr-3">
-                  <Link href={row.href} className="font-medium break-all underline-offset-2 hover:underline">
-                    {row.name}
-                  </Link>{' '}
-                  <span className="font-mono text-xs text-muted-foreground">{`v${row.version}`}</span>{' '}
-                  <a
-                    href={row.download}
-                    download
-                    aria-label={t('downloadLabel', { name: row.name })}
-                    className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                  >
-                    {t('download')}
-                  </a>
+                <td className="min-w-0 sm:py-2 sm:pr-4">
+                  <Link href={row.href} className="flex min-w-0 items-center gap-2.5 font-semibold hover:underline max-sm:min-h-11">
+                    <Icon name="file" className="size-5 max-sm:hidden" />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {row.name}
+                      {row.version > 1 ? <span className="font-normal text-muted-foreground">{` v${row.version}`}</span> : null}
+                    </span>
+                  </Link>
                 </td>
                 {showPlace ? (
-                  <td className="col-start-2 min-w-0 text-xs text-muted-foreground sm:py-2 sm:pr-3 sm:text-sm">
-                    <Link href={row.place.href} className="break-words underline-offset-2 hover:text-foreground hover:underline">
+                  <td className="min-w-0 text-muted-foreground max-sm:order-last max-sm:col-start-2 max-sm:text-sm sm:py-2 sm:pr-4">
+                    <Link href={row.place.href} className="[overflow-wrap:anywhere] hover:underline">
                       {row.place.label}
                     </Link>
                   </td>
                 ) : null}
-                <td className="col-start-2 whitespace-nowrap text-xs text-muted-foreground sm:py-2 sm:pr-3 sm:text-right sm:text-sm">
-                  {row.size}
+                <td className="hidden text-muted-foreground md:table-cell md:py-2 md:pr-4">{row.kind}</td>
+                <td className="min-w-0 max-sm:order-last max-sm:col-start-2 sm:py-2 sm:pr-4">
+                  <Who type={row.by.type} name={row.by.name}>
+                    {row.updated}
+                    <span className="sm:hidden">, {row.size}</span>
+                  </Who>
                 </td>
-                <td className="col-start-2 text-xs text-muted-foreground sm:py-2 sm:text-sm">{`${row.updated}, ${row.by}`}</td>
+                <td className="hidden whitespace-nowrap text-right sm:table-cell sm:py-2 sm:pr-4">{row.size}</td>
+                <td className="sm:py-1">
+                  <DetailsMenu className="relative ml-auto w-fit">
+                    <summary
+                      aria-label={t('fileMenu', { name: row.name })}
+                      title={t('fileMenu', { name: row.name })}
+                      className="flex size-9 cursor-pointer list-none items-center justify-center hover:bg-secondary max-lg:size-11"
+                    >
+                      <Icon name="more" className="size-5" />
+                    </summary>
+                    <div className={cn(menuPanel, 'right-0')}>
+                      <a href={row.download} download className={menuItem}>
+                        {t('download')}
+                      </a>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          className={menuItem}
+                          onClick={(event) => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            ask('move', [row.id]);
+                          }}
+                        >
+                          {t('moveDots')}
+                        </button>
+                      ) : null}
+                      {canDelete ? (
+                        <button
+                          type="button"
+                          className={cn(menuItem, 'text-destructive')}
+                          onClick={(event) => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            ask('delete', [row.id]);
+                          }}
+                        >
+                          {t('trash')}
+                        </button>
+                      ) : null}
+                    </div>
+                  </DetailsMenu>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : null}
-    </div>
+      {canUpload ? (
+        <p className="mt-6 text-sm text-muted-foreground">{folder ? t('uploadInto', { folder }) : t('uploadLoose')}</p>
+      ) : null}
+    </>
   );
 
   return canUpload ? (
@@ -304,14 +402,6 @@ export function FileBrowser({
       {body}
     </DropArea>
   ) : (
-    body
-  );
-}
-
-function FolderIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" className="size-4 shrink-0 text-muted-foreground" fill="currentColor">
-      <path d="M1.5 3.5a1 1 0 0 1 1-1h3.4l1.6 1.7h6a1 1 0 0 1 1 1v7.3a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" />
-    </svg>
+    <div>{body}</div>
   );
 }

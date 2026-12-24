@@ -5,10 +5,16 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useState } from 'react';
 
+import { Ask } from '@/components/ask';
+import { RestoreVersion } from '@/components/files/file-actions';
 import { DropArea, PickFiles, UploadList, useUploads } from '@/components/files/uploads';
-import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { CopyItem } from '@/components/copy-item';
+import { Icon } from '@/components/icons';
+import { DetailsMenu } from '@/components/ui/details-menu';
 import { Input } from '@/components/ui/field';
+import { menuItem, menuPanel } from '@/components/ui/menu';
+import { Section } from '@/components/ui/section';
+import { cn } from '@/lib/utils';
 import { spaceFileHref } from '@/lib/spaces/urls';
 
 export interface FilesPanelVersion {
@@ -29,25 +35,6 @@ export interface FilesPanelItem {
   versions: FilesPanelVersion[];
 }
 
-export interface FilesPanelLabels {
-  heading: string;
-  intro: string;
-  empty: string;
-  choose: string;
-  note: string;
-  notePlaceholder: string;
-  history: string;
-  version: string;
-  restoredFrom: string;
-  restore: string;
-  restoreConfirm: string;
-  remove: string;
-  removeConfirm: string;
-  copyLink: string;
-  copied: string;
-  errorGeneric: string;
-}
-
 /**
  * The files attached to a page, each in its versions.
  *
@@ -59,7 +46,6 @@ export interface FilesPanelLabels {
 export function FilesPanel({
   pageId,
   files,
-  labels,
   canUpload,
   canWrite,
   canDelete,
@@ -68,7 +54,6 @@ export function FilesPanel({
   pageId: string;
   spaceKey: string;
   files: FilesPanelItem[];
-  labels: FilesPanelLabels;
   /** False when uploads are switched off on the instance, or the page cannot be written. */
   canUpload: boolean;
   /** True for somebody who may put an earlier version back. */
@@ -76,6 +61,7 @@ export function FilesPanel({
   canDelete: boolean;
 }) {
   const t = useTranslations('files');
+  const tf = useTranslations('pageFiles');
   const [note, setNote] = useState('');
   const trimmed = note.trim();
   const uploads = useUploads(
@@ -97,49 +83,46 @@ export function FilesPanel({
   if (files.length === 0 && uploads.items.length === 0) {
     return (
       <DropArea onFiles={take} hint={t('dropPage')}>
-        <section id="files" aria-label={labels.heading} className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <section id="files" aria-label={tf('heading')} className="flex flex-wrap items-center gap-3 pb-8 text-sm text-muted-foreground">
           <span>{t('noneOnPage')}</span>
-          <PickFiles label={labels.choose} onFiles={take} variant="outline" />
+          <PickFiles label={tf('choose')} onFiles={take} variant="outline" />
         </section>
       </DropArea>
     );
   }
 
   const card = (
-    <Card id="files">
-      <CardHeader>
-        <CardTitle>{files.length > 0 ? `${labels.heading} (${files.length})` : labels.heading}</CardTitle>
-      </CardHeader>
-      <CardBody className="grid gap-4">
-        <p className="text-sm text-muted-foreground">{files.length > 0 ? labels.intro : labels.empty}</p>
+    <Section
+      id="files"
+      title={tf('heading')}
+      note={
+        <>
+          {files.length > 0 ? <p>{t('fileCount', { count: files.length })}</p> : null}
+          <p>{tf('intro')}</p>
+        </>
+      }
+    >
+      {files.length > 0 ? (
+        <ul className="rows">
+          {files.map((file) => (
+            <FileRow key={file.fileId} file={file} canWrite={canWrite} canDelete={canDelete} href={spaceFileHref(spaceKey, file.fileId)} />
+          ))}
+        </ul>
+      ) : null}
 
-        {files.length > 0 ? (
-          <ul className="grid gap-3">
-            {files.map((file) => (
-              <FileRow key={file.fileId} file={file} labels={labels} canWrite={canWrite} canDelete={canDelete} href={spaceFileHref(spaceKey, file.fileId)} />
-            ))}
-          </ul>
-        ) : null}
-
-        {canUpload ? (
-          <div className="grid gap-2 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-            <label className="grid gap-1 text-sm">
-              <span className="font-medium">{labels.note}</span>
-              <Input
-                value={note}
-                maxLength={1000}
-                placeholder={labels.notePlaceholder}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </label>
-            <PickFiles label={labels.choose} onFiles={take} />
-            <div className="sm:col-span-2">
-              <UploadList items={uploads.items} onStop={uploads.stop} />
-            </div>
+      {canUpload ? (
+        <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid max-w-140 gap-2 text-sm">
+            <span className="font-semibold">{tf('note')}</span>
+            <Input value={note} maxLength={1000} placeholder={tf('notePlaceholder')} onChange={(event) => setNote(event.target.value)} />
+          </label>
+          <PickFiles label={tf('choose')} onFiles={take} variant="outline" size="md" />
+          <div className="sm:col-span-2">
+            <UploadList items={uploads.items} onStop={uploads.stop} />
           </div>
-        ) : null}
-      </CardBody>
-    </Card>
+        </div>
+      ) : null}
+    </Section>
   );
   return canUpload ? (
     <DropArea onFiles={take} hint={t('dropPage')}>
@@ -152,128 +135,95 @@ export function FilesPanel({
 
 function FileRow({
   file,
-  labels,
   canWrite,
   canDelete,
   href,
 }: {
   file: FilesPanelItem;
-  labels: FilesPanelLabels;
   canWrite: boolean;
   canDelete: boolean;
   /** The file's own page, where it is renamed and moved. */
   href: string;
 }) {
   const t = useTranslations('files');
+  const tf = useTranslations('pageFiles');
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
   const latest = file.versions[0];
 
-  async function send(path: string, method: 'POST' | 'DELETE', body?: unknown) {
-    setPending(true);
-    setFailed(false);
-    try {
-      const response = await fetch(path, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: 'same-origin',
-      });
-      if (!response.ok) setFailed(true);
-      else router.refresh();
-    } catch {
-      setFailed(true);
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
-    <li id={`file-${file.fileId}`} className="grid gap-2 rounded-(--radius-base) border border-border px-3 py-2 target:border-foreground/40">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <a href={file.url} className="font-medium break-all underline-offset-2 hover:underline" download>
+    <li id={`file-${file.fileId}`} className="row target:bg-secondary">
+      <div className="grid min-w-0 gap-1">
+        <a href={file.url} className="row-title justify-self-start hover:underline" download>
           {file.name}
         </a>
-        <span className="font-mono text-xs text-muted-foreground">{`${labels.version}${file.latestVersion}`}</span>
-        {latest ? <span className="text-xs text-muted-foreground">{latest.caption}</span> : null}
-        <button
-          type="button"
-          className="text-xs underline underline-offset-2"
-          onClick={() => {
-            void navigator.clipboard?.writeText(new URL(file.url, window.location.origin).toString()).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-        >
-          {copied ? labels.copied : labels.copyLink}
-        </button>
-        <Link href={href} className="text-xs underline underline-offset-2">
-          {t('details')}
-        </Link>
-      </div>
-      {/* A note is somebody's words: rendered as text, never as markup. */}
-      {latest?.note ? <p className="text-sm text-muted-foreground">{latest.note}</p> : null}
-
-      {file.versions.length > 1 || canWrite ? (
-        <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">{`${labels.history} (${file.versions.length})`}</summary>
-          <ol className="mt-2 grid gap-2">
-            {file.versions.map((version) => (
-              <li key={version.version} className="grid gap-0.5 text-sm">
-                <span className="flex flex-wrap items-baseline gap-x-3">
-                  <a href={version.url} className="font-mono text-xs underline underline-offset-2" download>
-                    {`${labels.version}${version.version}`}
-                  </a>
-                  <span className="text-xs text-muted-foreground">{version.caption}</span>
-                  {version.restoredFrom !== null ? (
-                    <span className="text-xs text-muted-foreground">
-                      {labels.restoredFrom.replace('{version}', String(version.restoredFrom))}
-                    </span>
-                  ) : null}
-                  {canWrite && version.version !== file.latestVersion ? (
-                    <button
-                      type="button"
-                      className="text-xs underline underline-offset-2 disabled:opacity-60"
-                      disabled={pending}
-                      onClick={() => {
-                        if (window.confirm(labels.restoreConfirm.replace('{version}', String(version.version)))) {
-                          void send(`/api/v1/files/${file.fileId}/restore`, 'POST', { version: version.version });
-                        }
-                      }}
-                    >
-                      {labels.restore}
-                    </button>
-                  ) : null}
-                </span>
-                {version.note && version.version !== file.latestVersion ? (
-                  <span className="text-xs text-muted-foreground">{version.note}</span>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-          {canDelete ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3"
-              disabled={pending}
-              onClick={() => {
-                if (window.confirm(labels.removeConfirm)) void send(`/api/v1/files/${file.fileId}`, 'DELETE');
-              }}
-            >
-              {labels.remove}
-            </Button>
-          ) : null}
-        </details>
-      ) : null}
-      {failed ? (
-        <span role="alert" className="text-xs text-destructive">
-          {labels.errorGeneric}
+        <span className="text-sm text-muted-foreground">
+          {tf('version')}
+          {file.latestVersion}
+          {latest ? `, ${latest.caption}` : null}
         </span>
-      ) : null}
+        {/* A note is somebody's words: rendered as text, never as markup. */}
+        {latest?.note ? <p className="[overflow-wrap:anywhere]">{latest.note}</p> : null}
+        {file.versions.length > 1 ? (
+          <details>
+            <summary className="tlink cursor-pointer list-none justify-self-start text-sm">
+              {tf('history')}: {file.versions.length}
+            </summary>
+            <ol className="rows mt-2">
+              {file.versions.map((version) => (
+                <li key={version.version} className="row py-2.5 text-sm">
+                  <div className="grid min-w-0 gap-0.5">
+                    <a href={version.url} className="font-semibold hover:underline" download>
+                      {tf('version')}
+                      {version.version}
+                    </a>
+                    <span className="text-muted-foreground">
+                      {version.caption}
+                      {version.restoredFrom !== null ? `, ${tf('restoredFrom', { version: version.restoredFrom })}` : null}
+                    </span>
+                    {version.note && version.version !== file.latestVersion ? <span>{version.note}</span> : null}
+                  </div>
+                  {canWrite && version.version !== file.latestVersion ? (
+                    <RestoreVersion fileId={file.fileId} version={version.version} />
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
+      </div>
+      <DetailsMenu className="relative shrink-0 max-sm:justify-self-start">
+        <summary
+          aria-label={t('fileMenu', { name: file.name })}
+          title={t('fileMenu', { name: file.name })}
+          className="flex size-11 cursor-pointer list-none items-center justify-center hover:bg-secondary"
+        >
+          <Icon name="more" className="size-5" />
+        </summary>
+        <div className={cn(menuPanel, 'right-0 max-sm:left-0 max-sm:right-auto')}>
+          <Link href={href} className={menuItem}>
+            {t('details')}
+          </Link>
+          <CopyItem label={tf('copyLink')} value={file.url} link />
+          {canDelete ? (
+            <Ask
+              destructive
+              triggerClass={cn(menuItem, 'text-destructive')}
+              label={t('trash')}
+              title={t('trashCount', { count: 1 })}
+              description={t('trashWhat')}
+              confirm={t('trash')}
+              onConfirm={async () => {
+                const ok = await fetch(`/api/v1/files/${file.fileId}`, { method: 'DELETE', credentials: 'same-origin' }).then(
+                  (response) => response.ok,
+                  () => false,
+                );
+                if (ok) router.refresh();
+                return ok ? null : t('failedGeneric', { name: file.name });
+              }}
+            />
+          ) : null}
+        </div>
+      </DetailsMenu>
     </li>
   );
 }

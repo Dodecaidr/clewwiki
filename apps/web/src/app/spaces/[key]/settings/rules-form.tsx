@@ -74,7 +74,7 @@ export function RulesForm({
               reading the interface in; the page is editable afterwards. */}
           <input type="hidden" name="locale" value={locale} />
           <p className="text-sm font-medium">{t('createHeading')}</p>
-          <p className="text-xs text-muted-foreground">{t('createIntro')}</p>
+          <p className="text-sm text-muted-foreground">{t('createIntro')}</p>
           <div>
             <Button type="submit" variant="outline" disabled={creating}>
               {creating ? tc('loading') : t('createFromTemplate')}

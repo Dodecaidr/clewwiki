@@ -29,7 +29,7 @@ export function MentionList({
           role="option"
           aria-selected={position === index}
           className={cn(
-            'flex cursor-pointer items-center justify-between gap-3 rounded-(--radius-base) px-2 py-1.5 max-lg:min-h-11',
+            'flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5 max-lg:min-h-11',
             position === index && 'bg-secondary text-secondary-foreground',
           )}
           onMouseEnter={() => onHover(position)}
@@ -40,7 +40,7 @@ export function MentionList({
           }}
         >
           <span className="min-w-0 truncate">{item.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{t(item.type === 'agent' ? 'agent' : 'person')}</span>
+          <span className="shrink-0 text-sm text-muted-foreground">{t(item.type === 'agent' ? 'agent' : 'person')}</span>
         </li>
       ))}
     </ul>

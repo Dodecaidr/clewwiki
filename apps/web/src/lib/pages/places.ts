@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { claims, pageFiles, pages } from '@clewwiki/db';
 
@@ -142,6 +142,15 @@ async function refuseHeld(tx: DbExecutor, page: PageRecord, actor: PageActor): P
       claims: others.map((claim) => ({ page_id: claim.pageId, held_by: claim.holderLabel, actor_type: claim.holderType })),
     });
   }
+}
+
+/** How many pages go along when this one is put away or deleted. */
+export async function countPagesBelow(page: { workspaceId: string; spaceId: string; id: string; path: string }): Promise<number> {
+  const [row] = await getDatabase()
+    .select({ count: count() })
+    .from(pages)
+    .where(and(eq(pages.workspaceId, page.workspaceId), isNull(pages.deletedAt), below(page)));
+  return Math.max(0, (row?.count ?? 0) - 1);
 }
 
 /** Puts a page and everything below it in the archive: readable, out of the tree and of search. */

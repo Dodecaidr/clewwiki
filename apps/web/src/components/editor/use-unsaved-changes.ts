@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
 /**
  * Asks before leaving a form with unsaved changes: on reload or closing the
  * tab through the browser's own prompt, and on following a link inside the
- * application with a confirmation. Links are caught in the capture phase, ahead
- * of the router, and a declined navigation is cancelled before it starts.
+ * application by handing its address to `onLeave`, which asks in a dialog.
+ * Links are caught in the capture phase, ahead of the router, so the
+ * navigation is cancelled before it starts.
  */
-export function useUnsavedChangesGuard(active: boolean, message: string): void {
+export function useUnsavedChangesGuard(active: boolean, onLeave: (href: string) => void): void {
+  const ask = useEffectEvent(onLeave);
   useEffect(() => {
     if (!active) return;
 
@@ -28,10 +30,9 @@ export function useUnsavedChangesGuard(active: boolean, message: string): void {
       const url = new URL(anchor.href, window.location.href);
       if (url.origin !== window.location.origin) return;
       if (url.pathname === window.location.pathname && url.search === window.location.search) return;
-      if (!window.confirm(message)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      ask(`${url.pathname}${url.search}${url.hash}`);
     };
 
     window.addEventListener('beforeunload', beforeUnload);
@@ -40,5 +41,5 @@ export function useUnsavedChangesGuard(active: boolean, message: string): void {
       window.removeEventListener('beforeunload', beforeUnload);
       document.removeEventListener('click', click, true);
     };
-  }, [active, message]);
+  }, [active]);
 }

@@ -3,8 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SetupForm } from './setup-form';
-import { Card, CardBody, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { LanguageSwitcher } from '@/components/language-switcher';
+import { SignIn } from '@/components/sign-in';
 import { ensureSetupToken } from '@/lib/setup-token';
 import { hasAnyUser } from '@/lib/workspace';
 
@@ -32,17 +31,8 @@ export default async function SetupPage() {
   const t = await getTranslations('setup');
 
   return (
-    <Card className="mx-auto max-w-xl">
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <CardTitle as="h1">{t('title')}</CardTitle>
-          <LanguageSwitcher />
-        </div>
-        <CardDescription>{t('intro')}</CardDescription>
-      </CardHeader>
-      <CardBody>
+    <SignIn title={t('title')} lead={t('intro')}>
         <SetupForm />
-      </CardBody>
-    </Card>
+    </SignIn>
   );
 }

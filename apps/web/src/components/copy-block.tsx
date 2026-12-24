@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 /**
@@ -54,22 +53,28 @@ export function CopyBlock({
   };
 
   return (
-    <div className={cn('grid gap-1.5', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {label ? <span className="text-xs font-medium text-muted-foreground">{label}</span> : <span />}
-        <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
+    <div className={cn('grid grid-cols-1 gap-1.5', className)}>
+      {label ? <span className="text-sm font-semibold">{label}</span> : null}
+      <div className="flex border border-foreground max-sm:flex-col">
+        <pre
+          ref={pre}
+          // The text is scrolled sideways when it is not wrapped, so the keyboard has to reach it.
+          tabIndex={wrap ? undefined : 0}
+          className={cn(
+            'min-w-0 flex-1 overflow-x-auto px-3 py-3 font-mono text-sm leading-relaxed',
+            wrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre',
+          )}
+        >
+          {code}
+        </pre>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          className="min-h-11 min-w-28 shrink-0 cursor-pointer border-foreground px-4 text-sm font-semibold hover:bg-secondary max-sm:border-t sm:border-l"
+        >
           {copied ? t('copied') : t('copy')}
-        </Button>
+        </button>
       </div>
-      <pre
-        ref={pre}
-        className={cn(
-          'overflow-x-auto rounded-(--radius-base) border border-border bg-muted px-3 py-2 font-mono text-xs leading-relaxed',
-          wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-        )}
-      >
-        {code}
-      </pre>
       <span aria-live="polite" className="sr-only">
         {copied ? t('copied') : ''}
       </span>

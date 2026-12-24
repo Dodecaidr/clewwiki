@@ -4,10 +4,12 @@ import type { Metadata } from 'next';
 
 import { InboxEntry } from '@/components/inbox-entry';
 import { Button } from '@/components/ui/button';
-import { Card, CardBody } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getInbox } from '@/lib/inbox/service';
 import { getSessionContext } from '@/lib/session';
+import { findSpaces } from '@/lib/spaces/visibility';
 
 import { markInboxReadAction } from './actions';
 
@@ -34,38 +36,54 @@ export default async function InboxPage() {
     now: renderedAt,
   });
 
+  const nameOfSpace = new Map(
+    (await findSpaces(session, { includeArchived: true })).map((space) => [space.id, space.name]),
+  );
+  const fresh = inbox.items.filter((item) => item.unread);
+  const read = inbox.items.filter((item) => !item.unread);
+
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-          <details className="max-w-2xl text-sm text-muted-foreground">
-            <summary className="cursor-pointer">{t('whatHeading')}</summary>
-            <p className="mt-2">{t('what')}</p>
+    <div>
+      <PageHead title={t('title')}>
+        <div className="mt-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <details className="max-w-[44rem] text-base">
+            <summary className="tlink inline-flex min-h-10 cursor-pointer items-center text-sm">{t('whatHeading')}</summary>
+            <p className="mt-1">{t('what')}</p>
           </details>
+          {fresh.length > 0 ? (
+            <form action={markInboxReadAction}>
+              <input type="hidden" name="upTo" value={renderedAt.toISOString()} />
+              <Button type="submit" variant="outline" size="sm">
+                {t('markRead')}
+              </Button>
+            </form>
+          ) : null}
         </div>
-        {inbox.unread > 0 ? (
-          <form action={markInboxReadAction}>
-            <input type="hidden" name="upTo" value={renderedAt.toISOString()} />
-            <Button type="submit" variant="outline" size="sm">
-              {t('markRead')}
-            </Button>
-          </form>
-        ) : null}
-      </div>
+      </PageHead>
 
       {inbox.items.length === 0 ? (
-        <Card>
-          <CardBody className="text-sm text-muted-foreground">{t('empty')}</CardBody>
-        </Card>
-      ) : (
-        <ul className="grid gap-3">
-          {inbox.items.map((item) => (
-            <InboxEntry key={`${item.kind}:${item.id}`} item={item} />
-          ))}
-        </ul>
-      )}
+        <div className="sec">
+          <p className="col-span-full max-w-[44rem] text-lg">{t('empty')}</p>
+        </div>
+      ) : null}
+      {fresh.length > 0 ? (
+        <Section titleId="new" title={t('newHeading', { count: fresh.length })}>
+          <ul className="rows">
+            {fresh.map((item) => (
+              <InboxEntry key={`${item.kind}:${item.id}`} item={item} space={nameOfSpace.get(item.space.id)} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      {read.length > 0 ? (
+        <Section titleId="read" title={t('readHeading')} note={<p>{t('window')}</p>}>
+          <ul className="rows">
+            {read.map((item) => (
+              <InboxEntry key={`${item.kind}:${item.id}`} item={item} space={nameOfSpace.get(item.space.id)} />
+            ))}
+          </ul>
+        </Section>
+      ) : null}
     </div>
   );
 }

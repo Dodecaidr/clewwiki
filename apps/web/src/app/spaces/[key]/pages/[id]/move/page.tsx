@@ -2,9 +2,10 @@ import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/field';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { canDeleteInSpace, canWriteSpace } from '@/lib/roles';
 import { lastSegment } from '@/lib/pages/paths';
@@ -12,7 +13,7 @@ import { getPageTree } from '@/lib/pages/service';
 import { getSessionContext } from '@/lib/session';
 import { normalizeSpaceKey } from '@/lib/spaces/keys';
 import { flattenTree, parentsIn, subtreeIds } from '@/lib/spaces/tree';
-import { spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
+import { spaceHref, spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceById, findSpaces } from '@/lib/spaces/visibility';
 import { assertSameWorkspace } from '@/lib/workspace';
 
@@ -63,6 +64,7 @@ export default async function MovePage({ params, searchParams }: Props) {
   if (key !== space.key) redirect(spacePageMoveHref(space.key, page.id, wanted || undefined));
 
   const t = await getTranslations('movePage');
+  const ts = await getTranslations('spaces');
 
   // Only spaces this person can write in, and only ones that still take pages.
   // Taking a page out of a space asks for what deleting it there does; without
@@ -86,12 +88,9 @@ export default async function MovePage({ params, searchParams }: Props) {
 
   return (
     <div className="grid gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-      <Card>
-        <CardHeader>
-          <CardTitle>{page.title}</CardTitle>
-        </CardHeader>
-        <CardBody className="grid gap-6">
+      <PageHead title={t('title')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: page.title, href: spacePageHref(space.key, page.id) }, { label: t('title') }]} />
+      <Section title={page.title}>
+        <div className="grid gap-6">
           <p className="text-sm text-muted-foreground">
             {t('summary', { space: space.name, path: page.path, below })}
           </p>
@@ -114,7 +113,7 @@ export default async function MovePage({ params, searchParams }: Props) {
                   {t('chooseSpace')}
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">{t('spaceHint')}</p>
+              <p className="text-sm text-muted-foreground">{t('spaceHint')}</p>
             </form>
           )}
           {target ? (
@@ -137,8 +136,8 @@ export default async function MovePage({ params, searchParams }: Props) {
               cancelHref={backHref}
             />
           )}
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
     </div>
   );
 }

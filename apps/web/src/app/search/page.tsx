@@ -1,21 +1,23 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 import type { PageKind } from '@clewwiki/db';
 
 import { SpaceFilterSelect } from '@/components/space-filter';
-import { Card, CardBody } from '@/components/ui/card';
-import { Input } from '@/components/ui/field';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Who } from '@/components/who';
 import { searchFileNames } from '@/lib/files/service';
 import { loginHref } from '@/lib/login-href';
 import { searchPages } from '@/lib/pages/service';
 import type { MarkedText } from '@/lib/pages/service';
+import { resolveActors } from '@/lib/reviews/service';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { newSpacePageHref, spaceFileHref, spacePageHref } from '@/lib/spaces/urls';
-import { cn, formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { findSpaces } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +42,6 @@ export default async function SearchPage({
 
   const t = await getTranslations('search');
   const tp = await getTranslations('pages');
-  const format = await getFormatter();
   const params = await searchParams;
   const query = params.q?.trim() ?? '';
   const requested = params.space?.trim().toUpperCase() ?? '';
@@ -60,6 +61,7 @@ export default async function SearchPage({
       ? []
       : await searchPages(session.workspace.id, { query, spaceIds, limit: SHOWN + 1, ...(kind ? { kind } : {}) });
   const results = found.slice(0, SHOWN);
+  const nameOf = await resolveActors(session.workspace.id, results.map((hit) => hit.updatedBy));
   // A file is for nobody in particular: with that filter on, only pages are meant.
   const files = query === '' || kind ? [] : await searchFileNames(session.workspace.id, spaceIds, query, 10);
   const spaceOf = new Map(spaces.map((space) => [space.id, space]));
@@ -77,129 +79,130 @@ export default async function SearchPage({
   const createIn = writable.length === 1 ? writable[0] : null;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+    <div>
+      <h1 className="mb-1 text-sm font-semibold text-muted-foreground">{t('title')}</h1>
 
-      <form action="/search" method="get" role="search" className="flex flex-wrap gap-2">
-        <label htmlFor="q" className="sr-only">
-          {t('label')}
-        </label>
-        <Input
-          id="q"
-          name="q"
-          type="search"
-          defaultValue={query}
-          placeholder={t('placeholder')}
-          maxLength={200}
-          autoFocus={query === ''}
-          className="max-w-md"
-        />
-        <SpaceFilterSelect
-          id="search-space"
-          label={t('spaceFilter')}
-          allLabel={t('allSpaces')}
-          spaces={spaces.map((space) => ({ key: space.key, name: space.name }))}
-          value={selected?.key ?? ''}
-        />
-        {kind ? <input type="hidden" name="kind" value={kind} /> : null}
-        <Button type="submit">{t('submit')}</Button>
+      <form action="/search" method="get" role="search">
+        <div className="flex items-end gap-4 max-sm:gap-2">
+          <label htmlFor="q" className="sr-only">
+            {t('label')}
+          </label>
+          <input
+            id="q"
+            name="q"
+            type="search"
+            defaultValue={query}
+            placeholder={t('typeHere')}
+            maxLength={200}
+            autoFocus={query === ''}
+            className="h1m min-w-0 flex-1 border-b-[3px] border-foreground bg-transparent pt-1 pb-2 placeholder:text-muted-foreground"
+          />
+          <Button type="submit">{t('submit')}</Button>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <SpaceFilterSelect
+            id="search-space"
+            label={t('spaceFilter')}
+            allLabel={t('allSpaces')}
+            spaces={spaces.map((space) => ({ key: space.key, name: space.name }))}
+            value={selected?.key ?? ''}
+          />
+          {kind ? <input type="hidden" name="kind" value={kind} /> : null}
+          {query === '' ? null : (
+            <nav aria-label={t('kindFilter')} className="seg">
+              {([null, ...KINDS] as const).map((value) => (
+                <Link key={value ?? 'all'} href={href({ kind: value })} aria-current={value === kind ? 'true' : undefined}>
+                  {value === null ? t('kindAll') : tp(`kind_${value}`)}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {results.length > 0 ? (
+            <p className="ml-auto text-sm text-muted-foreground">
+              {found.length > SHOWN ? t('resultsFirst', { count: SHOWN }) : t('resultCount', { count: results.length })}
+            </p>
+          ) : null}
+        </div>
       </form>
 
-      {query === '' ? null : (
-        <nav aria-label={t('kindFilter')} className="flex flex-wrap gap-2 text-sm">
-          {([null, ...KINDS] as const).map((value) => (
-            <Link
-              key={value ?? 'all'}
-              href={href({ kind: value })}
-              aria-current={value === kind ? 'true' : undefined}
-              className={cn(
-                'inline-flex min-h-8 items-center rounded-full border px-3 max-lg:min-h-11',
-                value === kind ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:bg-secondary',
-              )}
-            >
-              {value === null ? t('kindAll') : tp(`kind_${value}`)}
-            </Link>
-          ))}
-        </nav>
-      )}
-
       {query === '' ? null : results.length === 0 ? (
-        <Card>
-          <CardBody className="grid gap-3 text-sm">
-            <p>{t(files.length > 0 ? 'filesOnly' : 'noResults', { query })}</p>
+        <div className="sec mt-6">
+          <div className="col-span-full grid max-w-[44rem] gap-4">
+            <p className="text-lg">{t(files.length > 0 ? 'filesOnly' : 'noResults', { query })}</p>
             <div className="flex flex-wrap gap-2 empty:hidden">
               {selected || kind ? (
-                <Link href={href({ space: null, kind: null })} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-lg:h-11')}>
+                <Link href={href({ space: null, kind: null })} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                   {t('searchEverywhere')}
                 </Link>
               ) : null}
               {createIn ? (
                 <Link
                   href={`${newSpacePageHref(createIn.key)}?title=${encodeURIComponent(query)}`}
-                  className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto min-h-8 whitespace-normal py-1.5 max-lg:min-h-11')}
+                  className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto py-1.5 whitespace-normal')}
                 >
                   {t('createPage', { title: query })}
                 </Link>
               ) : null}
             </div>
-          </CardBody>
-        </Card>
+          </div>
+        </div>
       ) : (
-        <div className="grid gap-3">
-          <p className="text-sm text-muted-foreground">
-            {results.some((hit) => hit.partial) ? `${t('partial', { query })} ` : ''}
-            {found.length > SHOWN ? t('resultsFirst', { count: SHOWN }) : t('resultCount', { count: results.length })}
-          </p>
-          <ul className="grid gap-4">
-            {results.map((hit) => (
-              <li key={hit.pageId} className="grid gap-1">
-                <Link
-                  href={spacePageHref(hit.spaceKey, hit.pageId)}
-                  className="font-medium underline-offset-2 hover:underline"
-                >
-                  <Marked pieces={hit.marked.title} />
-                </Link>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {hit.spaceName} · {hit.path}
-                </span>
-                {/* Rendered as text, never as markup: a snippet is a fragment
-                    of stored page content, not a piece of the interface. */}
-                <p className="max-w-2xl text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                  <Marked pieces={hit.marked.snippet.map(withoutMarkup)} />
-                </p>
-                <span className="text-xs text-muted-foreground">
-                  {tp(`kind_${hit.kind}`)} · {formatDateTime(format, hit.updatedAt)}
-                </span>
-              </li>
-            ))}
+        <div className="mt-6 border-t-2 border-foreground">
+          {results.some((hit) => hit.partial) ? <p className="band mt-4">{t('partial', { query })}</p> : null}
+          <ul className="rows pt-3">
+            {results.map((hit) => {
+              const by = nameOf(hit.updatedBy);
+              return (
+                <li key={hit.pageId} className="row found">
+                  <div className="grid content-start justify-items-start gap-1 text-sm text-muted-foreground">
+                    <span className="[overflow-wrap:anywhere]">{hit.spaceName}</span>
+                    <Who type={by.type} id={by.id} name={by.label}>
+                      <When at={hit.updatedAt} />
+                    </Who>
+                    <span>{tp(`kind_${hit.kind}`)}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <Link href={spacePageHref(hit.spaceKey, hit.pageId)} className="row-title cover">
+                      <Marked pieces={hit.marked.title} />
+                    </Link>
+                    {/* Rendered as text, never as markup: a snippet is a fragment
+                        of stored page content, not a piece of the interface. */}
+                    <p className="mt-1 line-clamp-3 max-w-[44rem] text-base [overflow-wrap:anywhere]">
+                      <Marked pieces={hit.marked.snippet.map(withoutMarkup)} />
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
 
       {files.length > 0 ? (
-        <section className="grid gap-3" aria-labelledby="found-files">
-          <h2 id="found-files" className="text-lg font-semibold">
-            {t('filesHeading')}
-          </h2>
-          <ul className="grid gap-3">
+        <Section titleId="found-files" title={t('filesHeading')} className="mt-6">
+          <ul className="rows">
             {files.map((file) => {
               const space = spaceOf.get(file.spaceId);
               return space ? (
-                <li key={file.id} className="grid gap-1">
-                  <Link href={spaceFileHref(space.key, file.id)} className="break-all font-medium underline-offset-2 hover:underline">
-                    {file.name}
-                  </Link>
-                  <span className="text-xs text-muted-foreground">
-                    {space.name}
-                    {file.folder === '' ? null : ` · ${file.folder}`}
-                    {file.pageTitle === null ? null : ` · ${t('fileOfPage', { title: file.pageTitle })}`} ·{' '}
-                    {formatDateTime(format, file.updatedAt)}
+                <li key={file.id} className="row">
+                  <div>
+                    <Link href={spaceFileHref(space.key, file.id)} className="row-title cover">
+                      {file.name}
+                    </Link>
+                    <p className="text-sm text-muted-foreground">
+                      {space.name}
+                      {file.folder === '' ? null : ` / ${file.folder}`}
+                      {file.pageTitle === null ? null : `, ${t('fileOfPage', { title: file.pageTitle })}`}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    <When at={file.updatedAt} />
                   </span>
                 </li>
               ) : null;
             })}
           </ul>
-        </section>
+        </Section>
       ) : null}
     </div>
   );
@@ -210,6 +213,7 @@ function withoutMarkup(piece: MarkedText[number]): MarkedText[number] {
   const text = piece.text
     .replace(/\|(?:\s*:?-{3,}:?\s*\|)+/g, ' ')
     .replace(/(^|\s)#{1,6}(?=\s)/g, '$1')
+    .replace(/\s*(?:\|\s*)+/g, ' · ')
     .replaceAll('**', '')
     .replace(/\s+/g, ' ');
   return { ...piece, text };
@@ -218,7 +222,7 @@ function withoutMarkup(piece: MarkedText[number]): MarkedText[number] {
 function Marked({ pieces }: { pieces: MarkedText }) {
   return pieces.map((piece, index) =>
     piece.hit ? (
-      <mark key={index} className="rounded-xs bg-warning/30 px-0.5 text-foreground">
+      <mark key={index} className="bg-highlight px-0.5 text-foreground">
         {piece.text}
       </mark>
     ) : (

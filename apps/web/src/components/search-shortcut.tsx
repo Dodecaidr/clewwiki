@@ -39,7 +39,7 @@ export function SearchShortcut() {
   return apple === null ? null : (
     <kbd
       aria-hidden
-      className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border px-1 font-sans text-[10px] text-muted-foreground lg:block"
+      className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 font-mono text-xs lg:block"
     >
       {apple ? '⌘K' : 'Ctrl K'}
     </kbd>

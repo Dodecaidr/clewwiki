@@ -5,14 +5,18 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { FolderNav } from '@/components/files/folder-nav';
+import { Icon } from '@/components/icons';
 import { SectionLink } from '@/components/section-link';
+import { SiteLinks, getManageState } from '@/components/site-links';
 import { SpaceSections } from '@/components/space-sections';
 import { SpaceSidebar } from '@/components/space-sidebar';
+import { ThreadLink } from '@/components/thread-link';
 import { PageTree } from '@/components/page-tree';
 import type { PageTreeItem } from '@/components/page-tree';
 import { buttonVariants } from '@/components/ui/button';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuItem, menuPanel } from '@/components/ui/menu';
+import { holderName } from '@/lib/collab/label';
 import { loginHref } from '@/lib/login-href';
 import { getStaleAnchorCounts } from '@/lib/anchors/service';
 import { getActiveClaimsByPage } from '@/lib/claims/service';
@@ -27,6 +31,7 @@ import { treeStorageKey } from '@/lib/pages/tree-view';
 import type { PageTreeNode } from '@/lib/pages/service';
 import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
+import { getViewPrefs } from '@/lib/view/server';
 import {
   newSpacePageHref,
   spaceArchiveHref,
@@ -134,40 +139,45 @@ export default async function SpaceLayout({
   const labels: TreeLabels = {
     claim: (claim: ClaimRecord) =>
       t('claimHeldBy', {
-        name: claim.holderLabel,
+        name: holderName(claim.holderLabel),
         since: formatDateTime(format, claim.createdAt) ?? '—',
       }),
     staleAnchors: (count: number) => ta('treeBadge', { count }),
   };
 
+  const [view, manage] = await Promise.all([getViewPrefs(), getManageState(session)]);
   const canWrite = !space.archivedAt && canWriteSpace(session, space.id);
   const canManage = canManageSpace(session, space.id);
 
   const head = (
     <div className="flex items-start gap-2">
-      {space.icon ? (
-        <span aria-hidden className="text-xl leading-7">
-          {space.icon}
-        </span>
-      ) : null}
-      <div className="grid min-w-0 flex-1">
-        <Link href={spaceHref(space.key)} title={space.name} className="truncate font-semibold leading-7 hover:underline">
-          {space.name}
-        </Link>
-        <p className="font-mono text-xs text-muted-foreground">
-          {space.key}
-          {space.archivedAt ? ` · ${ts('archivedBadge')}` : ''}
-          {/* Said where the space is named, so nobody wonders why a colleague cannot find it. */}
-          {space.restricted ? ` · ${ts('restrictedBadge')}` : ''}
+      <div className="min-w-0 flex-1">
+        <p className="flex min-h-9 flex-wrap items-baseline gap-x-1.5 leading-9">
+          {space.icon ? <span aria-hidden>{space.icon}</span> : null}
+          <Link
+            href={spaceHref(space.key)}
+            className="min-w-0 text-xl font-bold leading-7 tracking-tight [overflow-wrap:anywhere] hover:underline"
+          >
+            {space.name}
+          </Link>
+          <span className="font-mono text-sm text-muted-foreground">{space.key}</span>
         </p>
+        {/* Said where the space is named, so nobody wonders why a colleague cannot find it. */}
+        {space.archivedAt || space.restricted ? (
+          <p className="text-sm text-muted-foreground">
+            {[space.archivedAt ? ts('archivedBadge') : null, space.restricted ? ts('restrictedBadge') : null]
+              .filter(Boolean)
+              .join(', ')}
+          </p>
+        ) : null}
       </div>
       <DetailsMenu className="relative shrink-0">
         <summary
           aria-label={ts('menu')}
           title={ts('menu')}
-          className="flex size-7 cursor-pointer list-none items-center justify-center rounded-(--radius-base) hover:bg-secondary max-lg:size-11"
+          className="flex size-9 cursor-pointer list-none items-center justify-center hover:bg-secondary max-lg:size-11"
         >
-          <span aria-hidden>⋯</span>
+          <Icon name="more" className="size-5" />
         </summary>
         <div className={cn(menuPanel, 'right-0')}>
           {canManage ? (
@@ -207,8 +217,8 @@ export default async function SpaceLayout({
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 2xl:grid-cols-[19rem_minmax(0,1fr)]">
-      <SpaceSidebar title={space.name} openLabel={ts('openSidebar')} closeLabel={ts('closeSidebar')} head={head}>
+    <div className="space-shell relative grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <SpaceSidebar title={space.name} closeLabel={ts('closeSidebar')} head={head}>
         <SpaceSections
           label={ts('sectionsLabel')}
           files={{
@@ -224,7 +234,7 @@ export default async function SpaceLayout({
                 {/* Rules and skills sit above the tree rather than inside it: they
                     are not pages of the project, they are how the project tells an
                     agent how to work in it. */}
-                <nav aria-label={ts('sidebarResources')} className="grid gap-1 text-sm">
+                <nav aria-label={ts('sidebarResources')} className="grid grid-cols-2 gap-x-4">
                   <SectionLink href={spaceRulesHref(space.key)} label={trules('title')} />
                   <SectionLink href={spaceSkillsHref(space.key)} label={tsk('title')} />
                   {/* The badge is the point of putting discussions here: somebody
@@ -241,7 +251,6 @@ export default async function SpaceLayout({
                     label={tdev('title')}
                     count={mergedUnreleased}
                     countLabel={tdev('mergedUnreleasedBadge', { count: mergedUnreleased })}
-                    tone="warning"
                   />
                   {/* The number is pages, not revisions: it is how many things there
                       are to read, which is what somebody deciding whether to look
@@ -251,16 +260,15 @@ export default async function SpaceLayout({
                     label={trev('title')}
                     count={pendingReviews}
                     countLabel={trev('pendingBadgeLabel', { count: pendingReviews })}
-                    tone="warning"
                   />
                 </nav>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-                  <h2 className="text-xs font-medium text-muted-foreground">{t('treeHeading')}</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-muted-foreground">{t('treeHeading')}</h2>
                   {canWrite ? (
                     <Link
                       href={newSpacePageHref(space.key)}
-                      className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 px-2 max-lg:h-11 max-lg:px-3')}
+                      className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'px-2.5')}
                     >
                       {t('new')}
                     </Link>
@@ -284,8 +292,15 @@ export default async function SpaceLayout({
             ),
           }}
         />
+        {/* The bar's links, for the drawer that stands in for its menu. */}
+        <div className="border-t border-border pt-2 lg:hidden [&_a]:px-0 [&_p]:px-0">
+          <SiteLinks showOrgs={manage.showOrgs} pendingRequests={manage.pendingRequests} />
+        </div>
       </SpaceSidebar>
-      <div className="min-w-0">{children}</div>
+      <div className="space-main min-w-0 border-foreground lg:border-l-2">
+        <div className={cn('screen', view.width === 'wide' ? 'max-w-[96rem]' : 'max-w-[72rem]')}>{children}</div>
+      </div>
+      <ThreadLink />
     </div>
   );
 }

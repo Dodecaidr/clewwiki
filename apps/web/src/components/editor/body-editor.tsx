@@ -94,6 +94,7 @@ export function BodyEditor({
   const hintId = useId();
   const issuesId = useId();
   const [mode, setMode] = useState<EditorMode>('visual');
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   const [importing, setImporting] = useState(false);
   const [body, setBody] = useState(initialBody);
   const [notice, setNotice] = useState<'unsafe' | null>(null);
@@ -194,35 +195,15 @@ export function BodyEditor({
 
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label={t('tabsLabel')} className="inline-flex rounded-(--radius-base) border border-border p-0.5">
-          {(['visual', 'markdown'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={mode === value}
-              onClick={() => switchTo(value)}
-              className={cn(
-                'rounded-(--radius-base) px-3 py-1 text-sm',
-                mode === value ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {value === 'visual' ? t('tabVisual') : t('tabMarkdown')}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={mode === 'markdown' && markdownLocked}
-            onClick={() => setImporting(true)}
-          >
-            {t('importTable')}
-          </Button>
-          {mode === 'markdown' ? (
+      {/* Under the bar with the save button where there is one. */}
+      <div className="z-20 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-y border-border bg-background py-2 sm:sticky sm:top-(--editor-bar,0px)">
+        {mode === 'visual' ? (
+          <div ref={setToolbarSlot} className="min-w-0 flex-1 max-sm:basis-full" />
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={markdownLocked} onClick={() => setImporting(true)}>
+              {t('importTable')}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -232,7 +213,14 @@ export function BodyEditor({
             >
               {showPreview ? t('hidePreview') : t('showPreview')}
             </Button>
-          ) : null}
+          </div>
+        )}
+        <div role="tablist" aria-label={t('tabsLabel')} className="seg max-sm:w-full max-sm:*:flex-1">
+          {(['visual', 'markdown'] as const).map((value) => (
+            <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => switchTo(value)}>
+              {value === 'visual' ? t('tabVisual') : t('tabMarkdown')}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -261,10 +249,12 @@ export function BodyEditor({
       {mode === 'visual' && rawBlocks > 0 ? <Alert>{t('rawBlocksNotice', { count: rawBlocks })}</Alert> : null}
 
       {mode === 'visual' ? (
-        <div className="overflow-clip rounded-(--radius-base) border border-input bg-card">
+        <div className="pt-4">
           <VisualEditor
             key={visualKey}
             markdown={body}
+            toolbarSlot={toolbarSlot}
+            onImport={() => setImporting(true)}
             handleRef={visualRef}
             onChange={update}
             onReady={({ rawBlocks: count }) => setRawBlocks(count)}
@@ -293,19 +283,20 @@ export function BodyEditor({
           onChange={(event) => update(event.target.value)}
           spellCheck={false}
           className={cn(
-            'min-h-96 w-full rounded-(--radius-base) border border-input bg-card p-3',
+            'field wide min-h-96 w-full p-4',
             'font-mono text-sm leading-relaxed',
           )}
         />
       )}
 
-      <p id={hintId} className="text-xs text-muted-foreground">
+      {mode === 'visual' ? <p className="text-lg text-muted-foreground">{t('slashHint')}</p> : null}
+      <p id={hintId} className={mode === 'visual' ? 'sr-only' : 'text-sm text-muted-foreground'}>
         {mode === 'visual' ? t('bodyHintVisual') : t('bodyHintMarkdown')}
       </p>
 
       {issues.length > 0 ? (
-        <div id={issuesId} role="alert" className="rounded-(--radius-base) border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-          <p className="font-medium">{t('blockIssuesTitle')}</p>
+        <div id={issuesId} role="alert" className="border-2 border-destructive px-4 py-3.5">
+          <p className="font-semibold">{t('blockIssuesTitle')}</p>
           <ul className="mt-1 grid list-disc gap-1 pl-5">
             {issues.flatMap((issue) =>
               issue.errors.slice(0, 5).map((error, index) => (
@@ -315,8 +306,8 @@ export function BodyEditor({
                     index: issue.block_index + 1,
                     line: issue.line,
                   })}{' '}
-                  {error.path ? <code className="font-mono text-xs">{error.path}</code> : null}
-                  {error.path ? ' — ' : null}
+                  {error.path ? <code className="font-mono text-sm">{error.path}</code> : null}
+                  {error.path ? ': ' : null}
                   {error.message}
                 </li>
               )),
@@ -326,7 +317,7 @@ export function BodyEditor({
       ) : null}
 
       {mode === 'markdown' && showPreview ? (
-        <div className="rounded-(--radius-base) border border-border bg-card p-4">
+        <div className="border-y-2 border-foreground py-6">
           {rendering && preview === '' ? (
             <p className="text-sm text-muted-foreground">{t('previewLoading')}</p>
           ) : (

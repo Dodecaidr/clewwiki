@@ -37,7 +37,7 @@ export function ChartIssues({ errors, className }: { errors: ContentIssue[]; cla
     <ul className={cn('grid list-disc gap-1 pl-5 text-sm', className)}>
       {errors.map((error, index) => (
         <li key={index}>
-          {error.path ? <code className="font-mono text-xs">{error.path}</code> : null}
+          {error.path ? <code className="font-mono text-sm">{error.path}</code> : null}
           {error.path ? ' — ' : null}
           {error.message}
         </li>

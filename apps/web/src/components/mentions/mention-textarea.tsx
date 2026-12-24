@@ -95,7 +95,7 @@ export function MentionTextarea({ onKeyDown, onInput, onBlur, ...props }: Compon
         }}
       />
       {offer ? (
-        <div className="absolute left-0 top-full z-50 mt-1 w-72 max-w-full rounded-(--radius-base) border border-border bg-card p-1 text-sm text-card-foreground shadow-lg">
+        <div className="absolute left-0 top-full z-50 mt-1 w-72 max-w-full border border-border bg-card p-1 text-sm text-card-foreground shadow-lg">
           <MentionList
             id={listId}
             items={offer.items}

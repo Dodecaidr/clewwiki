@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SkillForm } from '../skill-form';
+import { PageHead } from '@/components/page-head';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
@@ -35,11 +36,12 @@ export default async function NewSkillPage({ params }: { params: Promise<{ key: 
   }
 
   const t = await getTranslations('skills');
+  const ts = await getTranslations('spaces');
 
   if (space.archivedAt !== null) {
     return (
       <div className="grid gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
+        <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: t('createTitle') }]} />
         <Alert tone="info">{t('archivedNoNewSkills')}</Alert>
       </div>
     );
@@ -47,10 +49,7 @@ export default async function NewSkillPage({ params }: { params: Promise<{ key: 
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('createTitle')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('createIntro')}</p>
-      </div>
+      <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: t('createTitle') }]} lead={t('createIntro')} />
       <SkillForm
         mode="create"
         spaceKey={space.key}

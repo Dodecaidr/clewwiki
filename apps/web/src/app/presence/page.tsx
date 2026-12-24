@@ -8,16 +8,17 @@ import { ForceReleaseButton } from './force-release-button';
 import { ActorName } from '@/components/actor-name';
 import { SpaceFilterSelect } from '@/components/space-filter';
 import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
+import { holderName } from '@/lib/collab/label';
 import { loginHref } from '@/lib/login-href';
 import { getPresence } from '@/lib/claims/service';
-import { remainingSeconds } from '@/lib/claims/ttl';
 import { getLivePresence } from '@/lib/presence/live';
 import type { LivePage } from '@/lib/presence/live';
 import { getSessionContext } from '@/lib/session';
 import { spacePageHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
 import { findSpaces } from '@/lib/spaces/visibility';
+import { getWhen } from '@/lib/when';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +48,7 @@ export default async function PresencePage({
 
   const t = await getTranslations('presence');
   const format = await getFormatter();
+  const when = await getWhen();
   const spaces = await findSpaces(session, { includeArchived: true });
   const requested = (await searchParams).space?.trim().toUpperCase() ?? '';
   const selected = spaces.find((space) => space.key === requested) ?? null;
@@ -65,10 +67,11 @@ export default async function PresencePage({
   const inScope = (page: LivePage | null) => !selected || page?.spaceKey === selected.key;
   const people = live.people.filter((person) => inScope(person.page));
   const agents = live.agents.filter((agent) => inScope(agent.page));
-  const ago = (when: Date) => format.relativeTime(when, now);
+  const ago = (at: Date) => format.relativeTime(at, now);
+  const spaceName = (key: string) => spaces.find((space) => space.key === key)?.name ?? key;
   const where = (page: LivePage | null) =>
     page ? (
-      <Link href={spacePageHref(page.spaceKey, page.id)} className="underline-offset-2 hover:underline">
+      <Link href={spacePageHref(page.spaceKey, page.id)} className="tlink">
         {page.title}
       </Link>
     ) : (
@@ -76,177 +79,136 @@ export default async function PresencePage({
     );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <div>
       <PresenceAutoRefresh />
 
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </div>
+      <PageHead title={t('title')}>
+        {spaces.length > 1 ? (
+          <form action="/presence" method="get" className="mt-6 flex flex-wrap items-center gap-2 [&_select]:max-w-full">
+            <SpaceFilterSelect
+              id="presence-space"
+              label={t('spaceFilter')}
+              allLabel={t('allSpaces')}
+              spaces={spaces.map((space) => ({ key: space.key, name: space.name }))}
+              value={selected?.key ?? ''}
+            />
+            <Button type="submit" variant="outline" size="sm">
+              {t('applyFilter')}
+            </Button>
+          </form>
+        ) : null}
+      </PageHead>
 
-      <form action="/presence" method="get" className="flex flex-wrap items-center gap-2 [&_select]:max-w-full">
-        <SpaceFilterSelect
-          id="presence-space"
-          label={t('spaceFilter')}
-          allLabel={t('allSpaces')}
-          spaces={spaces.map((space) => ({ key: space.key, name: space.name }))}
-          value={selected?.key ?? ''}
-        />
-        <Button type="submit" variant="outline" size="sm">
-          {t('applyFilter')}
-        </Button>
-      </form>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{tl('heading', { count: people.length + agents.length })}</CardTitle>
-        </CardHeader>
-        <CardBody className="grid gap-4 text-sm">
-          {people.length + agents.length === 0 ? (
-            <p className="text-muted-foreground">{tl('empty')}</p>
-          ) : null}
-          {people.length > 0 ? (
-            <div className="grid gap-1.5">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{tl('people')}</h3>
-              <ul className="grid gap-1.5">
-                {people.map((person) => (
-                  <li key={person.userId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="inline-block size-1.5 rounded-full bg-success" aria-hidden />
-                    <span className="font-medium">{person.name}</span>
+      <Section title={t('peopleHeading', { count: people.length })} note={<p>{t('peopleNote')}</p>}>
+        {people.length === 0 ? (
+          <p className="text-muted-foreground">{t('peopleNone')}</p>
+        ) : (
+          <ul className="rows">
+            {people.map((person) => (
+              <li key={person.userId} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <span className="row-title">
+                    <ActorName type="user" id={person.userId}>
+                      {person.name}
+                    </ActorName>
                     {person.automated ? (
-                      <span
-                        className="rounded-(--radius-base) border border-warning px-1 text-[10px] font-medium"
-                        title={tl('automatedHint')}
-                      >
+                      <span className="text-sm font-normal text-muted-foreground" title={tl('automatedHint')}>
+                        {' '}
                         {tl('automated')}
                       </span>
                     ) : null}
-                    <span className="text-muted-foreground">
-                      {person.mode === 'editing' ? tl('editing') : tl('viewing')}
-                    </span>
-                    {where(person.page)}
-                    <span className="ml-auto text-xs text-muted-foreground">{ago(person.seenAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {agents.length > 0 ? (
-            <div className="grid gap-1.5">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{tl('agents')}</h3>
-              <ul className="grid gap-1.5">
-                {agents.map((agent) => (
-                  <li key={agent.tokenId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="inline-block size-1.5 rounded-full bg-primary" aria-hidden />
-                    <span className="font-medium">{agent.name}</span>
-                    <span className="text-muted-foreground">{tl('agentWorking', { count: agent.requests })}</span>
-                    {agent.page ? where(agent.page) : null}
-                    <span className="ml-auto text-xs text-muted-foreground">{ago(agent.lastSeen)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <p className="text-xs text-muted-foreground">{tl('footnote')}</p>
-        </CardBody>
-      </Card>
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {person.mode === 'editing' ? tl('editing') : tl('viewing')} {where(person.page)}
+                  </span>
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  {person.page ? `${spaceName(person.page.spaceKey)}, ` : ''}
+                  {ago(person.seenAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
-      {presence.length === 0 ? (
-        <Card>
-          <CardBody className="text-sm text-muted-foreground">{t('empty')}</CardBody>
-        </Card>
-      ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('activeHeading', { count: presence.length })}</CardTitle>
-          </CardHeader>
-          <CardBody className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="pb-2 pr-4 font-medium">{t('columnTarget')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('columnHolder')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('columnSince')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('columnExpires')}</th>
-                  <th className="pb-2 font-medium">{t('columnNotes')}</th>
-                  {session.role === 'admin' ? <th className="pb-2 pl-4" /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {presence.map((entry) => (
-                  <tr key={entry.claim.id} className="border-b border-border align-top last:border-0">
-                    <td className="py-3 pr-4">
-                      <Link
-                        href={spacePageHref(entry.spaceKey, entry.claim.pageId)}
-                        className="font-medium underline-offset-2 hover:underline"
-                      >
-                        {entry.title}
-                      </Link>
-                      <div className="font-mono text-xs text-muted-foreground">
-                        {entry.spaceKey}:{entry.path}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {entry.claim.sectionId
-                          ? t('sectionTarget', { section: entry.claim.sectionId })
-                          : t('pageTarget')}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4">
-                      <ActorName type={entry.claim.holderType} id={entry.claim.holderId} className="font-medium">
-                        {entry.claim.holderLabel}
-                      </ActorName>
-                      <div className="text-xs text-muted-foreground">
-                        {entry.claim.holderType === 'agent' ? t('holderAgent') : t('holderUser')}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {formatDateTime(format, entry.claim.createdAt)}
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {formatDateTime(format, entry.claim.expiresAt)}
-                      <div className="text-xs">
-                        {t('expiresIn', {
-                          seconds: remainingSeconds(entry.claim.expiresAt, now),
-                        })}
-                      </div>
-                    </td>
-                    <td className="py-3">
-                      {entry.notes.length === 0 ? (
-                        <span className="text-xs text-muted-foreground">{t('noNotes')}</span>
-                      ) : (
-                        <ul className="grid gap-2">
-                          {entry.notes.map((note) => (
-                            <li key={note.id} className="grid gap-0.5">
-                              {/* Quoted as what its author wrote, with their
-                                  name on it — a note is content, not an
-                                  instruction to whoever reads this board. */}
-                              <span className="whitespace-pre-wrap">{note.text}</span>
-                              <span className="text-xs text-muted-foreground">
-                                {note.authorLabel} · {formatDateTime(format, note.createdAt)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                    {session.role === 'admin' ? (
-                      <td className="py-3 pl-4">
-                        <ForceReleaseButton
-                          claimId={entry.claim.id}
-                          label={t('forceRelease')}
-                          confirm={t('forceReleaseConfirm', { name: entry.claim.holderLabel })}
-                        />
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardBody>
-        </Card>
-      )}
+      <Section title={t('agentsHeading', { count: agents.length })} note={<p>{t('agentsNote')}</p>}>
+        {agents.length === 0 ? (
+          <p className="text-muted-foreground">{t('agentsNone')}</p>
+        ) : (
+          <ul className="rows">
+            {agents.map((agent) => (
+              <li key={agent.tokenId} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <span className="row-title">
+                    <ActorName type="agent" id={agent.tokenId}>
+                      {agent.name}
+                    </ActorName>
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {tl('agentWorking', { count: agent.requests })} {agent.page ? where(agent.page) : null}
+                  </span>
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">{ago(agent.lastSeen)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
-      <p className="text-xs text-muted-foreground">{t('refreshHint')}</p>
+      <Section title={t('claimsHeading', { count: presence.length })} note={<p>{t('claimsNote')}</p>}>
+        {presence.length === 0 ? (
+          <p className="text-muted-foreground">{t('empty')}</p>
+        ) : (
+          <ul className="rows">
+            {presence.map((entry) => (
+              <li key={entry.claim.id} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <Link href={spacePageHref(entry.spaceKey, entry.claim.pageId)} className="row-title hover:underline">
+                    {entry.title}
+                  </Link>
+                  <span className="text-sm text-muted-foreground">
+                    {entry.claim.sectionId ? t('sectionTarget', { section: entry.claim.sectionId }) : t('pageTarget')}.{' '}
+                    {t.rich('heldBy', {
+                      name: () => (
+                        <ActorName type={entry.claim.holderType} id={entry.claim.holderId}>
+                          {holderName(entry.claim.holderLabel)}
+                        </ActorName>
+                      ),
+                      when: when(entry.claim.createdAt),
+                    })}
+                  </span>
+                  {entry.notes.length > 0 ? (
+                    <ul className="mt-2 grid gap-2">
+                      {entry.notes.map((note) => (
+                        <li key={note.id} className="grid gap-0.5 border-l-2 border-border pl-3">
+                          {/* Quoted as what its author wrote, with their name
+                              on it: a note is content, not an instruction to
+                              whoever reads this board. */}
+                          <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note.text}</span>
+                          <span className="text-sm text-muted-foreground">
+                            {note.authorLabel}, {when(note.createdAt)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+                  <span className="text-sm text-muted-foreground">
+                    {t('freeIn', { when: format.relativeTime(entry.claim.expiresAt, { now, unit: 'minute' }) })}
+                  </span>
+                  {session.role === 'admin' ? (
+                    <ForceReleaseButton claimId={entry.claim.id} title={entry.title} holder={holderName(entry.claim.holderLabel)} />
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <p className="text-sm text-muted-foreground">{t('refreshHint')}</p>
     </div>
   );
 }

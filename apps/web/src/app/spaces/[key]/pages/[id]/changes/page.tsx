@@ -1,16 +1,18 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import { splitLines } from '@clewwiki/content/diff';
 import type { Metadata } from 'next';
 
 import { ReviewForm } from './review-form';
+import { PageHead } from '@/components/page-head';
 import { ChangeNav } from '@/components/change-nav';
 import { CompareViewLinks } from '@/components/compare-view-links';
 import { DiffView, countChanges } from '@/components/diff-view';
 import { RenderedDiffView } from '@/components/rendered-diff-view';
-import { Alert, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
 import { isPageServiceError } from '@/lib/pages/errors';
@@ -21,12 +23,13 @@ import type { VersionDiff } from '@/lib/reviews/service';
 import { getSessionContext } from '@/lib/session';
 import {
   spaceChangesHref,
+  spaceHref,
   spacePageChangesHref,
   spacePageHistoryHref,
   spacePageHref,
   spacePageVersionHref,
 } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 import { COMPARE_COOKIE, readCompareView } from '@/lib/view/prefs';
 import { assertSameWorkspace } from '@/lib/workspace';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -88,7 +91,8 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
   if (page.spaceId !== space.id) notFound();
 
   const t = await getTranslations('reviews');
-  const format = await getFormatter();
+  const ts = await getTranslations('spaces');
+  const when = await getWhen();
   const query = await searchParams;
 
   let to = toVersion(query.to) ?? page.version;
@@ -142,51 +146,39 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <p className="text-xs text-muted-foreground">
-          <Link href={spacePageHref(space.key, page.id)} className="underline underline-offset-2">
-            {page.title}
-          </Link>
-          {' · '}
-          <Link
-            href={spacePageHistoryHref(space.key, page.id)}
-            className="underline underline-offset-2"
-          >
-            {t('historyLink')}
-          </Link>
-          {' · '}
-          <Link href={spaceChangesHref(space.key)} className="underline underline-offset-2">
-            {t('title')}
-          </Link>
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {from === 0
-            ? t('compareHeadingCreated', { to })
-            : t('compareHeading', { from, to })}
-        </h1>
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <PageHead
+        title={from === 0 ? t('compareHeadingCreated', { to }) : t('compareHeading', { from, to })}
+        size="h1s"
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: t('title'), href: spaceChangesHref(space.key) },
+          { label: page.title, href: spacePageHref(space.key, page.id) },
+          { label: t('compareTitle') },
+        ]}
+      >
+        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
           <span className="font-mono tabular-nums">
             <span className="text-success">+{result.diff.stats.added}</span>{' '}
             <span className="text-destructive">−{result.diff.stats.removed}</span>
           </span>
-          <span>{formatDateTime(format, result.to.createdAt)}</span>
           <span>
-            {authors
-              .map((author) => (author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label))
-              .join(', ')}
+            {[
+              ...authors.map((author) => (author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label)),
+              when(result.to.createdAt),
+            ].join(', ')}
           </span>
           {(from > 0 ? [from, to] : [to]).map((version) => (
-            <Link
-              key={version}
-              href={spacePageVersionHref(space.key, page.id, version)}
-              className="underline underline-offset-2"
-            >
+            <Link key={version} href={spacePageVersionHref(space.key, page.id, version)} className="tlink">
               {t('openVersionN', { version })}
             </Link>
           ))}
+          <Link href={spacePageHistoryHref(space.key, page.id)} className="tlink">
+            {t('historyLink')}
+          </Link>
         </p>
-        {to - from === 1 && result.to.note ? <p className="text-sm">{result.to.note}</p> : null}
-      </div>
+        {to - from === 1 && result.to.note ? <p className="mt-3">{result.to.note}</p> : null}
+      </PageHead>
 
       {query.decided && decision ? (
         <Alert tone="success">
@@ -199,7 +191,7 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
       {state.pending && !isPendingRange ? (
         <Alert tone="info">
           {t('pendingElsewhere')}{' '}
-          <Link href={spacePageChangesHref(space.key, page.id)} className="underline underline-offset-2">
+          <Link href={spacePageChangesHref(space.key, page.id)} className="tlink">
             {t('reviewLink')}
           </Link>
         </Alert>
@@ -226,7 +218,7 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
             <Link
               href={`${here}&view=${view}${showAll ? '' : '&all=1'}`}
               scroll={false}
-              className="text-sm underline underline-offset-2"
+              className="text-sm tlink"
             >
               {showAll ? t('showChangesOnly') : t('showAll')}
             </Link>
@@ -254,36 +246,26 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
       )}
 
       {isPendingRange && canWriteSpace(session, space.id) ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('decideHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <ReviewForm
-              pageId={page.id}
-              version={page.version}
-              canRevert={state.baselineVersion > 0}
-              baselineVersion={state.baselineVersion}
-            />
-          </CardBody>
-        </Card>
+        <Section title={t('decideHeading')}>
+          <ReviewForm
+            pageId={page.id}
+            version={page.version}
+            canRevert={state.baselineVersion > 0}
+            baselineVersion={state.baselineVersion}
+          />
+        </Section>
       ) : null}
 
       {decision ? (
-        <Card>
-          <CardBody className="grid gap-1 text-sm">
-            <p>
-              {decision.decision === 'accepted'
-                ? t('decisionAcceptedBy', { name: decision.reviewerLabel })
-                : t('decisionRevertedBy', { name: decision.reviewerLabel })}
-              <span className="text-muted-foreground">
-                {' · '}
-                {formatDateTime(format, decision.createdAt)}
-              </span>
-            </p>
-            {decision.note ? <p className="whitespace-pre-wrap text-muted-foreground">{decision.note}</p> : null}
-          </CardBody>
-        </Card>
+        <div className="band">
+          <p>
+            {decision.decision === 'accepted'
+              ? t('decisionAcceptedBy', { name: decision.reviewerLabel })
+              : t('decisionRevertedBy', { name: decision.reviewerLabel })}
+            , {when(decision.createdAt)}
+          </p>
+          {decision.note ? <p className="whitespace-pre-wrap text-muted-foreground">{decision.note}</p> : null}
+        </div>
       ) : null}
     </div>
   );

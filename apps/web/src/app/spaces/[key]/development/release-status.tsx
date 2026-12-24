@@ -13,19 +13,11 @@ export function releaseStatus(release: ReleaseRecord, streams: number, missing: 
   return missing === 0 ? 'ready' : 'blocked';
 }
 
+/** Said in words and weight; the bar beside it shows how much is left. */
 export async function ReleaseBadge({ status }: { status: ReleaseStatus }) {
   const t = await getTranslations('development');
   return (
-    <span
-      className={cn(
-        'whitespace-nowrap rounded-(--radius-base) border px-1.5 py-0.5 text-xs',
-        status === 'ready' || status === 'shipped'
-          ? 'border-success text-success'
-          : status === 'blocked'
-            ? 'border-warning text-warning'
-            : 'border-border text-muted-foreground',
-      )}
-    >
+    <span className={cn('whitespace-nowrap font-semibold', (status === 'empty' || status === 'cancelled') && 'text-muted-foreground')}>
       {t(`status_${status}`)}
     </span>
   );
@@ -46,13 +38,21 @@ export async function dueLabel(dueOn: string | null): Promise<{ text: string; la
   return { text: t('dueIn', { date, when: format.relativeTime(day, { now: today, unit: 'day' }) }), late: false };
 }
 
-export function MergedBar({ merged, total, label }: { merged: number; total: number; label: string }) {
-  return (
-    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span aria-hidden className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted">
-        <span className="block h-full rounded-full bg-success" style={{ width: `${total === 0 ? 0 : (merged / total) * 100}%` }} />
+/** One piece per line of work: filled when it is in the main branch. */
+export function MergedBar({ merged, total, className }: { merged: number; total: number; className?: string }) {
+  if (total === 0) return null;
+  if (total > 24) {
+    return (
+      <span aria-hidden className={cn('block h-2.5 border border-foreground', className)}>
+        <span className="block h-full bg-foreground" style={{ width: `${(merged / total) * 100}%` }} />
       </span>
-      {label}
+    );
+  }
+  return (
+    <span aria-hidden className={cn('flex h-2.5 gap-1', className)}>
+      {Array.from({ length: total }, (_, index) => (
+        <span key={index} className={cn('min-w-0 flex-1 border border-foreground', index < merged && 'bg-foreground')} />
+      ))}
     </span>
   );
 }

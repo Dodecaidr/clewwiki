@@ -55,12 +55,19 @@ function MermaidDialogBody({
   const [template, setTemplate] = useState(initialSource === null ? (MERMAID_TEMPLATES[0]?.id ?? '') : '');
   const issues = checkMermaidSource(source);
 
-  const chooseTemplate = (id: string) => {
+  // Somebody's own text is not thrown away by a menu: asked about right here.
+  const [wanted, setWanted] = useState<string | null>(null);
+
+  const chooseTemplate = (id: string, agreed = false) => {
     const chosen = MERMAID_TEMPLATES.find((candidate) => candidate.id === id);
     if (!chosen) return;
     const untouched =
       source.trim() === '' || MERMAID_TEMPLATES.some((candidate) => candidate.source === source);
-    if (!untouched && !window.confirm(t('mermaidReplaceConfirm'))) return;
+    if (!untouched && !agreed) {
+      setWanted(id);
+      return;
+    }
+    setWanted(null);
     setTemplate(id);
     setSource(chosen.source);
   };
@@ -97,6 +104,19 @@ function MermaidDialogBody({
               ))}
             </Select>
           </Field>
+          {wanted === null ? null : (
+            <div role="alert" className="grid justify-items-start gap-2 bg-muted p-4 text-sm">
+              <p>{t('mermaidReplaceConfirm')}</p>
+              <span className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => chooseTemplate(wanted, true)}>
+                  {t('mermaidReplace')}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setWanted(null)}>
+                  {t('dialogCancel')}
+                </Button>
+              </span>
+            </div>
+          )}
           <Field label={t('mermaidSource')} htmlFor="mermaid-source">
             <textarea
               id="mermaid-source"
@@ -107,7 +127,7 @@ function MermaidDialogBody({
               }}
               spellCheck={false}
               aria-invalid={issues.length > 0}
-              className="min-h-80 w-full rounded-(--radius-base) border border-input bg-card p-3 font-mono text-xs leading-relaxed"
+              className="field min-h-80 w-full p-3 font-mono text-sm leading-relaxed"
             />
           </Field>
           {issues.length > 0 ? (
@@ -118,7 +138,7 @@ function MermaidDialogBody({
         </div>
         <div className="grid content-start gap-2">
           <p className="text-sm font-medium">{t('mermaidPreview')}</p>
-          <div className="min-h-40 rounded-(--radius-base) border border-border p-3">
+          <div className="min-h-40 border border-border p-3">
             <MermaidPreview
               source={source}
               labels={{
@@ -291,7 +311,7 @@ function ImageDialogBody({
               type="file"
               accept={UPLOADABLE_IMAGE_TYPES.join(',')}
               disabled={uploading}
-              className="text-sm file:mr-3 file:rounded-(--radius-base) file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm"
+              className="text-sm file:mr-3 file:file:border file:border-input file:bg-card file:px-3 file:py-1.5 file:text-sm"
               onChange={(event) => void upload(event.target.files?.[0])}
             />
           </Field>
@@ -384,7 +404,7 @@ function SourceDialogBody({
           value={source}
           onChange={(event) => setSource(event.target.value)}
           spellCheck={false}
-          className="min-h-64 w-full rounded-(--radius-base) border border-input bg-card p-3 font-mono text-xs leading-relaxed"
+          className="min-h-64 w-full border border-input bg-card p-3 font-mono text-sm leading-relaxed"
         />
       </Field>
     </EditorDialog>

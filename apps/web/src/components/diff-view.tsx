@@ -105,9 +105,9 @@ export function DiffView({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-      {diff.coarse ? <p className="text-xs text-muted-foreground">{labels.coarse}</p> : null}
-      <div className="overflow-x-auto rounded-(--radius-base) border border-border">
-        <table className="w-full border-collapse font-mono text-xs leading-5">
+      {diff.coarse ? <p className="text-sm text-muted-foreground">{labels.coarse}</p> : null}
+      <div className="overflow-x-auto border border-border">
+        <table className="w-full border-collapse font-mono text-sm leading-5">
           <caption className="sr-only">{labels.caption}</caption>
           <thead className="sr-only">
             <tr>
@@ -225,9 +225,9 @@ function ColumnsView({ diff, labels, after }: { diff: TextDiff; labels: DiffView
   );
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-      {diff.coarse ? <p className="text-xs text-muted-foreground">{labels.coarse}</p> : null}
-      <div className="overflow-hidden rounded-(--radius-base) border border-border">
-        <table className="w-full table-fixed border-collapse font-mono text-xs leading-5">
+      {diff.coarse ? <p className="text-sm text-muted-foreground">{labels.coarse}</p> : null}
+      <div className="overflow-hidden border border-border">
+        <table className="w-full table-fixed border-collapse font-mono text-sm leading-5">
           <caption className="sr-only">{labels.caption}</caption>
           <colgroup>
             <col className="w-12" />

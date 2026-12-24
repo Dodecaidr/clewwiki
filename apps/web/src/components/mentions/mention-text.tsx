@@ -19,7 +19,7 @@ export async function MentionText({ text }: { text: string }) {
     return href === null ? (
       <Fragment key={index}>{part.text}</Fragment>
     ) : (
-      <Link key={index} href={href} className="font-medium underline underline-offset-2">
+      <Link key={index} href={href} className="font-medium tlink">
         @{part.name}
       </Link>
     );

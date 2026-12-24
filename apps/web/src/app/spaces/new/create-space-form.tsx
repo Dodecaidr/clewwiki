@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { createSpaceAction } from '../actions';
 import type { SpaceFormState } from '../actions';
 import { Alert } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, Input, Label } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 
@@ -83,17 +83,17 @@ export function CreateSpaceForm() {
           name="description"
           maxLength={2000}
           className={cn(
-            'min-h-28 w-full rounded-(--radius-base) border border-input bg-card p-3 text-sm',
+            'field min-h-28 w-full p-3',
           )}
         />
-        <p className="text-xs text-muted-foreground">{t('descriptionHint')}</p>
+        <p className="text-sm text-muted-foreground">{t('descriptionHint')}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>
           {pending ? tc('loading') : t('create')}
         </Button>
-        <Link href="/" className="text-sm text-muted-foreground hover:text-foreground hover:underline">
+        <Link href="/" className={buttonVariants({ variant: 'outline' })}>
           {tc('cancel')}
         </Link>
       </div>

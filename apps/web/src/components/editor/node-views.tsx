@@ -52,7 +52,7 @@ function BlockFrame({
   return (
     <NodeViewWrapper
       className={cn(
-        'my-4 rounded-(--radius-base) border bg-card',
+        'my-4 border bg-card',
         selected ? 'border-ring ring-2 ring-ring/30' : 'border-border',
         invalid && 'border-destructive/60',
       )}
@@ -60,14 +60,14 @@ function BlockFrame({
     >
       <div
         contentEditable={false}
-        className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+        className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-sm text-muted-foreground"
       >
         <span className="font-medium">{label}</span>
         <span className="flex gap-1">
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onEdit}>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-sm" onClick={onEdit}>
             {editLabel}
           </Button>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onDelete}>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-sm" onClick={onDelete}>
             {deleteLabel}
           </Button>
         </span>
@@ -139,7 +139,7 @@ export function RawBlockView({ node, updateAttributes, deleteNode, selected }: R
       onDelete={deleteNode}
       onEdit={() => ui.editSource(source, (next) => updateAttributes({ source: next }))}
     >
-      <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs text-muted-foreground">{source}</pre>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-mono text-sm text-muted-foreground">{source}</pre>
     </BlockFrame>
   );
 }
@@ -151,7 +151,7 @@ export function RawInlineView({ node, selected }: ReactNodeViewProps) {
       as="span"
       title={t('rawInlineTitle')}
       className={cn(
-        'rounded border border-dashed border-border bg-muted px-1 font-mono text-[0.85em] text-muted-foreground',
+        'border border-dashed border-border bg-muted px-1 font-mono text-[0.85em] text-muted-foreground',
         selected && 'border-ring',
       )}
     >

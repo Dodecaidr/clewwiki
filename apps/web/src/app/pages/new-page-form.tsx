@@ -47,26 +47,24 @@ export function NewPageForm({ userId, ...props }: Omit<PageFormProps, 'mode' | '
   const left = parseDrafts(raw).filter((draft) => draft.id !== id && draft.savedAt < since);
   const parentIds = new Set(props.parents.map((parent) => parent.id));
 
-  return (
-    <div className="grid gap-5">
-      {left.length > 0 ? (
+  const drafts =
+    left.length > 0 ? (
         <Alert className="grid gap-3">
-          <p className="font-medium">{t('draftsTitle', { count: left.length })}</p>
+          <p className="font-semibold">{t('draftsTitle', { count: left.length })}</p>
           <ul className="grid gap-2">
             {left.map((draft) => (
               <li key={draft.id} className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">
-                  {draft.title.trim() || t('draftUntitled')} · {formatDateTime(format, new Date(draft.savedAt))}
+                  {draft.title.trim() || t('draftUntitled')}, {formatDateTime(format, new Date(draft.savedAt))}
                 </span>
                 <span className="flex gap-2">
-                  <Button type="button" size="sm" variant="outline" className="max-lg:h-11" onClick={() => setOpened(draft)}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setOpened(draft)}>
                     {t('draftContinue')}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    className="max-lg:h-11"
+                    variant="outline"
                     onClick={() => {
                       dropDraft(window.localStorage, key, draft.id);
                       for (const listener of listeners) listener();
@@ -79,9 +77,12 @@ export function NewPageForm({ userId, ...props }: Omit<PageFormProps, 'mode' | '
             ))}
           </ul>
         </Alert>
-      ) : null}
+    ) : null;
+
+  return (
       <PageForm
         {...props}
+        notice={drafts}
         key={id}
         mode="create"
         draft={{ id, storageKey: key }}
@@ -99,6 +100,5 @@ export function NewPageForm({ userId, ...props }: Omit<PageFormProps, 'mode' | '
             : props.initial
         }
       />
-    </div>
   );
 }

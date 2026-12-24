@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DragEvent, KeyboardEvent } from 'react';
 
+import { Icon } from '@/components/icons';
 import { TREE_KIND_COOKIE } from '@/lib/pages/tree-filter';
 import type { KindFilter } from '@/lib/pages/tree-filter';
 import {
@@ -164,7 +165,7 @@ function TreeRow({
   }
 
   return (
-    <li className="grid min-w-0 gap-0.5" onKeyDown={onKeyDown}>
+    <li className="grid min-w-0" onKeyDown={onKeyDown}>
       <div
         draggable={arrange !== null}
         onDragStart={
@@ -200,10 +201,10 @@ function TreeRow({
           else arrange.place(parentId, node.id);
         }}
         className={cn(
-          'group flex min-w-0 items-center rounded-(--radius-base) text-sm hover:bg-secondary max-lg:min-h-11',
-          active && 'bg-secondary',
+          'group flex min-w-0 items-center text-sm max-lg:min-h-11',
+          active ? 'bg-foreground text-background' : 'hover:bg-secondary',
           arrange?.dragged === node.id && 'opacity-50',
-          zone === 'inside' && 'bg-secondary outline-2 -outline-offset-2 outline-primary',
+          zone === 'inside' && 'outline-2 -outline-offset-2 outline-foreground',
           zone === 'before' && 'shadow-[0_-2px_0_0_var(--primary)]',
           zone === 'after' && 'shadow-[0_2px_0_0_var(--primary)]',
         )}
@@ -214,11 +215,9 @@ function TreeRow({
             aria-expanded={open}
             aria-label={t(open ? 'treeCollapse' : 'treeExpand', { title: node.title })}
             onClick={() => tree.toggle(node)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-base) text-muted-foreground hover:text-foreground max-lg:size-11"
+            className="flex h-9 w-6 shrink-0 cursor-pointer items-center justify-center max-lg:size-11"
           >
-            <span aria-hidden className={cn('text-[10px] transition-transform motion-reduce:transition-none', open && 'rotate-90')}>
-              ▶
-            </span>
+            <Icon name="right" className={cn('size-3.5 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
           </button>
         ) : (
           <span aria-hidden className="w-6 shrink-0 max-lg:w-11" />
@@ -232,16 +231,12 @@ function TreeRow({
           className={cn(
             // min-w-0 down the whole chain: without it a long title widens the
             // grid track past the sidebar and is drawn over the page beside it.
-            'flex min-w-0 flex-1 items-center gap-1 py-1 pr-2',
-            active
-              ? 'font-medium text-foreground'
-              : depth === 0 && branch
-                ? 'font-medium text-foreground'
-                : 'text-muted-foreground',
-            node.through && !active && 'opacity-60',
+            'flex min-w-0 flex-1 items-center gap-1.5 py-2 pl-2 pr-2 leading-tight focus-visible:-outline-offset-2',
+            active && 'font-semibold outline-background',
+            node.through && !active && 'text-muted-foreground',
           )}
         >
-          <span className="min-w-0 truncate max-lg:line-clamp-2 max-lg:whitespace-normal">{node.title}</span>
+          <span className="line-clamp-3 min-w-0 [overflow-wrap:anywhere]">{node.title}</span>
           {stale > 0 ? (
             // The count, not a dot: "3 anchors out of date" is a different
             // thing to walk into than "something here changed".
@@ -249,7 +244,7 @@ function TreeRow({
               role="img"
               aria-label={staleLabel}
               title={staleLabel}
-              className="inline-flex shrink-0 items-center rounded-(--radius-base) border border-destructive/40 bg-destructive/10 px-1 text-[10px] font-medium leading-4"
+              className={cn('shrink-0 text-xs font-bold tabular-nums', !active && 'text-destructive')}
             >
               {stale}
             </span>
@@ -262,7 +257,7 @@ function TreeRow({
               role="img"
               aria-label={claimLabel}
               title={claimLabel}
-              className="inline-block size-1.5 shrink-0 rounded-full bg-primary"
+              className="inline-block size-2 shrink-0 bg-current"
             />
           ) : null}
         </Link>
@@ -271,9 +266,9 @@ function TreeRow({
             href={`${tree.addHref}?parent=${node.id}`}
             aria-label={t('treeAddUnder', { title: node.title })}
             title={t('addChild')}
-            className="flex size-6 shrink-0 items-center justify-center rounded-(--radius-base) text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-lg:hidden"
+            className="flex h-9 w-7 shrink-0 items-center justify-center opacity-0 focus-visible:opacity-100 group-hover:opacity-100 max-lg:hidden"
           >
-            <span aria-hidden>+</span>
+            <Icon name="plus" className="size-3.5" />
           </Link>
         ) : null}
       </div>
@@ -294,7 +289,7 @@ function TreeLevel({
   parentId?: string | null;
 }) {
   return (
-    <ul className={cn('grid min-w-0 gap-0.5', depth > 0 && depth <= 5 && 'ml-3 border-l border-border')}>
+    <ul className={cn('grid min-w-0', depth > 0 && depth <= 5 && 'ml-4')}>
       {nodes.map((node, index) => {
         // Beside itself a page has not moved, so its own neighbour is skipped.
         const before = nodes.slice(0, index).filter((entry) => entry.id !== tree.arrange?.dragged);
@@ -382,7 +377,7 @@ export function PageTree({
   }, [activeId]);
 
   if (nodes.length === 0) {
-    return <p className="px-2 py-1 text-sm text-muted-foreground">{emptyLabel}</p>;
+    return <p className="py-1 text-sm text-muted-foreground">{emptyLabel}</p>;
   }
 
   const isOpen = (node: PageTreeItem): boolean => {
@@ -454,64 +449,61 @@ export function PageTree({
         }}
         aria-label={t('treeSearchLabel')}
         placeholder={t('treeSearchPlaceholder')}
-        className="h-8 w-full min-w-0 rounded-(--radius-base) border border-input bg-transparent px-2 text-sm placeholder:text-muted-foreground max-lg:h-11 max-lg:text-base"
+        className="field h-10 w-full min-w-0 px-3 text-sm max-lg:h-11 max-lg:text-base"
       />
-      <div className="flex flex-wrap items-center gap-1 text-xs">
-        <div role="group" aria-label={t('treeFilterLabel')} className="flex flex-wrap gap-1">
-          {kindFilters.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={option === kind}
-              onClick={() => {
-                setKind(option);
-                // A per-browser convenience, not a setting: a plain cookie the
-                // layout reads on the next request.
-                document.cookie = `${TREE_KIND_COOKIE}=${option}; path=/; max-age=31536000; samesite=lax`;
-              }}
-              className={cn(
-                'min-h-6 rounded-full border px-2 max-lg:min-h-9 max-lg:px-3',
-                option === kind
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {option === 'all' ? t('treeFilterAll') : t(`kind_${option}`)}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-2 text-sm">
+        <label className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="text-muted-foreground">{t('treeShow')}</span>
+          <select
+            value={kind}
+            onChange={(event) => {
+              const option = event.target.value as KindFilter;
+              setKind(option);
+              // A per-browser convenience, not a setting: a plain cookie the
+              // layout reads on the next request.
+              document.cookie = `${TREE_KIND_COOKIE}=${option}; path=/; max-age=31536000; samesite=lax`;
+            }}
+            className="field min-h-10 min-w-0 flex-1 border-x-0 border-t-0 pl-2 max-lg:min-h-11"
+          >
+            {kindFilters.map((option) => (
+              <option key={option} value={option}>
+                {option === 'all' ? t('treeFilterAll') : t(`kind_${option}`)}
+              </option>
+            ))}
+          </select>
+        </label>
         {branches.length > 0 && !filtering ? (
           <button
             type="button"
             onClick={() => setAll(!anyOpen)}
-            className="ml-auto min-h-6 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline max-lg:min-h-9"
+            className="tlink min-h-10 cursor-pointer text-muted-foreground hover:text-foreground max-lg:min-h-11"
           >
             {t(anyOpen ? 'treeCollapseAll' : 'treeExpandAll')}
           </button>
         ) : null}
       </div>
-      <p role="status" className={cn('px-2 text-xs text-muted-foreground', !(filtering && found.length > 0) && 'sr-only')}>
+      <p role="status" className={cn('text-sm text-muted-foreground', !(filtering && found.length > 0) && 'sr-only')}>
         {filtering ? t('treeFound', { count: found.length, total }) : ''}
       </p>
       {placing === 'failed' ? (
-        <p role="alert" className="px-2 text-xs text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {t('treePlaceFailed')}
         </p>
       ) : null}
       {shown.length > 0 ? (
         <TreeLevel nodes={shown} depth={0} tree={{ activeId, hrefBase, addHref, isOpen, toggle, arrange }} />
       ) : filtering ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">
+        <p className="py-1 text-sm text-muted-foreground">
           {t('treeNothing')}{' '}
           <Link
             href={`${searchHref}&q=${encodeURIComponent(query.trim())}`}
-            className="text-foreground underline underline-offset-2"
+            className="tlink text-foreground"
           >
             {t('treeSearchText')}
           </Link>
         </p>
       ) : (
-        <p className="px-2 py-1 text-sm text-muted-foreground">{t('treeFilterNone')}</p>
+        <p className="py-1 text-sm text-muted-foreground">{t('treeFilterNone')}</p>
       )}
     </div>
   );

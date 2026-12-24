@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useState } from 'react';
 
+import { Ask } from '@/components/ask';
 import { FolderSelect } from './folders';
 import { DropArea, PickFiles, UploadList, useUploads } from './uploads';
 import { Button } from '@/components/ui/button';
@@ -46,8 +47,8 @@ export function NewVersion({ address }: { address: string }) {
   return (
     <DropArea onFiles={take} hint={t('dropVersion')} className="grid gap-3">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid min-w-56 flex-1 gap-1 text-sm">
-          <span className="font-medium">{tf('note')}</span>
+        <label className="grid min-w-56 max-w-140 flex-1 gap-2 text-sm">
+          <span className="font-semibold">{tf('note')}</span>
           <Input value={note} maxLength={1000} placeholder={tf('notePlaceholder')} onChange={(event) => setNote(event.target.value)} />
         </label>
         <PickFiles label={t('uploadVersion')} multiple={false} onFiles={take} />
@@ -60,32 +61,18 @@ export function NewVersion({ address }: { address: string }) {
 export function RestoreVersion({ fileId, version }: { fileId: string; version: number }) {
   const t = useTranslations('pageFiles');
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
   return (
-    <>
-      <button
-        type="button"
-        disabled={pending}
-        className="min-h-6 text-xs underline underline-offset-2 disabled:opacity-60 max-lg:min-h-11"
-        onClick={() => {
-          if (!window.confirm(t('restoreConfirm', { version }))) return;
-          setPending(true);
-          void send(`/api/v1/files/${fileId}/restore`, 'POST', { version }).then((status) => {
-            setPending(false);
-            setFailed(status !== 200);
-            router.refresh();
-          });
-        }}
-      >
-        {t('restore')}
-      </button>
-      {failed ? (
-        <span role="alert" className="text-xs text-destructive">
-          {t('restoreFailed')}
-        </span>
-      ) : null}
-    </>
+    <Ask
+      label={t('restore')}
+      title={t('restoreAsk', { version })}
+      description={t('restoreWhat')}
+      confirm={t('restore')}
+      onConfirm={async () => {
+        const done = (await send(`/api/v1/files/${fileId}/restore`, 'POST', { version })) === 200;
+        router.refresh();
+        return done ? null : t('restoreFailed');
+      }}
+    />
   );
 }
 
@@ -145,44 +132,45 @@ export function EditFile({
       <Field label={t('columnName')} htmlFor="file-name">
         <Input id="file-name" value={nextName} required maxLength={200} onChange={(event) => setNextName(event.target.value)} />
       </Field>
-      <fieldset className="grid gap-2 text-sm">
-        <legend className="mb-1.5 font-medium">{t('columnPlace')}</legend>
-        <label className="flex min-h-8 items-center gap-2 max-lg:min-h-11">
-          <input type="radio" name="place" checked={place === 'folder'} onChange={() => setPlace('folder')} />
-          {t('inFolder')}
-        </label>
-        {place === 'folder' ? (
-          <FolderSelect aria-label={t('inFolder')} folders={folders} value={nextFolder} onChange={setNextFolder} />
-        ) : null}
-        <label className="flex min-h-8 items-center gap-2 max-lg:min-h-11">
-          <input type="radio" name="place" checked={place === 'page'} onChange={() => setPlace('page')} />
-          {t('onPage')}
-        </label>
-        {place === 'page' ? (
-          <Select aria-label={t('onPage')} value={nextPage} onChange={(event) => setNextPage(event.target.value)}>
-            <option value="" disabled>
-              {t('choosePage')}
-            </option>
-            {pages.map((page) => (
-              <option key={page.id} value={page.id}>
-                {`${'  '.repeat(page.depth)}${page.title}`}
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">{t('columnPlace')}</legend>
+        <div className="options">
+          {(['folder', 'page'] as const).map((value) => (
+            <label key={value} className="option">
+              <input type="radio" name="place" checked={place === value} onChange={() => setPlace(value)} />
+              <span className="option-name">{t(value === 'folder' ? 'inFolder' : 'onPage')}</span>
+            </label>
+          ))}
+        </div>
+        <div className="mt-3">
+          {place === 'folder' ? (
+            <FolderSelect aria-label={t('inFolder')} folders={folders} value={nextFolder} onChange={setNextFolder} />
+          ) : (
+            <Select aria-label={t('onPage')} value={nextPage} onChange={(event) => setNextPage(event.target.value)}>
+              <option value="" disabled>
+                {t('choosePage')}
               </option>
-            ))}
-          </Select>
-        ) : null}
+              {pages.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {`${'\u2003'.repeat(page.depth)}${page.title}`}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
       </fieldset>
-      {linked && !nothing ? <p className="text-xs text-muted-foreground">{t('linksBreak')}</p> : null}
+      {linked && !nothing ? <p className="text-sm text-muted-foreground">{t('linksBreak')}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm" className="max-lg:h-11" disabled={pending || nothing}>
+        <Button type="submit" size="sm" disabled={pending || nothing}>
           {t('save')}
         </Button>
         {result === 'saved' ? (
-          <span role="status" className="text-xs text-muted-foreground">
+          <span role="status" className="text-sm text-muted-foreground">
             {t('saved')}
           </span>
         ) : null}
         {result !== null && result !== 'saved' ? (
-          <span role="alert" className="text-xs text-destructive">
+          <span role="alert" className="text-sm text-destructive">
             {t(result, { name: nextName })}
           </span>
         ) : null}
@@ -194,36 +182,21 @@ export function EditFile({
 export function TrashFile({ fileId, name, backHref }: { fileId: string; name: string; backHref: string }) {
   const t = useTranslations('files');
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
   return (
-    <span className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        className="max-lg:h-11"
-        disabled={pending}
-        onClick={() => {
-          if (!window.confirm(t('trashConfirm', { count: 1 }))) return;
-          setPending(true);
-          void send(`/api/v1/files/${fileId}`, 'DELETE').then((status) => {
-            if (status === 200) {
-              router.push(backHref);
-              router.refresh();
-              return;
-            }
-            setPending(false);
-            setFailed(true);
-          });
-        }}
-      >
-        {t('trash')}
-      </Button>
-      {failed ? (
-        <span role="alert" className="text-xs text-destructive">
-          {t('failedGeneric', { name })}
-        </span>
-      ) : null}
-    </span>
+    <Ask
+      destructive
+      label={t('trash')}
+      title={t('trashCount', { count: 1 })}
+      description={t('trashWhat')}
+      confirm={t('trash')}
+      onConfirm={async () => {
+        const done = (await send(`/api/v1/files/${fileId}`, 'DELETE')) === 200;
+        if (done) {
+          router.push(backHref);
+          router.refresh();
+        }
+        return done ? null : t('failedGeneric', { name });
+      }}
+    />
   );
 }

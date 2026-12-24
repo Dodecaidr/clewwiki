@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { mentionLinker } from '@/lib/mentions/service';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
 import { getStream, listReleases, listStreamProblems } from '@/lib/development/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
@@ -14,13 +15,14 @@ import { renderLabels } from '@/lib/pages/render-labels';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { issueLinker, readTrackers } from '@/lib/trackers/settings';
-import { spaceDevelopmentHref, spaceDiscussionHref, spaceDiscussionsHref, spacePageHref } from '@/lib/spaces/urls';
+import { spaceDevelopmentHref, spaceDiscussionHref, spaceDiscussionsHref, spaceHref, spacePageHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
-import { formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 
 import { DocsPageButton, StreamEditForm } from '../forms';
 import { buildRows } from '../rows';
-import { StreamRow } from '../stream-row';
+import { StreamFacts } from '../stream-row';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +46,7 @@ export default async function StreamPage({ params }: { params: Promise<{ key: st
   if (!stream || stream.spaceId !== space.id) notFound();
 
   const t = await getTranslations('development');
-  const format = await getFormatter();
+  const when = await getWhen();
   const [releases, problems, docsPage] = await Promise.all([
     listReleases(session.workspace.id, space.id),
     listStreamProblems(session.workspace.id, stream.id),
@@ -61,109 +63,110 @@ export default async function StreamPage({ params }: { params: Promise<{ key: st
   const docs = docsPage && docsPage.deletedAt === null ? docsPage : null;
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <Link href={spaceDevelopmentHref(space.key)} className="text-xs text-muted-foreground hover:underline">
-          ← {t('title')}
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{stream.title}</h1>
+    <div>
+      <PageHead
+        title={stream.title}
+        crumbsLabel={t('title')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: t('title'), href: `${spaceDevelopmentHref(space.key)}?tab=streams` },
+          { label: stream.title },
+        ]}
+        actions={
+          writer ? (
+            <Link href={`${spaceDiscussionsHref(space.key)}/new?stream=${stream.id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('openProblem')}
+            </Link>
+          ) : null
+        }
+      >
+        {row ? (
+          <div className="mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            {row.ref && row.ref !== row.title ? <span className="font-mono text-sm [overflow-wrap:anywhere]">{row.ref}</span> : null}
+            <StreamFacts row={row} labels={labels} />
+            {row.releaseName ? <span>→ {row.releaseName}</span> : null}
+            {row.issues.map(({ key: issueKey, url, issue }) => (
+              <a key={issueKey} href={url ?? undefined} rel="noopener noreferrer" className={cn('font-mono text-sm', url && 'tlink')}>
+                {issueKey}
+                {issue?.status ? ` · ${issue.status}` : ''}
+              </a>
+            ))}
+          </div>
+        ) : null}
         {stream.branch?.subject ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             {t('lastCommitSubject')}: <span className="font-mono">{stream.branch.subject}</span>
           </p>
         ) : null}
-      </div>
+      </PageHead>
 
-      {row ? (
-        <ul>
-          <StreamRow row={row} labels={labels} />
-        </ul>
-      ) : null}
+      <Section title={t('goal')} titleId="stream-goal-title">
+        {goalHtml ? <PageBody html={goalHtml} /> : <p className="text-muted-foreground">{t('noGoal')}</p>}
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('goal')}</CardTitle>
-        </CardHeader>
-        <CardBody>{goalHtml ? <PageBody html={goalHtml} /> : <p className="text-sm text-muted-foreground">{t('noGoal')}</p>}</CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('problemsHeading', { count: openCount })}</CardTitle>
-        </CardHeader>
-        <CardBody className="grid gap-3 text-sm">
-          <p className="text-xs text-muted-foreground">{t('problemsIntro')}</p>
-          {problems.length === 0 ? <p className="text-muted-foreground">{t('noProblems')}</p> : null}
-          <ul className="grid gap-1.5">
+      <Section title={t('problemsHeading', { count: openCount })} titleId="stream-problems" note={<p>{t('problemsIntro')}</p>}>
+        {problems.length === 0 ? (
+          <p className="text-muted-foreground">{t('noProblems')}</p>
+        ) : (
+          <ul className="rows">
             {problems.map((problem) => (
-              <li key={problem.id} className="flex flex-wrap items-baseline gap-x-2">
-                <Link href={spaceDiscussionHref(space.key, problem.id)} className="font-medium hover:underline">
-                  {problem.title}
-                </Link>
-                <span className="text-xs text-muted-foreground">
-                  {problem.status === 'open' ? t('problemOpen') : t('problemResolved')} · {problem.openedByLabel} ·{' '}
-                  {formatDateTime(format, problem.lastActivityAt)}
-                </span>
-                {problem.decisionPageId ? (
-                  <Link href={spacePageHref(space.key, problem.decisionPageId)} className="text-xs text-primary hover:underline">
-                    {t('decision')}
+              <li key={problem.id} className="row">
+                <div className="grid min-w-0 gap-1">
+                  <Link href={spaceDiscussionHref(space.key, problem.id)} className="row-title cover">
+                    {problem.title}
                   </Link>
-                ) : null}
+                  <span className="text-sm text-muted-foreground">
+                    {problem.status === 'open' ? t('problemOpen') : t('problemResolved')}
+                    {problem.decisionPageId ? (
+                      <>
+                        ,{' '}
+                        <Link href={spacePageHref(space.key, problem.decisionPageId)} className="tlink above">
+                          {t('decision')}
+                        </Link>
+                      </>
+                    ) : null}
+                  </span>
+                </div>
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  {problem.openedByLabel}, {when(problem.lastActivityAt)}
+                </span>
               </li>
             ))}
           </ul>
-          {writer ? (
-            <div>
-              <Link
-                href={`${spaceDiscussionsHref(space.key)}/new?stream=${stream.id}`}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
-                {t('openProblem')}
-              </Link>
-            </div>
-          ) : null}
-        </CardBody>
-      </Card>
+        )}
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('docsHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody className="grid gap-2 text-sm">
-          {docs ? (
-            <Link href={spacePageHref(space.key, docs.id)} className="font-medium text-primary hover:underline">
-              {docs.title}
-            </Link>
-          ) : (
-            <>
-              <p className="text-muted-foreground">{t('noDocs')}</p>
-              {writer ? <DocsPageButton spaceKey={space.key} streamId={stream.id} /> : null}
-            </>
-          )}
-        </CardBody>
-      </Card>
+      <Section title={t('docsHeading')} titleId="stream-docs">
+        {docs ? (
+          <Link href={spacePageHref(space.key, docs.id)} className="row-title tlink">
+            {docs.title}
+          </Link>
+        ) : (
+          <div className="grid justify-items-start gap-4">
+            <p className="text-muted-foreground">{t('noDocs')}</p>
+            {writer ? <DocsPageButton spaceKey={space.key} streamId={stream.id} /> : null}
+          </div>
+        )}
+      </Section>
 
       {writer ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('editHeading')}</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <StreamEditForm
-              spaceKey={space.key}
-              stream={{
-                id: stream.id,
-                title: stream.title,
-                ref: stream.ref,
-                state: stream.state,
-                goal: stream.goal,
-                issueKeys: stream.issueKeys,
-                releaseId: stream.releaseId,
-              }}
-              releases={releases.filter((release) => (release.state === 'planned' && release.cancelledAt === null) || release.id === stream.releaseId).map((release) => ({ id: release.id, name: release.name }))}
-            />
-          </CardBody>
-        </Card>
+        <Section title={t('editHeading')} titleId="stream-edit">
+          <StreamEditForm
+            spaceKey={space.key}
+            stream={{
+              id: stream.id,
+              title: stream.title,
+              ref: stream.ref,
+              state: stream.state,
+              goal: stream.goal,
+              issueKeys: stream.issueKeys,
+              releaseId: stream.releaseId,
+            }}
+            releases={releases
+              .filter((release) => (release.state === 'planned' && release.cancelledAt === null) || release.id === stream.releaseId)
+              .map((release) => ({ id: release.id, name: release.name }))}
+          />
+        </Section>
       ) : null}
     </div>
   );

@@ -1,9 +1,9 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import { diffText, splitLines } from '@clewwiki/content/diff';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { DiffView } from '@/components/diff-view';
 import { Alert } from '@/components/ui/card';
 import { loginHref } from '@/lib/login-href';
@@ -12,7 +12,7 @@ import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { skillMarkdown } from '@/lib/skills/serialize';
 import { getSkillBySlug, getSkillRevision, listSkillRevisions } from '@/lib/skills/service';
-import { spaceSkillHref } from '@/lib/spaces/urls';
+import { spaceHref, spaceSkillHref, spaceSkillsHref } from '@/lib/spaces/urls';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
 import { formatDateTime } from '@/lib/utils';
 
@@ -45,6 +45,7 @@ export default async function SkillRevisionPage({ params }: Props) {
   if (!revision) notFound();
 
   const t = await getTranslations('skills');
+  const ts = await getTranslations('spaces');
   const tr = await getTranslations('reviews');
   const format = await getFormatter();
   const nameOf = await resolveActors(session.workspace.id, [{ type: revision.authorType, id: revision.authorId }]);
@@ -63,18 +64,21 @@ export default async function SkillRevisionPage({ params }: Props) {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <p className="text-xs text-muted-foreground">
-          <Link href={spaceSkillHref(space.key, skill.slug)} className="underline underline-offset-2">
-            {skill.name}
-          </Link>
+      <PageHead
+        title={t('revisionTitle', { number })}
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: t('title'), href: spaceSkillsHref(space.key) },
+          { label: skill.name, href: spaceSkillHref(space.key, skill.slug) },
+          { label: t('revisionTitle', { number }) },
+        ]}
+      >
+        <p className="mt-3 text-muted-foreground">
+          {author.type === 'agent' ? tr('byAgent', { name: author.label }) : author.label}, {formatDateTime(format, revision.createdAt)}
+          {revision.restoredFrom === null ? null : `, ${t('revisionRestored', { number: revision.restoredFrom })}`}
         </p>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('revisionTitle', { number })}</h1>
-        <p className="text-sm text-muted-foreground">
-          {author.type === 'agent' ? tr('byAgent', { name: author.label }) : author.label} · {formatDateTime(format, revision.createdAt)}
-          {revision.restoredFrom === null ? null : ` · ${t('revisionRestored', { number: revision.restoredFrom })}`}
-        </p>
-      </div>
+      </PageHead>
 
       {isLatest ? (
         <Alert>{t('revisionCurrent')}</Alert>
@@ -88,7 +92,7 @@ export default async function SkillRevisionPage({ params }: Props) {
         <ul className="grid gap-1 text-sm">
           {files.map((file) => (
             <li key={file.path} className="break-all">
-              {t(file.change)}: <span className="font-mono text-xs">{file.path}</span>
+              {t(file.change)}: <span className="font-mono text-sm">{file.path}</span>
             </li>
           ))}
         </ul>

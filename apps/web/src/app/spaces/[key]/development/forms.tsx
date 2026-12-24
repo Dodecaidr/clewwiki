@@ -83,7 +83,7 @@ export function NewStreamForm({ spaceKey, releases }: { spaceKey: string; releas
           name="goal"
           rows={3}
           maxLength={20000}
-          className="w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm"
+          className="field w-full px-3 py-2.5 text-base"
         />
       </Field>
       <div>
@@ -109,7 +109,7 @@ export function NewReleaseForm({ spaceKey }: { spaceKey: string }) {
         <Field label={t('dueOn')} htmlFor="release-due">
           <Input id="release-due" name="dueOn" type="date" />
         </Field>
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" disabled={pending}>
           {t('createRelease')}
         </Button>
       </div>
@@ -119,7 +119,7 @@ export function NewReleaseForm({ spaceKey }: { spaceKey: string }) {
 
 type ReleaseOption = { id: string; name: string };
 
-const TEXTAREA = 'w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm';
+const TEXTAREA = 'field wide w-full px-3 py-2.5 text-base';
 
 /** Every stream is in. Asked once: only whoever runs the space can take it back. */
 export function ShipReleaseForm({
@@ -214,7 +214,7 @@ export function EditReleaseForm({ spaceKey, release }: { spaceKey: string; relea
         <Field label={t('dueOn')} htmlFor="edit-release-due">
           <Input id="edit-release-due" name="dueOn" type="date" defaultValue={release.dueOn ?? ''} />
         </Field>
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {t('save')}
         </Button>
       </div>
@@ -333,7 +333,7 @@ export function AddStreamForm({
       <input type="hidden" name="releaseId" value={releaseId} />
       {state.error ? <Feedback state={state} /> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Select name="streamId" required defaultValue="" aria-label={t('addStream')} className="h-9 min-w-0 flex-1 sm:max-w-sm">
+        <Select name="streamId" required defaultValue="" aria-label={t('addStream')} className="min-w-0 flex-1 sm:max-w-md">
           <option value="" disabled>
             {t('chooseStream')}
           </option>
@@ -347,7 +347,7 @@ export function AddStreamForm({
             </optgroup>
           ))}
         </Select>
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {t('addStream')}
         </Button>
       </div>
@@ -364,7 +364,7 @@ export function RemoveFromReleaseForm({ spaceKey, streamId }: { spaceKey: string
       <input type="hidden" name="streamId" value={streamId} />
       <input type="hidden" name="releaseId" value="" />
       {state.error ? <Feedback state={state} /> : null}
-      <Button type="submit" variant="ghost" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" disabled={pending}>
         {t('removeFromRelease')}
       </Button>
     </form>
@@ -424,7 +424,7 @@ export function StreamEditForm({
           rows={5}
           maxLength={20000}
           defaultValue={stream.goal}
-          className="w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm"
+          className="field w-full px-3 py-2.5 text-base"
         />
       </Field>
       <div>
@@ -454,7 +454,7 @@ export function QuickReleaseForm({
       {state.error ? <Feedback state={state} /> : null}
       <input type="hidden" name="spaceKey" value={spaceKey} />
       <input type="hidden" name="streamId" value={streamId} />
-      <Select name="releaseId" defaultValue="" required aria-label={t('release')} className="h-7 w-auto min-w-0 py-0 text-xs">
+      <Select name="releaseId" defaultValue="" required aria-label={t('release')} className="h-10 w-auto min-w-0 py-0 text-sm">
         <option value="" disabled>
           {t('chooseRelease')}
         </option>

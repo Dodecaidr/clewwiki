@@ -104,15 +104,15 @@ export function ImportReview({ importId, items, resultHref }: ImportReviewProps)
     <div className="grid gap-4">
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <ul className="grid gap-2">
+      <ul className="border-t-2 border-foreground">
         {rows.map((row) => (
           <li
             key={row.id}
-            className="rounded-(--radius-base) border border-border p-3"
-            style={{ marginInlineStart: `${Math.min(row.depth, 6) * 16}px` }}
+            className="border-b border-border py-4"
+            style={{ paddingInlineStart: `${Math.min(row.depth, 6) * 16}px` }}
           >
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-sm font-medium">
+              <label className="flex min-h-11 items-center gap-3 font-semibold">
                 <input
                   type="checkbox"
                   checked={row.decision !== 'skip'}
@@ -131,16 +131,16 @@ export function ImportReview({ importId, items, resultHref }: ImportReviewProps)
               </label>
 
               {row.conflictPageId === null ? null : (
-                <span className="rounded bg-muted px-2 py-0.5 text-xs">{t('conflictBadge')}</span>
+                <span className="text-sm text-destructive">{t('conflictBadge')}</span>
               )}
               {row.claimedBy === null ? null : (
-                <span className="rounded bg-muted px-2 py-0.5 text-xs">
+                <span className="text-sm text-destructive">
                   {t('claimedBadge', { holder: row.claimedBy })}
                 </span>
               )}
               <button
                 type="button"
-                className="ml-auto text-xs underline underline-offset-2"
+                className="tlink ml-auto text-sm"
                 onClick={() => setOpen(open === row.id ? null : row.id)}
               >
                 {open === row.id ? t('hideBody') : t('showBody')}
@@ -150,7 +150,7 @@ export function ImportReview({ importId, items, resultHref }: ImportReviewProps)
             <div className="mt-2 grid gap-2">
               <Input
                 aria-label={t('targetPath')}
-                className="h-8 font-mono text-xs"
+                className="font-mono"
                 defaultValue={row.targetPath}
                 disabled={pending}
                 onBlur={(event) => {
@@ -160,7 +160,7 @@ export function ImportReview({ importId, items, resultHref }: ImportReviewProps)
               />
 
               {row.warnings.length === 0 ? null : (
-                <ul className="grid gap-1 text-xs text-muted-foreground">
+                <ul className="grid gap-1 text-sm text-muted-foreground">
                   {row.warnings.map((warning, index) => (
                     <li key={`${warning.code}-${index}`}>
                       {t(`warning_${warning.code}`)}
@@ -171,7 +171,7 @@ export function ImportReview({ importId, items, resultHref }: ImportReviewProps)
               )}
 
               {open === row.id ? (
-                <pre className="max-h-80 overflow-auto rounded-(--radius-base) border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground">
+                <pre className="max-h-80 overflow-auto bg-muted p-4 font-mono text-sm">
                   {row.markdown === '' ? t('emptyBody') : row.markdown}
                 </pre>
               ) : null}

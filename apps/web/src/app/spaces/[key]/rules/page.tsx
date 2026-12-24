@@ -1,21 +1,26 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { PageHead } from '@/components/page-head';
 import { mentionLinker } from '@/lib/mentions/service';
 import { CopyBlock } from '@/components/copy-block';
 import { PageBody } from '@/components/page-body';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { When } from '@/components/when';
+import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
+import { sectionDepth } from '@/lib/pages/sections';
+import { resolveActors } from '@/lib/reviews/service';
 import { canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import { spacePageEditHref, spacePageHref, spaceSettingsHref } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { spaceHref, spacePageEditHref, spacePageHref, spaceSettingsHref } from '@/lib/spaces/urls';
+import { cn } from '@/lib/utils';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
 import { issueLinker, readTrackers } from '@/lib/trackers/settings';
 
@@ -48,7 +53,7 @@ export default async function SpaceRulesPage({ params }: Props) {
 
   const t = await getTranslations('rules');
   const tp = await getTranslations('pages');
-  const format = await getFormatter();
+  const ts = await getTranslations('spaces');
 
   const designated = space.rulesPageId
     ? await findPage(session, space.rulesPageId)
@@ -58,83 +63,79 @@ export default async function SpaceRulesPage({ params }: Props) {
   const agentCall = `wiki.get_rules { "space": "${space.key}" }`;
   const restCall = `curl -H "Authorization: Bearer $CLEWWIKI_TOKEN" ${getAuthBaseUrl()}/api/v1/spaces/${space.key}/rules`;
 
+  const crumbs = [{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }];
+
   if (!page) {
     return (
-      <div className="grid gap-6">
-        <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-        </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('emptyHeading')}</CardTitle>
-            <CardDescription>{t('emptyIntro')}</CardDescription>
-          </CardHeader>
-          <CardBody className="grid justify-items-start gap-3 text-sm">
+      <div>
+        <PageHead title={t('title')} lead={t('intro')} crumbsLabel={ts('breadcrumbLabel')} crumbs={crumbs} />
+        <div className="sec">
+          <div className="col-span-full grid max-w-[44rem] justify-items-start gap-3">
+            <h2 className="sec-title">{t('emptyHeading')}</h2>
+            <p className="text-lg text-muted-foreground">{t('emptyIntro')}</p>
             {canManageSpace(session, space.id) ? (
-              <Link
-                href={`${spaceSettingsHref(space.key)}#rules`}
-                className={buttonVariants({ size: 'sm' })}
-              >
+              <Link href={`${spaceSettingsHref(space.key)}#rules`} className={cn(buttonVariants(), 'mt-2')}>
                 {t('setUp')}
               </Link>
             ) : (
-              <p className="text-muted-foreground">{t('emptyEditor')}</p>
+              <p>{t('emptyEditor')}</p>
             )}
-          </CardBody>
-        </Card>
+          </div>
+        </div>
       </div>
     );
   }
 
-  const html = await renderMarkdown(page.body, await renderLabels(), undefined, issueLinker(readTrackers(session.workspace)), await mentionLinker(session.workspace.id));
+  const html = await renderMarkdown(
+    page.body,
+    await renderLabels(),
+    undefined,
+    issueLinker(readTrackers(session.workspace)),
+    await mentionLinker(session.workspace.id),
+    undefined,
+    { depth: sectionDepth(page.body), bylines: new Map() },
+  );
+  const by = (await resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]))({
+    type: page.updatedByType,
+    id: page.updatedById,
+  });
 
   return (
-    <article className="grid gap-5">
-      <header className="grid gap-3 border-b border-border pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="grid gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">{page.title}</h1>
-            <p className="text-xs text-muted-foreground">
-              {t('updatedAt', { at: formatDateTime(format, page.updatedAt) ?? '—' })}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={spacePageHref(space.key, page.id)}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              {t('openPage')}
-            </Link>
+    <article>
+      <PageHead
+        title={t('title')}
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={crumbs}
+        lead={t('intro')}
+        actions={
+          <>
             {canWriteSpace(session, space.id) && space.archivedAt === null && page.archivedAt === null ? (
-              <Link
-                href={spacePageEditHref(space.key, page.id)}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
+              <Link href={spacePageEditHref(space.key, page.id)} className={buttonVariants({ size: 'sm' })}>
                 {tp('edit')}
               </Link>
             ) : null}
-          </div>
-        </div>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-      </header>
+            <Link href={spacePageHref(space.key, page.id)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('openPage')}
+            </Link>
+          </>
+        }
+      >
+        <p className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-lg font-semibold">
+          {page.title}
+          <Who type={by.type} id={by.id} name={by.label} className="font-normal">
+            <When at={page.updatedAt} />
+          </Who>
+        </p>
+      </PageHead>
 
-      {page.body.trim() === '' ? (
-        <p className="text-sm text-muted-foreground">{t('emptyBody')}</p>
-      ) : (
-        <PageBody html={html} />
-      )}
+      {page.body.trim() === '' ? <p className="mb-9 text-lg">{t('emptyBody')}</p> : <PageBody html={html} />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('howAgentsReadIt')}</CardTitle>
-          <CardDescription>{t('howAgentsReadItIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody className="grid gap-4">
+      <Section titleId="agents-read" title={t('howAgentsReadIt')} note={<p>{t('howAgentsReadItIntro')}</p>}>
+        <div className="grid gap-4">
           <CopyBlock code={agentCall} label={t('mcpLabel')} />
           <CopyBlock code={restCall} label={t('restLabel')} wrap />
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
     </article>
   );
 }

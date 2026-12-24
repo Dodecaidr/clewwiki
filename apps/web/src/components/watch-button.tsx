@@ -53,7 +53,7 @@ export function WatchButton({
       <Button
         variant={watching ? 'secondary' : 'outline'}
         size="sm"
-        className="max-lg:h-10"
+       
         disabled={pending}
         aria-pressed={watching}
         title={labels.hint}
@@ -62,7 +62,7 @@ export function WatchButton({
         {watching ? labels.unwatch : labels.watch}
       </Button>
       {failed ? (
-        <span role="alert" className="text-xs text-destructive">
+        <span role="alert" className="text-sm text-destructive">
           {labels.error}
         </span>
       ) : null}

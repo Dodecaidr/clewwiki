@@ -48,7 +48,7 @@ export function RegisterForm({ org, signedIn }: { org: string; signedIn: boolean
           name="message"
           maxLength={1000}
           rows={3}
-          className="w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm"
+          className="field w-full px-3 py-2.5 text-base"
         />
       </Field>
       <div>

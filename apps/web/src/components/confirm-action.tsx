@@ -7,6 +7,14 @@ import type { ReactNode } from 'react';
 import { EditorDialog } from '@/components/editor/editor-dialog';
 import { Button } from '@/components/ui/button';
 
+/** Closes the menu an entry was pressed in and leaves the focus on what opens it. */
+export function closeMenu(entry: HTMLElement): void {
+  const menu = entry.closest('details');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary')?.focus();
+}
+
 /**
  * A button for something that cannot be taken back by whoever presses it: it
  * says what will happen and asks once. The dialog opens on Cancel, and stays
@@ -22,6 +30,7 @@ export function ConfirmAction<State extends object>({
   confirm,
   variant = 'outline',
   destructive = false,
+  triggerClass,
   problem,
 }: {
   action: (state: State, formData: FormData) => Promise<State>;
@@ -35,6 +44,8 @@ export function ConfirmAction<State extends object>({
   confirm?: string;
   variant?: 'primary' | 'outline';
   destructive?: boolean;
+  /** For a trigger that is an entry of a menu rather than a button. */
+  triggerClass?: string;
   /** What went wrong, or null. */
   problem: (state: State) => ReactNode;
 }) {
@@ -45,9 +56,22 @@ export function ConfirmAction<State extends object>({
   const wrong = problem(state);
   return (
     <>
-      <Button variant={variant} size="sm" className="max-lg:h-11" aria-label={accessibleLabel} onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {triggerClass ? (
+        <button
+          type="button"
+          className={triggerClass}
+          onClick={(event) => {
+            closeMenu(event.currentTarget);
+            setOpen(true);
+          }}
+        >
+          {label}
+        </button>
+      ) : (
+        <Button variant={destructive ? 'destructive' : variant} size="sm" aria-label={accessibleLabel} onClick={() => setOpen(true)}>
+          {label}
+        </Button>
+      )}
       {open ? (
         <EditorDialog
           open
@@ -55,7 +79,7 @@ export function ConfirmAction<State extends object>({
           title={title}
           footer={
             <>
-              <Button variant="outline" size="sm" className="max-lg:h-11" onClick={() => setOpen(false)}>
+              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
                 {tc('cancel')}
               </Button>
               <Button
@@ -63,7 +87,6 @@ export function ConfirmAction<State extends object>({
                 form={formId}
                 variant={destructive ? 'destructive' : 'primary'}
                 size="sm"
-                className="max-lg:h-11"
                 disabled={pending}
               >
                 {pending ? tc('loading') : (confirm ?? label)}

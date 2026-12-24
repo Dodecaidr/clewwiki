@@ -1,27 +1,22 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { RestoreVersion } from './restore-version';
-import { ActorName } from '@/components/actor-name';
+import { PageHead } from '@/components/page-head';
 import { PageBody } from '@/components/page-body';
-import { Alert } from '@/components/ui/card';
+import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
+import { getWhen } from '@/lib/when';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { getRevision } from '@/lib/pages/service';
 import { listRangeAuthors } from '@/lib/reviews/service';
 import { canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
-import {
-  spacePageChangesHref,
-  spacePageHistoryHref,
-  spacePageHref,
-  spacePageVersionHref,
-} from '@/lib/spaces/urls';
+import { spaceHref, spacePageChangesHref, spacePageHistoryHref, spacePageHref, spacePageVersionHref } from '@/lib/spaces/urls';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
-import { formatDateTime } from '@/lib/utils';
 import { assertSameWorkspace } from '@/lib/workspace';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +24,7 @@ export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ key: string; id: string; version: string }> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const link = 'underline underline-offset-2';
+const link = 'tlink';
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = await getTranslations('reviews');
@@ -55,24 +50,41 @@ export default async function PageVersionPage({ params }: Props) {
 
   const { version } = revision;
   const current = version === page.version;
-  const [t, format, authors, html] = await Promise.all([
+  const [t, ts, when, authors, html] = await Promise.all([
     getTranslations('reviews'),
-    getFormatter(),
+    getTranslations('spaces'),
+    getWhen(),
     listRangeAuthors(session.workspace.id, page.id, version - 1, version),
     renderLabels().then((labels) => renderMarkdown(revision.body, labels)),
   ]);
   const author = authors[0];
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div className="grid gap-2">
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <Link href={spacePageHref(space.key, page.id)} className={link}>
-            {page.title}
-          </Link>
-          <Link href={spacePageHistoryHref(space.key, page.id)} className={link}>
-            {t('historyLink')}
-          </Link>
+    <article>
+      <PageHead
+        title={revision.title}
+        size="h1m"
+        crumbsLabel={ts('breadcrumbLabel')}
+        crumbs={[
+          { label: space.name, href: spaceHref(space.key) },
+          { label: page.title, href: spacePageHref(space.key, page.id) },
+          { label: t('historyLink'), href: spacePageHistoryHref(space.key, page.id) },
+          { label: t('versionTitle', { version }) },
+        ]}
+        actions={
+          !current && canWriteSpace(session, space.id) ? (
+            <RestoreVersion pageId={page.id} version={version} current={page.version} />
+          ) : null
+        }
+        lead={revision.summary || undefined}
+      >
+        <div className="band mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <span>{current ? t('versionIsCurrent') : t('versionOf', { version, current: page.version })}</span>
+          {current ? null : (
+            <Link href={spacePageChangesHref(space.key, page.id, { from: version, to: page.version })} className={link}>
+              {t('compareWithCurrent')}
+            </Link>
+          )}
           {version > 1 ? (
             <Link href={spacePageVersionHref(space.key, page.id, version - 1)} className={link}>
               {t('olderVersion')}
@@ -83,39 +95,20 @@ export default async function PageVersionPage({ params }: Props) {
               {t('newerVersion')}
             </Link>
           )}
+        </div>
+        <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {author ? (
+            <Who type={author.type} id={author.id} name={author.label}>
+              {when(revision.createdAt)}
+            </Who>
+          ) : (
+            <span>{when(revision.createdAt)}</span>
+          )}
+          {revision.path ? <span className="font-mono [overflow-wrap:anywhere]">{revision.path}</span> : null}
         </p>
-        <Alert tone="info">
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span>{current ? t('versionIsCurrent') : t('versionOf', { version, current: page.version })}</span>
-            {current ? null : (
-              <Link href={spacePageChangesHref(space.key, page.id, { from: version, to: page.version })} className={link}>
-                {t('compareWithCurrent')}
-              </Link>
-            )}
-          </span>
-        </Alert>
-        {!current && canWriteSpace(session, space.id) ? (
-          <RestoreVersion pageId={page.id} version={version} current={page.version} />
-        ) : null}
-      </div>
-
-      <article className="grid grid-cols-[minmax(0,1fr)] gap-4">
-        <header className="grid gap-1">
-          <h1 className="break-words text-2xl font-semibold tracking-tight">{revision.title}</h1>
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {author ? (
-              <ActorName type={author.type} id={author.id}>
-                {author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label}
-              </ActorName>
-            ) : null}
-            <span>{formatDateTime(format, revision.createdAt)}</span>
-            {revision.path ? <span className="break-all font-mono">{revision.path}</span> : null}
-          </p>
-          {revision.note ? <p className="text-sm">{revision.note}</p> : null}
-          {revision.summary ? <p className="text-sm text-muted-foreground">{revision.summary}</p> : null}
-        </header>
-        <PageBody html={html} />
-      </article>
-    </div>
+        {revision.note ? <p className="mt-2">{revision.note}</p> : null}
+      </PageHead>
+      <PageBody html={html} />
+    </article>
   );
 }

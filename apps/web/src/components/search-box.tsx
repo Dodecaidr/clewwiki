@@ -1,7 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 
 import { SearchShortcut } from '@/components/search-shortcut';
-import { Input } from '@/components/ui/field';
+import { Icon } from '@/components/icons';
 
 /**
  * The search box in the top bar.
@@ -18,13 +18,14 @@ export async function SearchBox({ className }: { className?: string }) {
         <label htmlFor="site-search" className="sr-only">
           {t('label')}
         </label>
-        <Input
+        <Icon name="search" className="pointer-events-none absolute left-3.5 top-3" />
+        <input
           id="site-search"
           type="search"
           name="q"
           placeholder={t('placeholder')}
           aria-keyshortcuts="Meta+K Control+K"
-          className="h-8 pr-12 text-sm max-lg:h-10"
+          className="h-10 w-full border border-white/45 bg-transparent pl-10 pr-14 text-sm text-white placeholder:text-white/80 hover:border-white"
           maxLength={200}
         />
         <SearchShortcut />

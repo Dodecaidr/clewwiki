@@ -22,7 +22,7 @@ export function NameForm({ name }: { name: string }) {
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(changeNameAction, initialState);
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid gap-5">
       <Outcome state={state} saved={t('nameSaved')} />
       <Field label={t('name')} htmlFor="account-name" hint={t('nameHint')}>
         <Input id="account-name" name="name" required maxLength={100} defaultValue={name} autoComplete="name" />
@@ -41,7 +41,7 @@ export function PasswordForm({ email }: { email: string }) {
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(changePasswordAction, initialState);
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid gap-5">
       <Outcome state={state} saved={t('passwordSaved')} />
       {/* Present for password managers, which file the new password under it. */}
       <input type="text" name="username" value={email} readOnly hidden autoComplete="username" />

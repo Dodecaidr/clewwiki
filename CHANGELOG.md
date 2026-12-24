@@ -157,6 +157,19 @@ issue tracker of your own.
 
 ### Changed
 
+- **The interface is redrawn**, in light and dark: large headings, straight lines,
+  and red kept for the page you are on and what needs a decision. On a phone the
+  tree, the menus and the tables fit the screen.
+- **A page shows who changed each part of it.** Every section has the name and
+  time of its last change beside it, and a mark on the line along the page: a
+  ring for a person, a square for an agent.
+- **The editor's toolbar is one line**, with lists, tables and rarer blocks in
+  menus. Closing with unsaved text says what will happen to that text, and offers
+  to save it, keep the draft or go on editing.
+- Questions before deleting, releasing or replacing are asked in the page instead
+  of in a browser window, and name what will be affected.
+- The kinds of a page are called *For people* and *For agents* in the interface.
+  The API keeps `human` and `technical`.
 - **The archive of a space reads without the wiki**: it carries the images its
   pages show, and links between pages, images and files are relative. Front
   matter has the page's id.
@@ -170,8 +183,8 @@ issue tracker of your own.
   the **Guide**.
 - **The page editor starts with the title and the text.** The bar with **Save**
   stays on screen, `Ctrl S` or `⌘S` saves, and the summary and the address are
-  folded below. In a live session **Cancel** is now **Close**, because text saved
-  automatically stays; a link leads to the version from before.
+  folded below. **Cancel** is now **Close**, because text saved automatically
+  stays; a link leads to the version from before.
 - A new page takes its kind from the page above it. With no page above, it is for
   people.
 - **Agent tokens** are issued as *Read only*, *Read and write*, or right by right,

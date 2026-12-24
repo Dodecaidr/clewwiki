@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Breadcrumbs } from '@/components/breadcrumbs';
+import { PageHead } from '@/components/page-head';
 import { PutAwayActions } from '@/components/put-away-actions';
 import { loginHref } from '@/lib/login-href';
 import { listArchivedPages, MAX_PUT_AWAY } from '@/lib/pages/places';
@@ -34,33 +34,26 @@ export default async function SpaceArchivePage({ params }: { params: Promise<{ k
   const entries = await listArchivedPages(session.workspace.id, space.id);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <header className="grid gap-3 border-b border-border pb-5">
-        <Breadcrumbs
-          label={ts('breadcrumbLabel')}
-          items={[{ label: space.name, href: spaceHref(space.key) }, { label: t('archiveTitle') }]}
-        />
-        <h1 className="text-2xl font-semibold tracking-tight">{t('archiveTitle')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('archiveIntro')}</p>
-      </header>
+    <div>
+      <PageHead title={t('archiveTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('archiveTitle') }]} lead={t('archiveIntro')} />
       {entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('archiveEmpty')}</p>
+        <p className="text-muted-foreground">{t('archiveEmpty')}</p>
       ) : (
-        <ul className="grid gap-0 text-sm">
+        <ul className="rows">
           {entries.map((entry) => (
             <li
               key={entry.id}
-              className="flex flex-col gap-2 border-b border-border py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+              className="row"
             >
-              <div className="grid min-w-0 gap-0.5">
-                <Link href={spacePageHref(space.key, entry.id)} className="font-medium break-words underline-offset-2 hover:underline">
+              <div className="grid min-w-0 gap-1">
+                <Link href={spacePageHref(space.key, entry.id)} className="row-title hover:underline">
                   {entry.title}
                 </Link>
-                <span className="break-words text-xs text-muted-foreground">
+                <span className="break-words text-sm text-muted-foreground">
                   {entry.place}
-                  {entry.pagesBelow > 0 ? ` · ${t('pagesBelow', { count: entry.pagesBelow })}` : ''}
+                  {entry.pagesBelow > 0 ? ` ${t('pagesBelow', { count: entry.pagesBelow })}` : ''}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   {t('archivedAt', { at: formatDateTime(format, entry.at) ?? '—' })}
                 </span>
               </div>
@@ -75,7 +68,7 @@ export default async function SpaceArchivePage({ params }: { params: Promise<{ k
           ))}
         </ul>
       )}
-      {entries.length === MAX_PUT_AWAY ? <p className="text-xs text-muted-foreground">{t('more', { count: MAX_PUT_AWAY })}</p> : null}
+      {entries.length === MAX_PUT_AWAY ? <p className="mt-4 text-sm text-muted-foreground">{t('more', { count: MAX_PUT_AWAY })}</p> : null}
     </div>
   );
 }

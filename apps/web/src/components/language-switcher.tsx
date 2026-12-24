@@ -23,7 +23,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       role="group"
       aria-label={t('label')}
       className={cn(
-        'inline-flex shrink-0 overflow-hidden rounded-(--radius-base) border border-border text-xs',
+        'seg shrink-0',
         className,
       )}
     >
@@ -44,12 +44,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
                 router.refresh();
               });
             }}
-            className={cn(
-              'px-2 py-1 font-medium uppercase transition-colors disabled:opacity-60',
-              active
-                ? 'bg-secondary text-foreground'
-                : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-            )}
+            className="uppercase disabled:opacity-60"
           >
             {locale}
           </button>

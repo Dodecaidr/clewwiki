@@ -1,4 +1,5 @@
-import { getFormatter, getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
+import { getTranslations } from 'next-intl/server';
 
 import {
   DeleteCommentButton,
@@ -10,9 +11,11 @@ import {
 import { ActorName } from '@/components/actor-name';
 import { MentionText } from '@/components/mentions/mention-text';
 import { MentionHint } from '@/components/mention-hint';
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
+import { Mark } from '@/components/who';
 import type { CommentRecord, CommentThread } from '@/lib/comments/service';
-import { formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 
 interface Viewer {
   userId: string;
@@ -21,28 +24,30 @@ interface Viewer {
   canWrite: boolean;
 }
 
-async function Message({ comment, viewer }: { comment: CommentRecord; viewer: Viewer }) {
-  const t = await getTranslations('comments');
-  const format = await getFormatter();
+async function Message({ comment, viewer, about }: { comment: CommentRecord; viewer: Viewer; about?: ReactNode }) {
+  const when = await getWhen();
   const own = comment.authorType === 'user' && comment.authorId === viewer.userId;
   return (
-    <div className="grid gap-1">
-      {/* A div, not a paragraph: the delete control is a form, and a form cannot sit inside a <p>. */}
-      <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-        <ActorName type={comment.authorType} id={comment.authorId} className="font-medium text-foreground">
-          {comment.authorLabel}
-        </ActorName>
-        {comment.authorType === 'agent' ? (
-          <span className="rounded-(--radius-base) border border-border px-1">{t('agentBadge')}</span>
-        ) : null}
-        <span>{formatDateTime(format, comment.createdAt)}</span>
-        {viewer.canWrite && (own || viewer.isAdmin) ? <DeleteCommentButton commentId={comment.id} /> : null}
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+      <Mark type={comment.authorType} name={comment.authorLabel} />
+      <div className="grid gap-1">
+        {/* A div, not a paragraph: the delete control is a form, and a form cannot sit inside a <p>. */}
+        <div className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+          <span>
+            <ActorName type={comment.authorType} id={comment.authorId} className="font-semibold text-foreground">
+              {comment.authorLabel}
+            </ActorName>
+            , {when(comment.createdAt)}
+          </span>
+          {about}
+          {viewer.canWrite && (own || viewer.isAdmin) ? <DeleteCommentButton commentId={comment.id} /> : null}
+        </div>
+        {/* The words of a person or an agent, shown as typed: never rendered as
+            Markdown and never treated as part of the page. */}
+        <p className="whitespace-pre-wrap text-lg leading-normal [overflow-wrap:anywhere]">
+          <MentionText text={comment.body} />
+        </p>
       </div>
-      {/* The words of a person or an agent, shown as typed: never rendered as
-          Markdown and never treated as part of the page. */}
-      <p className="whitespace-pre-wrap break-words text-sm">
-        <MentionText text={comment.body} />
-      </p>
     </div>
   );
 }
@@ -53,54 +58,38 @@ async function Thread({ thread, viewer }: { thread: CommentThread; viewer: Viewe
   const resolved = root.resolvedAt !== null;
 
   return (
-    <li
-      id={`thread-${root.id}`}
-      className="grid gap-3 rounded-(--radius-base) border border-border p-4 focus:outline-2 focus:outline-ring"
-    >
-      {anchor.state === 'page' ? (
-        <p className="text-xs text-muted-foreground">{t('anchorPage')}</p>
-      ) : (
-        <div className="grid gap-1">
-          <blockquote
-            className={`border-l-2 pl-3 text-sm ${
-              anchor.state === 'outdated'
-                ? 'border-border text-muted-foreground line-through decoration-muted-foreground/40'
-                : 'border-warning'
-            }`}
-          >
-            {anchor.quote}
-          </blockquote>
-          {anchor.state === 'outdated' ? (
-            <p className="text-xs text-muted-foreground">
-              {anchor.version === null
-                ? t('anchorOutdated')
-                : t('anchorOutdatedSince', { version: anchor.version })}
-            </p>
-          ) : (
-            <p>
-              <JumpToBlock blockIndex={anchor.blockIndex} label={t('jumpToParagraph')} />
-            </p>
-          )}
-        </div>
-      )}
-
-      <Message comment={root} viewer={viewer} />
-      {thread.replies.length > 0 ? (
-        <div className="grid gap-3 border-l border-border pl-4">
-          {thread.replies.map((reply) => (
-            <Message key={reply.id} comment={reply} viewer={viewer} />
-          ))}
-        </div>
-      ) : null}
-
-      {resolved ? (
-        <p className="text-xs text-muted-foreground">
-          {t('resolvedBy', { name: root.resolvedByLabel ?? '—' })}
-        </p>
-      ) : viewer.canWrite ? (
-        <ReplyForm threadId={root.id} />
-      ) : null}
-      {viewer.canWrite ? <ResolveButton threadId={root.id} resolved={resolved} /> : null}
+    <li id={`thread-${root.id}`} className="grid gap-4 border-b border-border py-5 first:pt-0 focus:outline-2 focus:outline-ring">
+      <Message
+        comment={root}
+        viewer={viewer}
+        about={anchor.state === 'page' ? <span>{t('anchorPage')}</span> : null}
+      />
+      <div className="grid gap-4 sm:pl-9">
+        {anchor.state === 'page' ? null : (
+          <div className="grid gap-1 text-sm text-muted-foreground">
+            <blockquote className={cn('border-l-2 pl-3', anchor.state === 'outdated' ? 'border-border line-through' : 'border-foreground')}>
+              {anchor.quote}
+            </blockquote>
+            {anchor.state === 'outdated' ? (
+              <p>{anchor.version === null ? t('anchorOutdated') : t('anchorOutdatedSince', { version: anchor.version })}</p>
+            ) : (
+              <p>
+                <JumpToBlock blockIndex={anchor.blockIndex} label={t('jumpToParagraph')} />
+              </p>
+            )}
+          </div>
+        )}
+        {thread.replies.map((reply) => (
+          <Message key={reply.id} comment={reply} viewer={viewer} />
+        ))}
+        {resolved ? <p className="text-sm text-muted-foreground">{t('resolvedBy', { name: root.resolvedByLabel ?? '—' })}</p> : null}
+        {viewer.canWrite ? (
+          <div className="flex flex-wrap items-start gap-2">
+            {resolved ? null : <ReplyForm threadId={root.id} />}
+            <ResolveButton threadId={root.id} resolved={resolved} />
+          </div>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -129,42 +118,41 @@ export async function CommentsPanel({
   const t = await getTranslations('comments');
 
   return (
-    <Card id="comments">
-      <CardHeader>
-        <CardTitle>{t('heading', { count: open.length })}</CardTitle>
-        <p className="text-xs text-muted-foreground">{t('intro')}</p>
-      </CardHeader>
-      <CardBody className="grid gap-5">
-        {open.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('empty')}</p>
-        ) : (
-          <ul className="grid gap-3">
-            {open.map((thread) => (
+    <Section
+      id="comments"
+      title={t('title')}
+      note={
+        <>
+          <p>{open.length === 0 ? t('empty') : t('openCount', { count: open.length })}</p>
+          {canComment ? <p>{t('pageCommentHint')}</p> : null}
+        </>
+      }
+    >
+      {open.length > 0 ? (
+        <ul className="mb-6">
+          {open.map((thread) => (
+            <Thread key={thread.root.id} thread={thread} viewer={viewer} />
+          ))}
+        </ul>
+      ) : null}
+
+      {canComment ? (
+        <div className="grid gap-3">
+          <PageCommentForm pageId={pageId} version={version} />
+          <MentionHint />
+        </div>
+      ) : null}
+
+      {resolved.length > 0 ? (
+        <details className="mt-6">
+          <summary className="tlink inline-block cursor-pointer list-none">{t('resolvedHeading', { count: resolved.length })}</summary>
+          <ul className="mt-5">
+            {resolved.map((thread) => (
               <Thread key={thread.root.id} thread={thread} viewer={viewer} />
             ))}
           </ul>
-        )}
-
-        {canComment ? (
-          <div className="grid gap-3">
-            <PageCommentForm pageId={pageId} version={version} />
-            <MentionHint />
-          </div>
-        ) : null}
-
-        {resolved.length > 0 ? (
-          <details>
-            <summary className="cursor-pointer text-sm text-muted-foreground">
-              {t('resolvedHeading', { count: resolved.length })}
-            </summary>
-            <ul className="mt-3 grid gap-3">
-              {resolved.map((thread) => (
-                <Thread key={thread.root.id} thread={thread} viewer={viewer} />
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </CardBody>
-    </Card>
+        </details>
+      ) : null}
+    </Section>
   );
 }

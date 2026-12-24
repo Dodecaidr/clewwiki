@@ -2075,6 +2075,7 @@ export interface SearchHit {
   marked: { title: MarkedText; snippet: MarkedText };
   contentHash: string;
   updatedAt: Date;
+  updatedBy: { type: ActorKind; id: string };
   /** True when no page has every word and this one has some of them, or a word like them. */
   partial: boolean;
 }
@@ -2112,6 +2113,8 @@ interface SearchRow extends Record<string, unknown> {
   kind: PageKind;
   content_hash: string;
   updated_at: string | Date;
+  updated_by_type: ActorKind;
+  updated_by_id: string;
   snippet: string;
   marked_title: string;
 }
@@ -2162,6 +2165,8 @@ export async function searchPages(
              p.kind,
              p.content_hash,
              p.updated_at,
+             p.updated_by_type,
+             p.updated_by_id,
              ts_headline(
                'russian',
                coalesce(p.summary, '') || ' ' || regexp_replace(p.body, ${LINK_WITH_TARGET}, ${'\\1'}, 'g'),
@@ -2197,6 +2202,7 @@ export async function searchPages(
         marked: { title: readMarks(row.marked_title), snippet },
         contentHash: row.content_hash,
         updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
+        updatedBy: { type: row.updated_by_type, id: row.updated_by_id },
         partial,
       };
     });

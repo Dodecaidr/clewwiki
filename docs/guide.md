@@ -84,8 +84,8 @@ else.
 **A forgotten password** is replaced through a link. If the server can send mail,
 press **Forgot your password?** on the sign-in page and the link comes to your
 address; it works once, for an hour. Otherwise ask an administrator: on
-**Members**, **Reset link** next to a person gives a link, shown once, that works
-once, for 24 hours, to pass on. Either way you choose a new password, every
+**Members**, **Password reset link** in the menu next to a person gives a link,
+shown once, that works once, for 24 hours, to pass on. Either way you choose a new password, every
 session of the account ends, and you sign in with the new one. The account, and
 everything tied to it, stays as it was. An administrator with nobody to ask makes
 the link [on the server](deploy.md#recovering-the-last-administrator).
@@ -364,6 +364,9 @@ both, and nobody's write is lost to the other's.
   So leaving the editor does not undo what has been saved: once it has, a link
   to the version from before appears above the text, and **Restore** there
   brings it back.
+- **Closing with unsaved text** asks first, and says what happens to it: save and
+  close, leave it in the draft, or go on editing. A new title and page properties
+  are not part of the draft, and the question says so.
 - **Text nobody saved is not thrown away.** When a session is reset because an
   agent wrote the page, or the page changed while nobody was in it, what was
   typed is set aside. The editor shows it above the text to everybody who can
@@ -574,7 +577,7 @@ is a name on a page or in a folder, and it keeps every version it has had:
 - **Versions** lists them all, each downloadable. **Restore** makes an old one
   the latest again by adding it as a new version, so nobody who downloaded
   version 3 finds that version 3 has changed.
-- **Delete file** puts it in the trash with every version.
+- **Delete** puts the file in the trash with every version.
 
 Uploading the bytes the file already has changes nothing, so a script that
 publishes on every build can run twice. A file is visible to whoever can see
@@ -648,8 +651,8 @@ already chosen as the place. **Save** stays on screen while you write, and
 - **Written for** is people or agents, `human` and `technical` in the API. A new
   page starts with the kind of the page above it. A page of each kind can be
   paired so that a reader of either lands on the other.
-- **More options** holds the summary and the URL segment; on a page that exists
-  they are under **Page properties**, with the kind and a link to move the page.
+- **Page properties**, folded below the text, hold the kind, the summary and the
+  URL segment, and on a page that exists a link to move it.
 - **URL segment** is optional and built from the title — a page called "Auth
   service" under `/backend` becomes `/backend/auth-service`, and the form shows
   the resulting path before you save. Russian, Ukrainian and Belarusian letters

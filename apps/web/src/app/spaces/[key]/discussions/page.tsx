@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardBody } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
 import { loginHref } from '@/lib/login-href';
 import { canCommentSpace } from '@/lib/roles';
 import { listDiscussions, wasClosedForInactivity } from '@/lib/discussions/service';
@@ -14,9 +14,11 @@ import {
   newSpaceDiscussionHref,
   spaceDiscussionHref,
   spaceDiscussionsHref,
+  spaceHref,
   spacePageHref,
 } from '@/lib/spaces/urls';
-import { formatDateTime } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { getWhen } from '@/lib/when';
 import { findPage, findSpaceByKey } from '@/lib/spaces/visibility';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +48,7 @@ export default async function SpaceDiscussionsPage({ params, searchParams }: Pro
   }
 
   const t = await getTranslations('discussions');
-  const format = await getFormatter();
+  const when = await getWhen();
 
   const requested = (await searchParams).status;
   const status = requested === 'open' || requested === 'resolved' ? requested : undefined;
@@ -67,138 +69,95 @@ export default async function SpaceDiscussionsPage({ params, searchParams }: Pro
     { key: 'filterResolved', value: 'resolved' },
   ];
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('intro')}</p>
-          <p className="max-w-2xl text-xs text-muted-foreground">
-            {t('retentionSummary', {
-              idleDays: policy.idleDays,
-              retentionDays: policy.retentionDays,
-            })}
-          </p>
-        </div>
-        {space.archivedAt || !canCommentSpace(session, space.id) ? null : (
-          <Link href={newSpaceDiscussionHref(space.key)} className={buttonVariants({ size: 'sm' })}>
-            {t('new')}
-          </Link>
-        )}
-      </div>
+  const mayOpen = space.archivedAt === null && canCommentSpace(session, space.id);
 
-      <nav aria-label={t('filterLabel')} className="flex flex-wrap items-center gap-2 text-xs">
-        {filters.map((filter) => {
-          const active = status === filter.value;
-          const href = filter.value
-            ? `${spaceDiscussionsHref(space.key)}?status=${filter.value}`
-            : spaceDiscussionsHref(space.key);
-          return (
+  return (
+    <div>
+      <PageHead
+        title={t('title')}
+        crumbsLabel={t('breadcrumbLabel')}
+        crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title') }]}
+        actions={
+          mayOpen ? (
+            <Link href={newSpaceDiscussionHref(space.key)} className={buttonVariants({ size: 'sm' })}>
+              {t('new')}
+            </Link>
+          ) : null
+        }
+        lead={
+          <>
+            {t('intro')}{' '}
+            {t('retentionSummary', { idleDays: policy.idleDays, retentionDays: policy.retentionDays })}
+          </>
+        }
+      >
+        <nav aria-label={t('filterLabel')} className="seg mt-6">
+          {filters.map((filter) => (
             <Link
               key={filter.key}
-              href={href}
-              className={`rounded-(--radius-base) border px-2 py-0.5 ${
-                active
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border hover:bg-secondary'
-              }`}
+              href={
+                filter.value ? `${spaceDiscussionsHref(space.key)}?status=${filter.value}` : spaceDiscussionsHref(space.key)
+              }
+              aria-current={status === filter.value ? 'true' : undefined}
             >
               {t(filter.key)}
             </Link>
-          );
-        })}
-      </nav>
-
-      {entries.length === 0 ? (
-        <Card>
-          <CardBody className="grid justify-items-start gap-4 text-sm">
-            <p className="text-muted-foreground">{status ? t('emptyFiltered') : t('empty')}</p>
-            <div className="flex flex-wrap items-center gap-4">
-              {space.archivedAt || !canCommentSpace(session, space.id) ? null : (
-                <Link
-                  href={newSpaceDiscussionHref(space.key)}
-                  className={buttonVariants({ size: 'sm' })}
-                >
-                  {t('new')}
-                </Link>
-              )}
-              <Link
-                href="/guide#discussions"
-                className="text-sm underline underline-offset-2 hover:text-foreground"
-              >
-                {t('whatIsThis')}
-              </Link>
-            </div>
-          </CardBody>
-        </Card>
-      ) : (
-        <ul className="grid gap-3">
-          {entries.map((entry) => (
-            <li key={entry.id}>
-              <Card>
-                <CardBody className="grid gap-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <Link
-                      href={spaceDiscussionHref(space.key, entry.id)}
-                      className="text-base font-semibold underline-offset-2 hover:underline"
-                    >
-                      {entry.title}
-                    </Link>
-                    <span
-                      className={`rounded-(--radius-base) border px-2 py-0.5 text-xs ${
-                        entry.status === 'open'
-                          ? 'border-primary text-foreground'
-                          : 'border-border text-muted-foreground'
-                      }`}
-                    >
-                      {entry.status === 'open' ? t('statusOpen') : t('statusResolved')}
-                    </span>
-                  </div>
-
-                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span>{t('messageCount', { count: entry.messageCount })}</span>
-                    <span>
-                      {t('participantsLabel')}:{' '}
-                      {entry.participants.map((who) => who.label).join(', ')}
-                    </span>
-                    <span>
-                      {t('lastActivityLabel')}: {formatDateTime(format, entry.lastActivityAt)}
-                    </span>
-                  </p>
-
-                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    {entry.pageId ? (
-                      <span>
-                        {t('aboutLabel')}:{' '}
-                        <Link
-                          href={spacePageHref(space.key, entry.pageId)}
-                          className="underline underline-offset-2 hover:text-foreground"
-                        >
-                          {pageTitles.get(entry.pageId) ?? entry.pageId}
-                        </Link>
-                      </span>
-                    ) : null}
-                    <span>
-                      {entry.status === 'open'
-                        ? t('closesAt', { at: formatDateTime(format, entry.expiresAt) ?? '—' })
-                        : t('deletedAt', { at: formatDateTime(format, entry.expiresAt) ?? '—' })}
-                    </span>
-                    {wasClosedForInactivity(entry) ? <span>{t('closedForInactivity')}</span> : null}
-                    {entry.decisionPageId ? (
-                      <Link
-                        href={spacePageHref(space.key, entry.decisionPageId)}
-                        className="underline underline-offset-2 hover:text-foreground"
-                      >
-                        {t('decisionPageLink')}
-                      </Link>
-                    ) : null}
-                  </p>
-                </CardBody>
-              </Card>
-            </li>
           ))}
-        </ul>
-      )}
+        </nav>
+      </PageHead>
+
+      <div className="border-t-2 border-foreground pt-3">
+        {entries.length === 0 ? (
+          <div className="grid justify-items-start gap-4 pt-1">
+            <p className="text-lg">{status ? t('emptyFiltered') : t('empty')}</p>
+            <Link href="/guide#discussions" className="tlink text-sm">
+              {t('whatIsThis')}
+            </Link>
+          </div>
+        ) : (
+          <ul className="rows">
+            {entries.map((entry) => (
+              <li key={entry.id} className="row">
+                <div>
+                  <Link href={spaceDiscussionHref(space.key, entry.id)} className="row-title cover">
+                    {entry.title}
+                  </Link>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {[
+                      t('messageCount', { count: entry.messageCount }),
+                      t('participantsLabel', { names: entry.participants.map((who) => who.label).join(', ') }),
+                      ...(wasClosedForInactivity(entry) ? [t('closedForInactivity')] : []),
+                      t(entry.status === 'open' ? 'closesAt' : 'deletedAt', {
+                        at: entry.expiresAt ? when(entry.expiresAt, { dayOnly: true }) : '—',
+                      }),
+                    ].join('. ')}
+                  </p>
+                  {entry.pageId || entry.decisionPageId ? (
+                    <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+                      {entry.pageId ? (
+                        <span>
+                          {t('aboutLabel')}:{' '}
+                          <Link href={spacePageHref(space.key, entry.pageId)} className="tlink above">
+                            {pageTitles.get(entry.pageId) ?? entry.pageId}
+                          </Link>
+                        </span>
+                      ) : null}
+                      {entry.decisionPageId ? (
+                        <Link href={spacePageHref(space.key, entry.decisionPageId)} className="tlink above">
+                          {t('decisionPageLink')}
+                        </Link>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </div>
+                <span className={cn('shrink-0 text-sm', entry.status === 'open' ? 'font-semibold' : 'text-muted-foreground')}>
+                  {entry.status === 'open' ? t('statusOpen') : t('statusResolved')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

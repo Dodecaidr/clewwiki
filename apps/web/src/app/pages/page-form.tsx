@@ -2,23 +2,28 @@
 
 import Link from 'next/link';
 import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { createPageAction, renderPreviewAction, updatePageAction } from './actions';
 import type { PageFormState } from './actions';
 import { useEditLease } from './use-edit-lease';
+import { Breadcrumbs } from '@/components/breadcrumbs';
+import { titleSize } from '@/components/page-head';
+import { Mark } from '@/components/who';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/field';
 import { BodyEditor } from '@/components/editor/body-editor';
 import type { BodyEditorHandle, BodySession } from '@/components/editor/body-editor';
 import { useLiveSession } from '@/components/editor/collab/use-session';
+import { LeaveDialog } from '@/components/editor/leave-dialog';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { dropDraft, saveDraft } from '@/lib/pages/drafts';
 import { lastSegment, slugifySegment } from '@/lib/pages/paths';
 import { generateSegment } from '@/lib/pages/slug';
-import { spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
+import { spaceHref, spacePageHref, spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 
 export interface PageFormParent {
@@ -34,6 +39,7 @@ export interface PageFormProps {
   mode: 'create' | 'edit';
   /** The space the page is created in; pages never change space. */
   spaceKey: string;
+  spaceName: string;
   parents: PageFormParent[];
   initial: {
     pageId?: string;
@@ -49,6 +55,8 @@ export interface PageFormProps {
     body: string;
   };
   cancelHref: string;
+  /** What the reader should know before writing, drawn above the title. */
+  notice?: ReactNode;
   /** Where the browser keeps a new page while it is being written. */
   draft?: { id: string; storageKey: string };
 }
@@ -98,9 +106,10 @@ function previewPath(
  * visual editor is a view onto it rather than a second format. A page opened
  * and saved without edits is handed back byte for byte.
  */
-export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }: PageFormProps) {
+export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHref, notice, draft }: PageFormProps) {
   const t = useTranslations('editor');
   const tc = useTranslations('common');
+  const ts = useTranslations('spaces');
   const format = useFormatter();
 
   const action = mode === 'create' ? createPageAction : updatePageAction;
@@ -160,6 +169,8 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
     segment,
     mode === 'edit' ? initial.segment : generatedSegment,
   );
+  // Fixed when the form opens: a title that changed size while being typed would jump.
+  const [titleClass] = useState(() => titleSize(initial.title || 'x'.repeat(24)));
   const bodyEditor = useRef<BodyEditorHandle | null>(null);
   const [kind, setKind] = useState(initial.kind);
   const kindChosen = useRef(false);
@@ -215,7 +226,8 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
     kind !== initial.kind && 'kind',
     summaryChanged && 'summary',
   ].filter(Boolean);
-  useUnsavedChangesGuard(dirty && !pending, t(onlyText ? 'sessionLeave' : 'unsavedChanges'));
+  const [leaving, setLeaving] = useState<string | null>(null);
+  useUnsavedChangesGuard(dirty && !pending, setLeaving);
 
   // A new page is kept in the browser as it is written, and forgotten once it
   // has been created: that is when the form goes away while it is being sent.
@@ -291,36 +303,51 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
 
   const savedMeanwhile =
     shared && initial.version !== undefined && snapshot?.base != null && snapshot.base.contentHash !== initial.baseContentHash;
+  const paused = shared && (snapshot?.status === 'paused' || snapshot?.status === 'reset');
+  const offline = shared && snapshot?.status === 'offline';
   const status = pending
     ? tc('loading')
-    : dirty
-      ? t('statusUnsaved')
-      : savedMeanwhile && snapshot?.lastSavedBy
-        ? t('sessionSavedBy', { name: snapshot.lastSavedBy })
-        : mode === 'edit'
-          ? t('statusClean')
-          : '';
-  const noteField =
-    mode === 'edit' ? (
-      <Input
-        id="note"
-        name="note"
-        value={note}
-        onChange={(event) => setNote(event.target.value)}
-        maxLength={300}
-        autoComplete="off"
-        aria-label={t('changeNote')}
-        placeholder={t('changeNotePlaceholder')}
-        title={t('changeNoteHint')}
-        className={wide ? 'h-9 w-64' : undefined}
-      />
-    ) : null;
+    : offline
+      ? t('statusOffline')
+      : paused
+        ? t('statusPaused')
+        : dirty
+          ? t('statusUnsaved')
+          : savedMeanwhile && snapshot?.lastSavedBy
+            ? t('sessionSavedBy', { name: snapshot.lastSavedBy })
+            : mode === 'edit'
+              ? t('statusClean')
+              : t('newTitle');
+  const withWhom = format.list(others.map((entry) => entry.name));
+  const leaveText = draft
+    ? t('leaveDraft')
+    : !shared
+      ? t('leaveLost')
+      : !onlyText
+        ? t('leaveFields')
+        : others.length > 0
+          ? t('leaveWith', { names: withWhom, count: others.length })
+          : t('leaveAlone');
+  const noteInput = (
+    <Input
+      id="note"
+      name="note"
+      value={note}
+      onChange={(event) => setNote(event.target.value)}
+      maxLength={300}
+      autoComplete="off"
+      aria-label={wide ? t('changeNote') : undefined}
+      placeholder={wide ? t('changeNote') : undefined}
+      title={t('changeNoteHint')}
+      className={wide ? 'min-h-10 w-70 min-w-0 shrink text-sm' : undefined}
+    />
+  );
   const kindField = (
-    <fieldset className="grid content-start gap-1.5">
-      <legend className="mb-1.5 text-sm font-medium">{t('kind')}</legend>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold">{t('kind')}</legend>
+      <div className="options">
         {(['human', 'technical'] as const).map((value) => (
-          <label key={value} className="flex min-h-9 items-center gap-2 max-lg:min-h-11">
+          <label key={value} className="option">
             <input
               type="radio"
               name="kind"
@@ -330,21 +357,37 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
                 kindChosen.current = true;
                 setKind(value);
               }}
-              className="size-4"
             />
-            {t(value === 'human' ? 'kindHuman' : 'kindTechnical')}
+            <span className="option-name">{t(value === 'human' ? 'kindHuman' : 'kindTechnical')}</span>
           </label>
         ))}
       </div>
     </fieldset>
   );
+  const above = parents.find((parent) => parent.id === parentId);
+  // The way to the page: every page its address goes through.
+  const crumbs = [
+    { label: spaceName, href: spaceHref(spaceKey) },
+    ...(above ? parents.filter((parent) => parent.id === above.id || above.path.startsWith(`${parent.path}/`)) : []).map((parent) => ({
+      label: parent.title,
+      href: spacePageHref(spaceKey, parent.id),
+    })),
+  ];
 
   return (
-    <div className="grid gap-5">
+    <div>
+      <LeaveDialog
+        href={leaving}
+        text={leaveText}
+        keeps={Boolean(draft) || (shared && onlyText)}
+        saveLabel={mode === 'create' ? t('create') : undefined}
+        onSave={blocked ? undefined : () => saveButton.current?.click()}
+        onStay={() => setLeaving(null)}
+      />
       <form
         ref={formRef}
         action={formAction}
-        className="grid gap-5 [--editor-bar:3.5rem]"
+        className="grid grid-cols-1 gap-6 [--editor-bar:3.875rem] max-sm:gap-5"
       >
         {mode === 'create' ? <input type="hidden" name="spaceKey" value={spaceKey} /> : null}
         {initial.pageId ? <input type="hidden" name="pageId" value={initial.pageId} /> : null}
@@ -360,31 +403,35 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
         {shared ? <input type="hidden" name="collabClient" value={live.provider?.clientId ?? ''} /> : null}
         {shared ? <input ref={vectorRef} type="hidden" name="collabStateVector" defaultValue="" /> : null}
 
-        <div className="editor-bar sticky top-0 z-30 -mx-1 flex h-14 items-center gap-2 border-b border-border bg-background px-1">
-          <h1 className="shrink-0 text-sm font-semibold max-md:sr-only">{t(mode === 'create' ? 'newTitle' : 'editTitle')}</h1>
-          <p role="status" className="min-w-0 truncate text-xs text-muted-foreground" title={status}>
-            {status}
+        <div className="editor-bar sticky top-0 z-30 -mt-7 -mr-10 -ml-14 flex min-h-15.5 items-center gap-x-4 gap-y-2 border-b-2 border-foreground bg-background py-2 pr-10 pl-14 text-sm max-sm:-mx-5 max-sm:-mt-4 max-sm:flex-wrap max-sm:px-5">
+          <p role="status" className="flex min-w-0 shrink-0 max-sm:shrink items-center gap-2">
+            {dirty || offline || paused ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground" /> : null}
+            <span className="truncate" title={status}>
+              {status}
+            </span>
           </p>
           {others.length > 0 ? (
-            <ul aria-label={t('sessionLiveWith')} className="flex min-w-0 shrink items-center gap-2 overflow-hidden text-xs">
-              {others.map((entry) => (
-                <li key={entry.client_id} title={entry.name} className="flex min-w-0 items-center gap-1.5 font-medium">
-                  <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: entry.colour }} />
-                  <span className="truncate max-md:sr-only">{entry.name}</span>
-                </li>
+            <div className="flex min-w-0 items-center gap-2 text-muted-foreground" title={withWhom}>
+              {others.slice(0, 3).map((entry) => (
+                // The ring is the colour of this person's cursor in the text.
+                <span key={entry.client_id} className="rounded-full" style={{ boxShadow: `0 0 0 2px ${entry.colour}` }}>
+                  <Mark type="user" name={entry.name} />
+                </span>
               ))}
-            </ul>
+              <span className="truncate max-xl:sr-only">
+                {t(paused ? 'sessionWaiting' : 'sessionWith', { names: withWhom, count: others.length })}
+              </span>
+            </div>
           ) : null}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {wide ? noteField : null}
-            <Link href={cancelHref} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'max-lg:h-11' })}>
-              {shared ? t('close') : tc('cancel')}
+          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full max-sm:*:flex-1">
+            {wide && mode === 'edit' ? noteInput : null}
+            <Link href={cancelHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('close')}
             </Link>
             <Button
               ref={saveButton}
               type="submit"
               size="sm"
-              className="max-lg:h-11"
               title={t('saveShortcut')}
               disabled={pending || blocked}
               onClick={(event) => {
@@ -410,7 +457,20 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
           </div>
         </div>
 
+        <div className="grid gap-4">
+          <Breadcrumbs label={ts('breadcrumbLabel')} items={crumbs} />
+          <TitleField
+            value={title}
+            size={titleClass}
+            label={t('title')}
+            // A new page starts with its name; an edit starts wherever the reader was.
+            autoFocus={mode === 'create'}
+            onChange={setTitle}
+          />
+        </div>
+
         <div ref={problems} className="grid gap-3 empty:hidden">
+          {notice}
           {state.error === 'forbidden' ? <Alert tone="error">{t('errorForbidden')}</Alert> : null}
           {state.error === 'conflict' ? (
             <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
@@ -433,7 +493,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
                 name: lease.heldBy ?? t('claimSomeoneElse'),
                 since: formatDateTime(format, lease.heldSince) ?? '—',
               })}{' '}
-              <Link href={cancelHref} className="underline underline-offset-2">
+              <Link href={cancelHref} className="tlink">
                 {t('claimReadOnly')}
               </Link>
             </Alert>
@@ -462,7 +522,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
           {shared && snapshot?.status === 'paused' && !snapshot.ready ? (
             <Alert tone="error">
               {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}{' '}
-              <Link href={cancelHref} className="underline underline-offset-2">
+              <Link href={cancelHref} className="tlink">
                 {t('claimReadOnly')}
               </Link>
             </Alert>
@@ -471,7 +531,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
           {shared && snapshot?.status === 'reset' ? (
             <Alert tone="error">
               {t('sessionReset')}{' '}
-              <a href="" className="underline underline-offset-2">
+              <a href="" className="tlink">
                 {t('sessionReload')}
               </a>
             </Alert>
@@ -479,29 +539,15 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
           {savedMeanwhile && initial.pageId && initial.version !== undefined ? (
             <Alert>
               {t('sessionSavedMeanwhile')}{' '}
-              <Link href={spacePageVersionHref(spaceKey, initial.pageId, initial.version)} className="underline underline-offset-2">
+              <Link href={spacePageVersionHref(spaceKey, initial.pageId, initial.version)} className="tlink">
                 {t('sessionBefore')}
               </Link>
             </Alert>
           ) : null}
         </div>
 
-        <Input
-          id="title"
-          name="title"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          // A new page starts with its name; an edit starts wherever the reader was.
-          autoFocus={mode === 'create'}
-          required
-          maxLength={300}
-          aria-label={t('title')}
-          placeholder={t('title')}
-          className="h-auto border-transparent bg-transparent px-1 py-1 text-2xl font-semibold tracking-tight hover:border-input"
-        />
-
         {mode === 'create' ? (
-          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid items-start gap-x-8 gap-y-5 xl:grid-cols-2">
             <Field label={t('where')} htmlFor="parentId">
               <Select
                 id="parentId"
@@ -535,7 +581,7 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
             // Nothing to type into until the session says what the page is: an
             // editor opened on the form's copy would be editing a different
             // document from everybody else's.
-            <p className="rounded-(--radius-base) border border-input bg-card p-4 text-sm text-muted-foreground">
+            <p className="border-y border-border py-4 text-muted-foreground">
               {t('loadingEditor')}
             </p>
           ) : (
@@ -559,18 +605,28 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
           )}
         </div>
 
-        {shared ? <p className="text-xs text-muted-foreground">{t('sessionAutosave')}</p> : null}
-        {wide ? null : noteField}
+        {shared ? <p className="text-sm text-muted-foreground">{t('sessionAutosave')}</p> : null}
+        {wide || mode === 'create' ? null : (
+          <Field label={t('changeNotePlaceholder')} htmlFor="note" hint={t('changeNoteBelow')}>
+            {noteInput}
+          </Field>
+        )}
 
-        <details className="rounded-(--radius-base) border border-border px-4 py-3" open={resultingPath === 'invalid' || undefined}>
-          <summary className="cursor-pointer text-sm font-medium">{t(mode === 'create' ? 'more' : 'properties')}</summary>
-          <div className="mt-4 grid gap-5">
+        <details className="border-t border-foreground pt-4" open={resultingPath === 'invalid' || undefined}>
+          <summary className="cursor-pointer">
+            <span className="font-semibold">{t('properties')}</span>{' '}
+            <span className="text-muted-foreground">
+              {t(kind === 'human' ? 'propertiesHuman' : 'propertiesTechnical')}
+              {above ? `, ${t('propertiesUnder', { title: above.title })}` : null}
+            </span>
+          </summary>
+          <div className="mt-5 grid gap-5">
             {mode === 'edit' && initial.pageId ? (
-              <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              <div className="grid gap-5">
                 {kindField}
-                <p className="text-sm">
+                <p>
                   {t('where')}: {parents.find((parent) => parent.id === initial.parentId)?.title ?? t('parentNone')}.{' '}
-                  <Link href={spacePageMoveHref(spaceKey, initial.pageId)} className="underline underline-offset-2">
+                  <Link href={spacePageMoveHref(spaceKey, initial.pageId)} className="tlink">
                     {t('moveElsewhere')}
                   </Link>
                 </p>
@@ -588,10 +644,10 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
                   onChange={(event) => setSegment(event.target.value)}
                   maxLength={80}
                   placeholder={generatedSegment || 'auth'}
-                  className="font-mono text-xs"
+                  className="font-mono"
                 />
               </Field>
-              <p className="text-xs text-muted-foreground" aria-live="polite">
+              <p className="text-sm text-muted-foreground" aria-live="polite">
                 {resultingPath === 'invalid'
                   ? t('resultingPathUnknown')
                   : resultingPath === null
@@ -607,5 +663,57 @@ export function PageForm({ mode, spaceKey, parents, initial, cancelHref, draft }
         </details>
       </form>
     </div>
+  );
+}
+
+/** The title as large as the page will show it, growing with its lines. Enter goes on to the text. */
+function TitleField({
+  value,
+  size,
+  label,
+  autoFocus,
+  onChange,
+}: {
+  value: string;
+  size: string;
+  label: string;
+  autoFocus: boolean;
+  onChange: (value: string) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    // The browser's own autofocus would scroll the way to the page out of sight.
+    if (autoFocus) field.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    const fit = () => {
+      element.style.height = 'auto';
+      element.style.height = `${element.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [value]);
+  return (
+    <textarea
+      ref={field}
+      id="title"
+      name="title"
+      rows={1}
+      value={value}
+      required
+      maxLength={300}
+      aria-label={label}
+      placeholder={label}
+      onChange={(event) => onChange(event.target.value.replace(/\s*\n\s*/g, ' '))}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        document.querySelector<HTMLElement>('.visual-editor-body')?.focus();
+      }}
+      className={`${size} block w-full resize-none overflow-hidden bg-transparent pb-1`}
+    />
   );
 }

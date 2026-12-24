@@ -80,7 +80,7 @@ export function CommentableBody({
     setRows(
       Array.from(root.querySelectorAll<HTMLElement>('[data-block]')).map((element) => {
         const box = element.getBoundingClientRect();
-        return { index: Number(element.dataset.block), top: box.top - origin.top, left: box.right - origin.left + 8 };
+        return { index: Number(element.dataset.block), top: box.top - origin.top, left: Math.min(box.right + 8, origin.right - 26) - origin.left };
       }),
     );
   }, []);
@@ -122,7 +122,7 @@ export function CommentableBody({
   return (
     <div
       ref={wrapper}
-      className="relative pr-9"
+      className="relative"
       onMouseOver={(event) => setHovered(blockAt(event.target))}
       onMouseLeave={() => setHovered(null)}
     >
@@ -151,10 +151,10 @@ export function CommentableBody({
                 threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')
               }
               title={threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')}
-              className={`absolute flex h-6 min-w-6 items-center justify-center rounded-(--radius-base) border px-1 text-xs tabular-nums transition-opacity focus-visible:opacity-100 motion-reduce:transition-none ${
+              className={`absolute flex h-6 min-w-6 items-center justify-center border px-1 text-sm tabular-nums transition-opacity focus-visible:opacity-100 motion-reduce:transition-none ${
                 threads.length > 0
-                  ? 'border-warning bg-warning/15 font-medium'
-                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                  ? 'border-foreground bg-foreground font-bold text-background'
+                  : 'border-foreground bg-background'
               } ${visible ? 'opacity-100' : 'opacity-0'}`}
             >
               {threads.length > 0 ? threads.length : '+'}
@@ -167,13 +167,13 @@ export function CommentableBody({
         <form
           action={action}
           aria-label={t('composeLabel')}
-          className="fixed inset-x-4 bottom-4 z-20 mx-auto grid max-w-xl gap-3 rounded-(--radius-base) border border-border bg-card p-4 shadow-lg"
+          className="fixed inset-x-4 bottom-4 z-20 mx-auto grid max-w-xl gap-3 border-2 border-foreground bg-background p-5"
         >
           <input type="hidden" name="pageId" value={pageId} />
           <input type="hidden" name="version" value={version} />
           <input type="hidden" name="blockIndex" value={composing.index} />
-          <p className="text-xs text-muted-foreground">{t('composeAbout')}</p>
-          <blockquote className="border-l-2 border-warning pl-3 text-sm">{composing.excerpt}</blockquote>
+          <p className="text-sm text-muted-foreground">{t('composeAbout')}</p>
+          <blockquote className="border-l-2 border-foreground pl-3 text-sm">{composing.excerpt}</blockquote>
           {state.error ? (
             <Alert tone="error">
               {state.error === 'rate_limited' ? t('errorRateLimited') : (state.message ?? t('errorGeneric'))}
@@ -189,7 +189,7 @@ export function CommentableBody({
             rows={3}
             autoFocus
             placeholder={t('bodyPlaceholder')}
-            className="w-full rounded-(--radius-base) border border-input bg-background px-3 py-2 text-sm"
+            className="field w-full px-3 py-2.5 text-base"
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" disabled={pending}>

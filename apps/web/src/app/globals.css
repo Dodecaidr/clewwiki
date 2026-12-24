@@ -8,25 +8,28 @@
  * colour, so a theme change is a change to this file alone.
  */
 :root {
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.21 0.01 264);
-  --muted: oklch(0.96 0.003 264);
-  --muted-foreground: oklch(0.51 0.014 264);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.01 264);
-  --border: oklch(0.91 0.005 264);
-  --input: oklch(0.91 0.005 264);
-  --primary: oklch(0.42 0.11 258);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.003 264);
-  --secondary-foreground: oklch(0.26 0.012 264);
-  --destructive: oklch(0.52 0.19 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.48 0.12 156);
-  --ring: oklch(0.42 0.11 258);
-  --warning: oklch(0.6 0.13 70);
-  --important: oklch(0.5 0.14 295);
-  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --muted: #f1f1ef;
+  --muted-foreground: #565656;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --border: #c9c9c5;
+  --input: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f1ef;
+  --secondary-foreground: #0a0a0a;
+  --destructive: #d61f0a;
+  --destructive-foreground: #ffffff;
+  --success: #0b5d33;
+  --ring: #0a0a0a;
+  --warning: #d61f0a;
+  --important: #0a0a0a;
+  --highlight: #e0e0dc;
+  --bar: #0a0a0a;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%230a0a0a' stroke-width='2'/%3E%3C/svg%3E");
+  --radius: 0;
 
   /*
    * Chart series colours: a fixed, ordered categorical palette whose
@@ -50,24 +53,27 @@
  * query cannot be OR-ed with an attribute selector.
  */
 :root[data-theme='dark'] {
-  --background: oklch(0.17 0.008 264);
-  --foreground: oklch(0.95 0.003 264);
-  --muted: oklch(0.24 0.011 264);
-  --muted-foreground: oklch(0.69 0.011 264);
-  --card: oklch(0.21 0.01 264);
-  --card-foreground: oklch(0.95 0.003 264);
-  --border: oklch(0.31 0.012 264);
-  --input: oklch(0.31 0.012 264);
-  --primary: oklch(0.72 0.12 250);
-  --primary-foreground: oklch(0.17 0.008 264);
-  --secondary: oklch(0.26 0.011 264);
-  --secondary-foreground: oklch(0.95 0.003 264);
-  --destructive: oklch(0.62 0.18 25);
-  --destructive-foreground: oklch(0.17 0.008 264);
-  --success: oklch(0.72 0.13 156);
-  --ring: oklch(0.72 0.12 250);
-  --warning: oklch(0.78 0.14 75);
-  --important: oklch(0.72 0.12 295);
+  --background: #0c0c0c;
+  --foreground: #f5f5f3;
+  --muted: #1e1e1d;
+  --muted-foreground: #a9a9a6;
+  --card: #0c0c0c;
+  --card-foreground: #f5f5f3;
+  --border: #3a3a38;
+  --input: #f5f5f3;
+  --primary: #f5f5f3;
+  --primary-foreground: #0c0c0c;
+  --secondary: #1e1e1d;
+  --secondary-foreground: #f5f5f3;
+  --destructive: #ff6a52;
+  --destructive-foreground: #0c0c0c;
+  --success: #7fd6a4;
+  --ring: #f5f5f3;
+  --warning: #ff6a52;
+  --important: #f5f5f3;
+  --highlight: #41413e;
+  --bar: #1e1e1d;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23f5f5f3' stroke-width='2'/%3E%3C/svg%3E");
 
   --chart-1: #3987e5;
   --chart-2: #d95926;
@@ -81,24 +87,27 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --background: oklch(0.17 0.008 264);
-    --foreground: oklch(0.95 0.003 264);
-    --muted: oklch(0.24 0.011 264);
-    --muted-foreground: oklch(0.69 0.011 264);
-    --card: oklch(0.21 0.01 264);
-    --card-foreground: oklch(0.95 0.003 264);
-    --border: oklch(0.31 0.012 264);
-    --input: oklch(0.31 0.012 264);
-    --primary: oklch(0.72 0.12 250);
-    --primary-foreground: oklch(0.17 0.008 264);
-    --secondary: oklch(0.26 0.011 264);
-    --secondary-foreground: oklch(0.95 0.003 264);
-    --destructive: oklch(0.62 0.18 25);
-    --destructive-foreground: oklch(0.17 0.008 264);
-    --success: oklch(0.72 0.13 156);
-    --ring: oklch(0.72 0.12 250);
-    --warning: oklch(0.78 0.14 75);
-    --important: oklch(0.72 0.12 295);
+    --background: #0c0c0c;
+    --foreground: #f5f5f3;
+    --muted: #1e1e1d;
+    --muted-foreground: #a9a9a6;
+    --card: #0c0c0c;
+    --card-foreground: #f5f5f3;
+    --border: #3a3a38;
+    --input: #f5f5f3;
+    --primary: #f5f5f3;
+    --primary-foreground: #0c0c0c;
+    --secondary: #1e1e1d;
+    --secondary-foreground: #f5f5f3;
+    --destructive: #ff6a52;
+    --destructive-foreground: #0c0c0c;
+    --success: #7fd6a4;
+    --ring: #f5f5f3;
+    --warning: #ff6a52;
+    --important: #f5f5f3;
+    --highlight: #41413e;
+    --bar: #1e1e1d;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23f5f5f3' stroke-width='2'/%3E%3C/svg%3E");
 
     --chart-1: #3987e5;
     --chart-2: #d95926;
@@ -130,11 +139,13 @@
   --color-warning: var(--warning);
   --color-important: var(--important);
   --color-ring: var(--ring);
+  --color-highlight: var(--highlight);
+  --color-bar: var(--bar);
   --radius-base: var(--radius);
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    'Inter Tight', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono:
-    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+    'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 @layer base {
@@ -163,15 +174,475 @@
 
   :focus-visible {
     outline: 2px solid var(--color-ring);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  ::placeholder {
+    color: var(--color-muted-foreground);
+    opacity: 1;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Square controls drawn here: the browser's own come rounded and in its colours. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    appearance: none;
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    border: 2px solid var(--color-foreground);
+    background: var(--color-background);
+    vertical-align: -0.2em;
+  }
+  input[type='radio'] {
+    border-radius: 50%;
+  }
+  input[type='radio']:checked {
+    background: radial-gradient(var(--color-foreground) 0 4px, transparent 4.5px);
+  }
+  /* A tick cut out of the fill, so it needs no colour of its own. */
+  input[type='checkbox']:checked {
+    background: var(--color-foreground);
+    position: relative;
+  }
+  input[type='checkbox']:checked::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 0;
+    width: 6px;
+    height: 11px;
+    border: solid var(--color-background);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  :is(input[type='checkbox'], input[type='radio']):disabled {
+    opacity: 0.5;
+  }
+
+  progress {
+    appearance: none;
+    height: 0.625rem;
+    border: 1px solid var(--color-foreground);
+    background: transparent;
+  }
+  progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  progress::-webkit-progress-value {
+    background: var(--color-foreground);
+  }
+  progress::-moz-progress-bar {
+    background: var(--color-foreground);
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/*
+ * The grid every screen is drawn on: a large heading, then sections separated
+ * by a rule, each with its name on the left and its content on the right.
+ */
+@layer components {
+  /* What a screen is measured by. The left column takes its part of the window first. */
+  .screen {
+    container: screen / inline-size;
+    width: 100%;
+    margin-inline: auto;
+    padding: 2.75rem 1.5rem 3rem;
+  }
+  .screen:has(> .space-shell),
+  .screen:has(> .sign-in) {
+    container: none;
+    max-width: none;
+    padding: 0;
+    display: grid;
+  }
+  /* Its place is taken by the screen itself: there is nowhere to go yet. */
+  body:has(.sign-in) > .site-header {
+    display: none;
+  }
+  .space-main > .screen {
+    margin-inline: 0;
+    padding: 1.75rem 2.5rem 3rem 3.5rem;
+  }
+
+  .h1l,
+  .h1m,
+  .h1s {
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    hyphens: auto;
+    /* A word of ordinary length goes to the next line whole. */
+    hyphenate-limit-chars: 13 5 5;
+    overflow-wrap: break-word;
+  }
+  .h1l {
+    font-size: clamp(2.5rem, 8.6cqw, 6.25rem);
+  }
+  .h1m {
+    font-size: clamp(2.25rem, 6cqw, 4.25rem);
+    letter-spacing: -0.025em;
+  }
+  .h1s {
+    font-size: clamp(2rem, 4.6cqw, 3.375rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+
+  .sec {
+    border-top: 2px solid var(--color-foreground);
+    padding-block: 1rem 2.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem 2.25rem;
+  }
+  :is(.gap-6, .gap-8) > .sec:not(:last-child) {
+    padding-bottom: 0.75rem;
+  }
+  .sec-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.17;
+    letter-spacing: -0.02em;
+    hyphens: auto;
+    /* A word of ordinary length goes to the next line whole. */
+    hyphenate-limit-chars: 13 5 5;
+    overflow-wrap: break-word;
+  }
+  /* What is said beside a title may hold the name of a variable longer than the column. */
+  .sec > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* A line of a list. The whole of it is pressed when it holds a `.cover` link. */
+  .row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem 1.5rem;
+    border-bottom: 1px solid var(--color-border);
+    padding-block: 0.8rem;
+  }
+  .rows > :last-child,
+  .rows > :last-child > .row {
+    border-bottom: 0;
+  }
+  .rows > .row:first-child {
+    padding-top: 0.25rem;
+  }
+  .row:has(.cover):hover {
+    background: var(--color-muted);
+  }
+  .cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .row :is(button, summary, select, .above) {
+    position: relative;
+    z-index: 1;
+  }
+  .row-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+
+  .tlink {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  .tlink:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .field {
+    border: 1px solid var(--color-input);
+    background-color: var(--color-background);
+  }
+  .sec textarea.field:not(.wide) {
+    max-width: 35rem;
+  }
+  .field:disabled {
+    border-color: var(--color-border);
+    background-color: var(--color-muted);
+  }
+  .field[aria-invalid='true'] {
+    border: 2px solid var(--color-destructive);
+  }
+  select.field {
+    appearance: none;
+    padding-right: 2.25rem;
+    text-overflow: ellipsis;
+    background-image: var(--chevron);
+    background-position: right 0.75rem center;
+    background-size: 0.875rem;
+    background-repeat: no-repeat;
+  }
+
+  /* One of a few: the chosen one stands on a thick line. */
+  .seg {
+    display: inline-flex;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--color-foreground);
+  }
+  .seg > * {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    padding-inline: 0.875rem;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    color: var(--color-muted-foreground);
+  }
+  .seg > * + * {
+    border-left: 1px solid var(--color-border);
+  }
+  .seg > *:hover {
+    color: var(--color-foreground);
+  }
+  .seg > :is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true']) {
+    color: var(--color-foreground);
+    font-weight: 600;
+    box-shadow: inset 0 -4px 0 var(--color-foreground);
+  }
+  .seg :focus-visible {
+    outline-offset: -4px;
+  }
+
+  .tabs {
+    display: flex;
+    flex: none;
+    min-height: max-content;
+    gap: 1.75rem;
+    overflow-x: auto;
+  }
+  .tabs > * {
+    flex: none;
+    padding-block: 0.5rem 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+  .tabs > :is([aria-current]:not([aria-current='false'])) {
+    color: var(--color-foreground);
+    font-weight: 600;
+    box-shadow: inset 0 -3px 0 var(--color-foreground);
+  }
+  .tabs :focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* A choice of one, each with a line about what it means. */
+  .options {
+    border: 1px solid var(--color-foreground);
+    max-width: 35rem;
+  }
+  .options > * + * {
+    border-top: 1px solid var(--color-foreground);
+  }
+  .option {
+    display: flex;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    cursor: pointer;
+  }
+  .option:has(input:checked) {
+    background: var(--color-muted);
+  }
+  .option:has(input:checked) .option-name {
+    font-weight: 600;
+  }
+
+  .band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    background: var(--color-muted);
+    padding: 1rem;
+  }
+
+  .alink {
+    color: var(--color-destructive);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  .alink:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /*
+   * Who did it: a person is a circle with their letters, an agent a filled
+   * square. The shape carries it, not the colour.
+   */
+  .mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .mark-user {
+    border-radius: 50%;
+    background: var(--color-highlight);
+    color: var(--color-foreground);
+  }
+  .mark-agent {
+    background: var(--color-foreground);
+    color: var(--color-background);
+  }
+
+  /*
+   * The thread: a line from the page's row in the tree to its heading and down
+   * through its sections, with a knot where each was last changed.
+   */
+  .thread {
+    --thread: -35px;
+    --knot: 14px;
+    position: relative;
+  }
+  .thread::before {
+    content: '';
+    position: absolute;
+    left: calc(var(--thread) - 1px);
+    top: calc(var(--h) * 0.5);
+    bottom: 0;
+    width: 2px;
+    background: var(--color-destructive);
+  }
+  /* Without a page's title at its head: from the first knot to the end. */
+  .thread-list::before {
+    top: 0;
+  }
+  .thread:has(.h1l) {
+    --h: clamp(2.5rem, 8.6cqw, 6.25rem);
+  }
+  .thread:has(.h1m) {
+    --h: clamp(2.25rem, 6cqw, 4.25rem);
+  }
+  .thread:has(.h1s) {
+    --h: clamp(2rem, 4.6cqw, 3.375rem);
+  }
+  .knot {
+    position: absolute;
+    left: calc(var(--thread) - var(--knot) / 2);
+    width: var(--knot);
+    height: var(--knot);
+    border: 2px solid var(--color-destructive);
+    background: var(--color-background);
+  }
+  .knot-user {
+    border-radius: 50%;
+  }
+  .knot-agent {
+    background: var(--color-destructive);
+  }
+  .thread > .page-title > .knot {
+    top: calc(var(--h) * 0.5 - var(--knot) / 2);
+  }
+  .thread .sec {
+    position: relative;
+  }
+  .thread .sec > .knot {
+    top: calc(-1px - var(--knot) / 2);
+  }
+  /* The rule of a section reaches back to the thread. */
+  .thread .sec::before {
+    content: '';
+    position: absolute;
+    top: -2px;
+    left: var(--thread);
+    width: calc(var(--thread) * -1);
+    height: 2px;
+    background: var(--color-foreground);
+  }
+
+  @container screen (min-width: 44rem) {
+    .sec {
+      grid-template-columns: 12.25rem minmax(0, 1fr);
+    }
+    .row {
+      flex-direction: row;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+    .row > :first-child {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    /* What was found: where it is on the left, what it says on the right. */
+    .found {
+      display: grid;
+      grid-template-columns: 12.25rem minmax(0, 1fr);
+      gap: 0 2.25rem;
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .screen:not(:has(> .space-shell), :has(> .sign-in)),
+    .space-main > .screen {
+      padding: 1rem 1.25rem 2rem;
+    }
+    .space-main > .screen:has(.thread) {
+      padding-left: 2.625rem;
+    }
+    .thread {
+      --thread: -25px;
+    }
+    .seg > * {
+      min-height: 2.75rem;
+      padding-inline: 0.5rem;
+    }
+    .h1l {
+      font-size: clamp(2.125rem, 12.6cqw, 3.125rem);
+    }
+    .h1m {
+      font-size: clamp(2rem, 10.4cqw, 2.625rem);
+    }
+    .thread:has(.h1l) {
+      --h: clamp(2.125rem, 12.6cqw, 3.125rem);
+    }
+    .thread:has(.h1m) {
+      --h: clamp(2rem, 10.4cqw, 2.625rem);
+    }
+    .seg {
+      display: flex;
+    }
+    .seg > * {
+      flex: 1 0 auto;
+      min-height: 2.75rem;
     }
   }
 }
@@ -197,9 +668,9 @@
 .markdown-body h2,
 .markdown-body h3,
 .markdown-body h4 {
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .markdown-body > h1 + *,
@@ -214,19 +685,19 @@
 }
 
 .markdown-body h1 {
-  font-size: 1.6rem;
+  font-size: 1.75rem;
 }
 .markdown-body h2 {
-  font-size: 1.3rem;
+  font-size: 1.5rem;
 }
 .markdown-body h3 {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
 }
 
 .markdown-body a {
-  color: var(--color-primary);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .markdown-body ul,
@@ -249,7 +720,6 @@
   font-family: var(--font-mono);
   font-size: 0.875em;
   background-color: var(--color-muted);
-  border-radius: 4px;
   padding: 0.1em 0.35em;
 }
 
@@ -282,7 +752,7 @@
 }
 
 .markdown-body blockquote {
-  border-left: 3px solid var(--color-border);
+  border-left: 2px solid var(--color-foreground);
   padding-left: 1rem;
   color: var(--color-muted-foreground);
 }
@@ -291,12 +761,16 @@
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 0.9rem;
 }
 
 .markdown-body :is(th, td) {
-  border: 1px solid var(--color-border);
-  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.625rem 1.5rem 0.625rem 0;
+  vertical-align: top;
+}
+
+.markdown-body :is(th, td):last-child {
+  padding-right: 0;
 }
 
 /* A column's alignment comes from the table's delimiter row (`align`). */
@@ -313,7 +787,8 @@
 }
 
 .markdown-body th {
-  background-color: var(--color-muted);
+  border-bottom: 2px solid var(--color-foreground);
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -333,10 +808,9 @@
  * the text itself stays in the body colour.
  */
 .markdown-body .callout {
-  --callout-color: var(--color-primary);
+  --callout-color: var(--color-foreground);
   border-left: 3px solid var(--callout-color);
-  border-radius: 0 var(--radius-base) var(--radius-base) 0;
-  background-color: color-mix(in oklab, var(--callout-color) 8%, transparent);
+  background-color: var(--color-muted);
   padding: 0.75rem 1rem;
 }
 
@@ -355,7 +829,6 @@
   width: 0.55rem;
   height: 0.55rem;
   margin-right: 0.5rem;
-  border-radius: 999px;
   background-color: var(--callout-color);
   vertical-align: 0.05em;
 }
@@ -379,7 +852,6 @@
  */
 .diff-ins,
 .diff-del {
-  border-radius: 0.2em;
   padding-inline: 0.1em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -496,14 +968,15 @@
  * needs on top.
  */
 .visual-editor-body {
-  min-height: 24rem;
-  padding: 1rem 1.25rem;
+  min-height: 5rem;
+  padding-block: 0.25rem 1rem;
   outline: none;
 }
 
 .visual-editor-body:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-ring) 40%, transparent);
+  /* The caret shows where the focus is; the line says which part of the screen has it. */
+  box-shadow: -0.75rem 0 0 -0.625rem var(--color-foreground);
 }
 
 .visual-editor-body .callout::before {
@@ -518,7 +991,7 @@
 .visual-editor-body table {
   display: table;
   width: 100%;
-  table-layout: fixed;
+  table-layout: auto;
 }
 
 .visual-editor-body :is(th, td) {
@@ -560,9 +1033,17 @@
   min-width: 0;
 }
 
+/* The light outline is for the dark bar only; menus opened from it are light again. */
+.site-header :focus-visible {
+  outline-color: #ffffff;
+}
+.site-header details > div :focus-visible {
+  outline-color: var(--color-ring);
+}
+
 /* What gets focus must not end up under the bar with the save button. */
 html:has(.editor-bar) {
-  scroll-padding-block: 7rem 1rem;
+  scroll-padding-block: 9rem 1rem;
 }
 
 .visual-editor-body img.ProseMirror-selectednode {
@@ -592,7 +1073,7 @@ html:has(.editor-bar) {
 
 /* The colour marks next to callout kinds in the editor's callout menu. */
 .callout-dot-info {
-  background-color: var(--color-primary);
+  background-color: var(--color-muted-foreground);
 }
 .callout-dot-success {
   background-color: var(--color-success);
@@ -608,12 +1089,108 @@ html:has(.editor-bar) {
  * A page being read. Lines of prose stop where the eye still finds the next
  * one; tables, code and diagrams use the whole column.
  */
-.page-text > :is(p, ul, ol, h1, h2, h3, h4, blockquote, .callout) {
-  max-width: 42rem;
+.page-text {
+  font-size: 1.0625rem;
+  line-height: 1.6;
 }
 
-.page-text > :is(h1, h2, h3, h4) {
+.page-text > .sec-lead {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.thread .page-text > .sec-lead::before {
+  display: none;
+}
+
+.page-text > .sec + .sec {
+  margin-top: 0;
+}
+
+.sec-main > * + * {
+  margin-top: 1rem;
+}
+
+.sec-main > * + :is(h1, h2, h3, h4) {
+  margin-top: 2rem;
+}
+
+.sec-main > :is(h1, h2, h3, h4) + * {
+  margin-top: 0.5rem;
+}
+
+.sec-main > :is(p, ul, h1, h2, h3, h4, blockquote, .callout) {
+  max-width: 44rem;
+}
+
+.page-text :is(h1, h2, h3, h4) {
   scroll-margin-top: 1.5rem;
+}
+
+/* The scrolling box is around the table, so the table itself can fill the column. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll > table {
+  display: table;
+  width: 100%;
+}
+
+.table-scroll :is(th, td)[align='right'] {
+  white-space: nowrap;
+}
+
+/* A lone paragraph under the title opens the page. */
+.sec-lead > .sec-main > p:first-child {
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.sec-side > :is(h1, h2, h3, h4) {
+  font-size: 1.5rem;
+  line-height: 1.17;
+  hyphens: auto;
+}
+
+.sec-by {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-muted-foreground);
+}
+
+/* A numbered list reads as steps: the number stands out, a rule divides them. */
+.sec-main > ol:not([start]) {
+  list-style: none;
+  counter-reset: step;
+  padding-left: 0;
+}
+
+.sec-main > ol:not([start]) > li {
+  position: relative;
+  counter-increment: step;
+  margin-top: 0;
+  padding: 0.7rem 0 0.7rem 2rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sec-main > ol:not([start]) > li:first-child {
+  padding-top: 0;
+}
+
+.sec-main > ol:not([start]) > li:last-child {
+  border-bottom: 0;
+}
+
+.sec-main > ol:not([start]) > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  font-weight: 600;
 }
 
 .page-text .heading-link {
@@ -645,22 +1222,20 @@ html:has(.editor-bar) {
  * signal: the gutter button beside the paragraph carries the number.
  */
 .markdown-body [data-comments] {
-  background-color: color-mix(in oklab, var(--color-warning) 14%, transparent);
-  border-radius: 2px;
+  background-color: var(--color-highlight);
 }
 
 .markdown-body table[data-comments],
 .markdown-body pre[data-comments],
 .markdown-body div[data-comments] {
   background-color: revert-layer;
-  outline: 2px solid color-mix(in oklab, var(--color-warning) 60%, transparent);
+  outline: 2px solid var(--color-muted-foreground);
   outline-offset: 3px;
 }
 
 .markdown-body .comment-target {
-  outline: 2px solid var(--color-warning);
+  outline: 2px solid var(--color-foreground);
   outline-offset: 4px;
-  border-radius: 2px;
 }
 
 /*
@@ -681,7 +1256,6 @@ html:has(.editor-bar) {
   inset-block-end: 100%;
   inset-inline-start: -2px;
   padding: 0 0.375rem;
-  border-radius: 0.25rem 0.25rem 0.25rem 0;
   color: #fff;
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
   font-size: 0.6875rem;

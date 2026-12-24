@@ -3,7 +3,9 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Alert, Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHead } from '@/components/page-head';
+import { Alert } from '@/components/ui/card';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { getSessionContext } from '@/lib/session';
 
@@ -30,54 +32,46 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const { twostep } = await searchParams;
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="font-mono text-xs text-muted-foreground">
-          {session.email} · {tm(`role_${session.role}`)}
+    <div>
+      <PageHead title={t('title')}>
+        <p className="mt-4 text-muted-foreground [overflow-wrap:anywhere]">
+          {session.email}, {tm(`role_${session.role}`)}
         </p>
-      </div>
+      </PageHead>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('nameHeading')}</CardTitle>
-        </CardHeader>
-        <CardBody>
-          <NameForm name={session.name} />
-        </CardBody>
-      </Card>
+      <Section title={t('nameHeading')}>
+        <NameForm name={session.name} />
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('passwordHeading')}</CardTitle>
-          <CardDescription>{t('passwordIntro')}</CardDescription>
-        </CardHeader>
-        <CardBody className="grid gap-4">
+      <Section title={t('passwordHeading')} note={<p>{t('passwordIntro')}</p>}>
+        <div className="grid gap-4">
           {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
           <PasswordForm email={session.email} />
-        </CardBody>
-      </Card>
+        </div>
+      </Section>
 
-      <Card id="two-step">
-        <CardHeader>
-          <CardTitle>{t('twoStepHeading')}</CardTitle>
-          <CardDescription>
-            {t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}
-          </CardDescription>
-        </CardHeader>
-        {twoStep.hasPassword ? (
-          <CardBody className="grid gap-4">
-            <p className="text-sm">
-              <Link href="/guide#two-step" className="underline underline-offset-2">
+      <Section
+        id="two-step"
+        title={t('twoStepHeading')}
+        note={
+          <>
+            <p>{t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}</p>
+            {twoStep.hasPassword ? (
+              <Link href="/guide#two-step" className="tlink">
                 {t('twoStepGuide')}
               </Link>
-            </p>
+            ) : null}
+          </>
+        }
+      >
+        {twoStep.hasPassword ? (
+          <div className="grid gap-4">
             {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
             {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
             {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
-          </CardBody>
+          </div>
         ) : null}
-      </Card>
+      </Section>
     </div>
   );
 }

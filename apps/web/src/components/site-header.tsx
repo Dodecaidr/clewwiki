@@ -3,50 +3,28 @@ import { getTranslations } from 'next-intl/server';
 
 import { signOutAction } from '@/app/actions';
 import { CreateMenu } from '@/components/create-menu';
+import { HeaderName, MenuSummary } from '@/components/header-nav';
+import { Icon } from '@/components/icons';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { SearchBox } from '@/components/search-box';
 import { SignInLink } from '@/components/sign-in-link';
+import { Count, HelpLinks, ManageLinks, SiteLinks, getManageState } from '@/components/site-links';
 import { SpacesMenu } from '@/components/spaces-menu';
 import { ViewSwitcher } from '@/components/view-switcher';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import { countUnread } from '@/lib/inbox/service';
-import { countPendingAccessRequests } from '@/lib/orgs/access';
-import { canWriteSpace, mayCreateSpaces } from '@/lib/roles';
+import { initials } from '@/lib/people/initials';
 import { personHref } from '@/lib/people/urls';
+import { canWriteSpace, mayCreateSpaces } from '@/lib/roles';
 import { getSessionContext, getSignedInUser } from '@/lib/session';
 import { findSpaces } from '@/lib/spaces/visibility';
-import { isInstanceAdmin, listMembershipsForUser } from '@/lib/workspace';
-import { shellWidthClass } from '@/lib/view/prefs';
-import type { Theme, Width } from '@/lib/view/prefs';
 import { cn } from '@/lib/utils';
+import type { Theme, Width } from '@/lib/view/prefs';
 
-const topItem =
-  'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-(--radius-base) px-2 hover:bg-secondary max-lg:h-10';
+const topItem = 'flex h-11 shrink-0 cursor-pointer list-none items-center gap-1.5 whitespace-nowrap hover:underline underline-offset-4';
 /** Shown while the bar has room for the words; below that the ☰ menu has them. */
-const wideOnly = 'hidden @min-[66rem]:flex';
-
-function Count({ value, label, tone }: { value: number; label: string; tone: 'plain' | 'warning' }) {
-  if (value === 0) return null;
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      className={cn(
-        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background',
-        tone === 'warning' ? 'bg-warning' : 'bg-foreground',
-      )}
-    >
-      {value > 99 ? '99+' : value}
-    </span>
-  );
-}
-
-/** Two letters for the account button: the first ones of the first two words. */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return words.slice(0, 2).map((word) => [...word][0]?.toUpperCase() ?? '').join('') || '?';
-}
+const wideOnly = 'hidden @min-[69rem]:flex';
 
 export async function SiteHeader({ view }: { view: { theme: Theme; width: Width } }) {
   const t = await getTranslations('nav');
@@ -63,68 +41,23 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
         spaceIds: session.spaceIds,
       })
     : 0;
-  const [orgs, instanceAdmin, pendingRequests] = session
-    ? await Promise.all([
-        listMembershipsForUser(session.userId),
-        isInstanceAdmin(session.userId),
-        session.role === 'admin' ? countPendingAccessRequests(session.workspace.id) : Promise.resolve(0),
-      ])
-    : [[], false, 0];
-  // Only worth a menu when there is somewhere else to go.
-  const showOrgs = session !== null && (orgs.length > 1 || instanceAdmin);
+  const manage = session ? await getManageState(session) : { orgs: [], showOrgs: false, pendingRequests: 0 };
+  const { orgs, showOrgs, pendingRequests } = manage;
 
   const menuSpaces = spaces.map((space) => ({ key: space.key, name: space.name, icon: space.icon }));
   const writable = session
     ? spaces.filter((space) => canWriteSpace(session, space.id)).map((space) => space.key)
     : [];
 
-  const manageLinks = (
-    <>
-      <Link href="/settings/members" className={menuItem}>
-        {t('members')}
-        <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} tone="warning" />
-      </Link>
-      <Link href="/tokens" className={menuItem}>
-        {t('tokens')}
-      </Link>
-      <Link href="/settings/trackers" className={menuItem}>
-        {t('trackers')}
-      </Link>
-      {showOrgs ? (
-        <Link href="/orgs" className={menuItem}>
-          {t('organizations')}
-        </Link>
-      ) : null}
-    </>
-  );
-  const helpLinks = (
-    <>
-      <Link href="/connect" className={menuItem}>
-        {t('connect')}
-      </Link>
-      <Link href="/guide" className={menuItem}>
-        {t('guide')}
-      </Link>
-      <Link href="/about" className={menuItem}>
-        {t('about')}
-      </Link>
-    </>
-  );
-
   return (
-    <header className="relative z-30 border-b border-border">
-      {/* The bar measures itself, not the window: the narrow page width leaves
-          it less room than the screen would suggest. */}
-      <div className={`mx-auto w-full ${shellWidthClass(view.width)} @container px-4 sm:px-6`}>
-        <nav aria-label={t('main')} className="flex h-14 items-center gap-1 text-sm sm:gap-2">
+    <header className="site-header relative z-30 bg-bar text-white">
+      <div className="@container px-6 max-sm:px-2">
+        <nav aria-label={t('main')} className="flex h-15 items-center gap-4 text-sm font-medium max-sm:gap-1">
           {session ? (
-            <DetailsMenu className="relative shrink-0 @min-[66rem]:hidden">
-              <summary
-                aria-label={t('menu')}
-                className="flex size-10 cursor-pointer list-none items-center justify-center rounded-(--radius-base) text-lg hover:bg-secondary"
-              >
-                <span aria-hidden>☰</span>
-              </summary>
+            <DetailsMenu className="relative shrink-0 @min-[69rem]:hidden">
+              <MenuSummary label={t('menu')}>
+                <Icon name="menu" className="size-5" />
+              </MenuSummary>
               <div className={cn(menuPanel, 'left-0 w-72')}>
                 <p className={menuHeading}>{t('spaces')}</p>
                 {menuSpaces.slice(0, 6).map((space) => (
@@ -133,33 +66,22 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                     <span className="truncate">{space.name}</span>
                   </Link>
                 ))}
-                <Link href="/" className={menuItem}>
-                  {t('allSpaces')}
-                </Link>
                 <div className={menuDivider} />
-                <Link href="/presence" className={menuItem}>
-                  {t('presence')}
-                </Link>
-                <p className={menuHeading}>{t('manage')}</p>
-                {manageLinks}
-                <p className={menuHeading}>{t('help')}</p>
-                {helpLinks}
+                <SiteLinks showOrgs={showOrgs} pendingRequests={pendingRequests} />
               </div>
             </DetailsMenu>
           ) : null}
-          <Link href="/" className="flex h-8 shrink-0 items-center px-1 font-semibold tracking-tight max-lg:h-10">
-            clewwiki
-          </Link>
+          <HeaderName spaces={menuSpaces} />
           {showOrgs && session ? (
-            <DetailsMenu className="relative min-w-0 shrink">
-              <summary className={cn(topItem, 'min-w-0 cursor-pointer list-none font-medium')}>
+            <DetailsMenu className="relative hidden min-w-0 shrink @min-[48rem]:block">
+              <summary className={cn(topItem, 'min-w-0')}>
                 <span className="max-w-24 truncate sm:max-w-40">{session.workspace.name}</span>
-                <span aria-hidden>▾</span>
+                <Icon name="down" className="size-3.5" />
               </summary>
               <div className={cn(menuPanel, 'left-0')}>
                 {orgs.map((org) =>
                   org.workspaceId === session.workspaceId ? (
-                    <span key={org.workspaceId} className={cn(menuItem, 'bg-secondary font-medium')}>
+                    <span key={org.workspaceId} className={cn(menuItem, 'bg-secondary font-semibold')}>
                       <span className="truncate">{org.name}</span>
                     </span>
                   ) : (
@@ -183,54 +105,42 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               <div className={wideOnly}>
                 <SpacesMenu spaces={menuSpaces} />
               </div>
-              <SearchBox className="hidden min-w-32 max-w-xl flex-1 @min-[36rem]:block" />
-              <span className="flex-1 @min-[36rem]:hidden" />
+              <SearchBox className="hidden min-w-32 max-w-[25rem] grow-[100] basis-0 @min-[40rem]:block" />
+              <span className="flex-1" />
               <Link
                 href="/search"
                 aria-label={t('search')}
-                className="flex size-10 shrink-0 items-center justify-center rounded-(--radius-base) hover:bg-secondary @min-[36rem]:hidden"
+                className="flex size-11 shrink-0 items-center justify-center @min-[40rem]:hidden"
               >
-                <svg aria-hidden viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75">
-                  <circle cx="9" cy="9" r="5.5" />
-                  <path d="m13 13 4 4" strokeLinecap="round" />
-                </svg>
+                <Icon name="search" className="size-5" />
               </Link>
               <CreateMenu
                 spaces={menuSpaces.filter((space) => writable.includes(space.key))}
                 canCreateSpace={mayCreateSpaces(session)}
               />
-              <Link href="/inbox" className={topItem}>
-                <span className="hidden @min-[36rem]:inline">{t('inbox')}</span>
-                <svg
-                  aria-label={t('inbox')}
-                  role="img"
-                  viewBox="0 0 20 20"
-                  className="size-5 @min-[36rem]:hidden"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinejoin="round"
-                >
-                  <path d="M3 11.5 5.5 4h9L17 11.5V16H3zM3 11.5h4l1 2h4l1-2h4" />
-                </svg>
-                <Count value={unread} label={t('inboxUnread', { count: unread })} tone="plain" />
+              <Link href="/inbox" className={cn(topItem, 'relative max-sm:w-11 max-sm:justify-center')}>
+                <span className="hidden @min-[40rem]:inline">{t('inbox')}</span>
+                <Icon name="inbox" label={t('inbox')} className="size-5 @min-[40rem]:hidden" />
+                <span className="contents max-sm:absolute max-sm:-right-0.5 max-sm:top-0.5 max-sm:block">
+                  <Count value={unread} label={t('inboxUnread', { count: unread })} />
+                </span>
               </Link>
               <Link href="/presence" className={cn(topItem, wideOnly)}>
                 {t('presence')}
               </Link>
               <DetailsMenu className={cn('relative shrink-0', wideOnly)}>
-                <summary className={cn(topItem, 'cursor-pointer list-none')}>
+                <summary className={topItem}>
                   {t('manage')}
-                  <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} tone="warning" />
-                  <span aria-hidden>▾</span>
+                  <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} />
+                  <Icon name="down" className="size-3.5" />
                 </summary>
-                <div className={cn(menuPanel, 'right-0 top-full')}>{manageLinks}</div>
+                <div className={cn(menuPanel, 'right-0 top-full')}><ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} /></div>
               </DetailsMenu>
               <DetailsMenu className={cn('relative shrink-0', wideOnly)}>
-                <summary className={cn(topItem, 'cursor-pointer list-none')}>
-                  {t('help')} <span aria-hidden>▾</span>
+                <summary className={topItem}>
+                  {t('help')} <Icon name="down" className="size-3.5" />
                 </summary>
-                <div className={cn(menuPanel, 'right-0 top-full')}>{helpLinks}</div>
+                <div className={cn(menuPanel, 'right-0 top-full')}><HelpLinks /></div>
               </DetailsMenu>
             </>
           ) : (
@@ -247,12 +157,14 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
               <summary
                 aria-label={t('accountMenu', { name: account.name })}
                 title={account.name}
-                className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold hover:border-foreground max-lg:size-10"
+                className="grid size-11 cursor-pointer list-none place-items-center"
               >
-                <span aria-hidden>{initials(account.name)}</span>
+                <span aria-hidden className="grid size-8.5 place-items-center rounded-full bg-white text-xs font-bold text-[#0a0a0a]">
+                  {initials(account.name)}
+                </span>
               </summary>
-              <div className={cn(menuPanel, 'right-0 w-64')}>
-                <p className="truncate px-2 pt-1 font-medium">{account.name}</p>
+              <div className={cn(menuPanel, 'right-0 w-72')}>
+                <p className="truncate px-4 pt-3 font-semibold">{account.name}</p>
                 {session ? (
                   <>
                     <Link href={personHref({ type: 'user', id: session.userId })} className={menuItem}>
@@ -264,11 +176,11 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                   </>
                 ) : null}
                 <div className={menuDivider} />
-                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <div className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
                   <span className="text-muted-foreground">{t('language')}</span>
                   <LanguageSwitcher />
                 </div>
-                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <div className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
                   <span className="text-muted-foreground">{t('view')}</span>
                   <ViewSwitcher theme={view.theme} width={view.width} />
                 </div>

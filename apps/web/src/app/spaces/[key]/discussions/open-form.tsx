@@ -68,7 +68,7 @@ export function OpenDiscussionForm({
           name="body"
           required
           rows={8}
-          className="w-full rounded-(--radius-base) border border-input bg-card px-3 py-2 text-sm"
+          className="field w-full px-3 py-2.5 text-base"
         />
       </Field>
 

@@ -1,9 +1,10 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Icon } from '@/components/icons';
+import { PageHead } from '@/components/page-head';
+import { Section } from '@/components/ui/section';
 import { loginHref } from '@/lib/login-href';
 import { MAX_CUSTOM_ROLES, listCustomRoles } from '@/lib/members/custom-roles';
 import type { CustomRoleListing } from '@/lib/members/custom-roles';
@@ -37,31 +38,25 @@ export default async function RolesPage() {
       .join(', ') || t('roleDiffNone');
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <Link href="/settings/members" className="text-sm text-muted-foreground underline-offset-2 hover:underline">
-          ← {t('title')}
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('rolesTitle')}</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">{t('rolesIntro')}</p>
-      </div>
+    <div>
+      <PageHead title={t('rolesTitle')} crumbsLabel={t('title')} crumbs={[{ label: t('title'), href: "/settings/members" }, { label: t('rolesTitle') }]} lead={t('rolesIntro')} />
 
       {roles.length > 0 ? (
-        <ul className="grid gap-3">
+        <ul className="border-t-2 border-foreground">
           {roles.map((role) => (
-            <li key={role.id} className="rounded-(--radius-base) border border-border">
+            <li key={role.id} className="border-b border-border">
               <details>
-                <summary className="grid cursor-pointer gap-1 px-4 py-3">
+                <summary className="grid cursor-pointer list-none gap-1 py-3.5 hover:bg-secondary [&::-webkit-details-marker]:hidden">
                   <span className="flex flex-wrap items-baseline gap-x-3">
-                    <span className="font-medium [overflow-wrap:anywhere]">{role.name}</span>
-                    <span className="text-xs text-muted-foreground">{t('roleMembers', { count: role.members })}</span>
-                    <span aria-hidden className="ml-auto text-xs text-muted-foreground">▾</span>
+                    <span className="row-title">{role.name}</span>
+                    <span className="text-sm text-muted-foreground">{t('roleMembers', { count: role.members })}</span>
+                    <Icon name="down" className="ml-auto self-center" />
                   </span>
                   <span className="text-sm text-muted-foreground">
                     {t(`role_${role.base}`)}: {differences(role)}
                   </span>
                 </summary>
-                <div className="grid gap-5 border-t border-border px-4 py-4">
+                <div className="grid gap-6 pb-6 pt-2">
                   <EditRoleForm role={role} />
                   <DeleteRoleForm
                     role={role}
@@ -74,15 +69,9 @@ export default async function RolesPage() {
         </ul>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('roleNew')}</CardTitle>
-          <CardDescription>{t('roleNewIntro', { limit: MAX_CUSTOM_ROLES })}</CardDescription>
-        </CardHeader>
-        <CardBody>
-          {roles.length >= MAX_CUSTOM_ROLES ? <p className="text-sm">{t('error_roleLimit')}</p> : <CreateRoleForm />}
-        </CardBody>
-      </Card>
+      <Section className="mt-10" title={t('roleNew')} note={<p>{t('roleNewIntro', { limit: MAX_CUSTOM_ROLES })}</p>}>
+        {roles.length >= MAX_CUSTOM_ROLES ? <p className="text-sm">{t('error_roleLimit')}</p> : <CreateRoleForm />}
+      </Section>
     </div>
   );
 }

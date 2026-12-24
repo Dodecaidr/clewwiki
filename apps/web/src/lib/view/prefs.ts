@@ -55,9 +55,9 @@ export function readWidth(value: string | undefined): Width {
   return isWidth(value) ? value : 'wide';
 }
 
-/** Max width of the page shell, header and footer included. */
+/** Max width of a screen; the bar and the footer run from edge to edge. */
 export function shellWidthClass(width: Width): string {
-  return width === 'wide' ? 'max-w-[110rem]' : 'max-w-5xl';
+  return width === 'wide' ? 'max-w-[96rem]' : 'max-w-[77.5rem]';
 }
 
 /**

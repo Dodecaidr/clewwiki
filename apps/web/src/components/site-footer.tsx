@@ -5,15 +5,15 @@ import { useTranslations } from 'next-intl';
  * Section 7(b) additional terms require it to stay visible in the footer and on
  * the About screen. Do not remove or reword it.
  */
-export function SiteFooter({ shellClass = 'max-w-5xl' }: { shellClass?: string }) {
+export function SiteFooter() {
   const t = useTranslations('common');
 
   return (
     <footer className="border-t border-border">
-      <div className={`mx-auto w-full ${shellClass} px-6 py-6 text-sm text-muted-foreground`}>
+      <div className="px-6 py-3.5 text-sm text-muted-foreground max-sm:px-5">
         <p>
           clewwiki — created by Dodecaidr (
-          <a className="underline underline-offset-2 hover:text-foreground" href={t('authorSite')}>
+          <a className="tlink hover:text-foreground" href={t('authorSite')}>
             {t('authorSite')}
           </a>
           )

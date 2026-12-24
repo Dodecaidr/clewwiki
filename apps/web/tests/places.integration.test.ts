@@ -192,6 +192,9 @@ describe.skipIf(!probe.reachable)('where pages and files are', () => {
   it('archives a subtree: read, not written, not listed and not found', async () => {
     const root = await makePage('Old handbook');
     const child = await makePage('Old chapter', root);
+    const { countPagesBelow } = await import('@/lib/pages/places');
+    const [row] = await db.select().from(schema.pages).where(drizzle.eq(schema.pages.id, root));
+    expect(await countPagesBelow(row!)).toBe(1);
     const done = await on('/archive', 'POST', author, root);
     expect(done.body).toMatchObject({ archived: true, pages_archived: 2 });
 

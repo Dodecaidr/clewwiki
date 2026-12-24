@@ -8,6 +8,7 @@ import {
   postDiscussionMessageAction,
   resolveDiscussionAction,
 } from '@/app/spaces/discussion-actions';
+import { ConfirmAction } from '@/components/confirm-action';
 import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import type { DiscussionFormState } from '@/app/spaces/discussion-actions';
 import { Alert } from '@/components/ui/card';
@@ -17,7 +18,7 @@ import { Field } from '@/components/ui/field';
 const initialState: DiscussionFormState = {};
 
 function textareaClass(): string {
-  return 'w-full rounded-(--radius-base) border border-input bg-card px-3 py-2 text-sm';
+  return 'field w-full px-3 py-2.5 text-base';
 }
 
 function errorText(state: DiscussionFormState, fallback: string): string | null {
@@ -84,10 +85,10 @@ export function ResolveForm({
   if (!open) {
     return (
       <div className="grid justify-items-start gap-2">
-        <Button type="button" onClick={() => setOpen(true)}>
-          {t('resolveButton')}
+        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+          {t('resolveSubmit')}
         </Button>
-        <p className="text-xs text-muted-foreground">{t('resolveHint')}</p>
+        <p className="text-sm text-muted-foreground">{t('resolveHint')}</p>
       </div>
     );
   }
@@ -137,33 +138,18 @@ export function ResolveForm({
   );
 }
 
-/**
- * Deleting a thread early. A form post rather than a link, so nothing that
- * follows links can perform it, and it is only rendered for somebody allowed
- * to: an administrator, or whoever opened the thread.
- */
+/** Deleting a thread early, for an administrator or whoever opened it. */
 export function DeleteDiscussionButton({ discussionId }: { discussionId: string }) {
   const t = useTranslations('discussions');
-  const [state, action, pending] = useActionState(deleteDiscussionAction, initialState);
-  const confirmText = t('deleteConfirm');
-
   return (
-    <form
-      className="grid justify-items-start gap-2"
-      action={action}
-      onSubmit={(event) => {
-        if (!window.confirm(confirmText)) event.preventDefault();
-      }}
-    >
-      <input type="hidden" name="discussionId" value={discussionId} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
-        {t('deleteButton')}
-      </Button>
-      {state.error ? (
-        <p role="alert" className="text-xs text-destructive">
-          {errorText(state, t('errorGeneric'))}
-        </p>
-      ) : null}
-    </form>
+    <ConfirmAction
+      action={deleteDiscussionAction}
+      fields={{ discussionId }}
+      label={t('deleteButton')}
+      title={t('deleteAsk')}
+      description={t('deleteWhat')}
+      destructive
+      problem={(state) => errorText(state, t('errorGeneric'))}
+    />
   );
 }
