@@ -46,7 +46,7 @@ export function ReplyForm({ threadId }: { threadId: string }) {
   const form = useResetOnSave(state);
 
   return (
-    <form ref={form} action={action} className="flex min-w-60 flex-1 flex-wrap items-start gap-2">
+    <form ref={form} action={action} className="flex min-w-60 flex-1 flex-wrap items-start gap-2 max-sm:contents">
       <input type="hidden" name="threadId" value={threadId} />
       <label className="sr-only" htmlFor={`reply-${threadId}`}>
         {t('replyLabel')}
@@ -57,7 +57,8 @@ export function ReplyForm({ threadId }: { threadId: string }) {
         required
         rows={1}
         placeholder={t('replyPlaceholder')}
-        className={`${TEXTAREA} wide`}
+        className={`${TEXTAREA} min-h-11`}
+        wrapClassName="min-w-0 flex-[1_1_16rem] max-sm:basis-full"
       />
       <Button type="submit" variant="outline" disabled={pending}>
         {pending ? tc('loading') : t('reply')}
@@ -93,7 +94,7 @@ export function DeleteCommentButton({ commentId }: { commentId: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="tlink text-sm text-muted-foreground hover:text-destructive"
+        className="tlink text-sm text-muted-foreground hover:text-destructive max-sm:px-1 max-sm:py-2.5"
       >
         {t('delete')}
       </button>

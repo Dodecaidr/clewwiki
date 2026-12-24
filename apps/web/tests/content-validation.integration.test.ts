@@ -408,6 +408,29 @@ describe.skipIf(!probe.reachable)('structured blocks on write', () => {
       expect(state.error).toBe('validation');
     });
 
+    it('makes one page out of a press that arrived more than once', async () => {
+      const title = `Pressed twice ${suiteTag}`;
+      const fields = { spaceKey: 'CV', title, kind: 'human', body: 'Same.', newId: randomUUID() };
+      const press = (more = {}) => actions.createPageAction({}, form({ ...fields, ...more })).catch((error: Error) => error.message);
+      const answers = [...(await Promise.all([press(), press(), press()])), await press()];
+      expect(new Set(answers)).toEqual(new Set([`redirect:/spaces/CV/pages/${fields.newId}`]));
+      // Written on since: that text is not dropped for the page made of the old one.
+      expect(await press({ body: 'Same, and more.' })).not.toBe(answers[0]);
+      expect(await press({ summary: 'Said since.' })).not.toBe(answers[0]);
+      const { eq } = await import('drizzle-orm');
+      const rows = await db.select({ body: schema.pages.body }).from(schema.pages).where(eq(schema.pages.title, title));
+      expect(rows.map((row) => row.body).sort()).toEqual(['Same, and more.', 'Same.', 'Same.']);
+    });
+
+    it('refuses a page that takes too long to draw', async () => {
+      const state = await actions.createPageAction(
+        {},
+        form({ spaceKey: 'CV', title: `Slow ${suiteTag}`, kind: 'human', body: `Fine.\n\n${'*a_'.repeat(20_000)}` }),
+      );
+      expect(state.error).toBe('validation');
+      expect(state.message).toContain('too long to draw');
+    });
+
     it('saves a valid page through the form', async () => {
       await expect(
         actions.createPageAction(

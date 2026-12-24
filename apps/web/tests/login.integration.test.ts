@@ -164,7 +164,7 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
   }, 60_000);
 
   it('keeps the public sign-up route closed while server-side account creation still works', async () => {
-    const { POST } = await import('@/app/api/auth/[...all]/route');
+    const { GET, POST } = await import('@/app/api/auth/[...all]/route');
     const email = `self-${suiteTag}@example.test`;
 
     const response = await POST(
@@ -189,6 +189,23 @@ describe.skipIf(!probe.reachable)('password sign-in and account creation', () =>
       }),
     );
     expect(signIn.status).toBe(404);
+
+    // And everything else a signed-in browser could ask of the library: the password
+    // could be guessed at, or a name changed, past this application's limits and log.
+    const { headers } = { headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', cookie: account.cookie } };
+    for (const path of ['verify-password', 'change-password', 'update-user', 'change-email', 'delete-user', 'reset-password', 'link-social', 'get-session']) {
+      const answer = await POST(
+        new Request(`http://localhost:3000/api/auth/${path}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ password: account.password, name: 'Someone else' }),
+        }),
+      );
+      expect(answer.status, path).toBe(404);
+    }
+    // The way back from the identity provider is still answered by the library.
+    const back = await GET(new Request('http://localhost:3000/api/auth/callback/oidc?error=access_denied'));
+    expect(back.status).not.toBe(404);
 
     const other = await createTestAccount({ db, schema, workspaceId, role: 'editor', tag: suiteTag });
     userIds.push(other.userId);

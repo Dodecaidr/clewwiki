@@ -2,6 +2,7 @@ import { and, desc, eq, lte } from 'drizzle-orm';
 import { pageRevisions } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
+import { fenceOf, linesOf } from './fences';
 
 /**
  * Who last changed each section of a page.
@@ -26,8 +27,18 @@ export interface SectionAuthor {
   at: Date;
 }
 
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+// It only looks at how a line begins, as in ./fences.
+const HEADING = /^ {0,3}(#{1,6})(?=[ \t]|$)/;
+
+const isBlank = (char: string | undefined) => char === ' ' || char === '\t';
+
+/** The words of a heading: what follows the marks, without the marks that may close it. */
+function headingText(rest: string): string {
+  const text = rest.trim();
+  let end = text.length;
+  while (text[end - 1] === '#') end -= 1;
+  return end === 0 || (end < text.length && isBlank(text[end - 1])) ? text.slice(0, end).trimEnd() : text;
+}
 
 interface Heading {
   line: number;
@@ -49,22 +60,22 @@ function scan(lines: readonly string[]): { headings: Heading[]; open: boolean } 
   const headings: Heading[] = [];
   let fence: string | null = null;
   lines.forEach((line, index) => {
-    const marks = FENCE.exec(line);
+    const marks = fenceOf(line);
     if (fence !== null) {
-      if (marks?.[1]?.startsWith(fence) && marks[2]?.trim() === '') fence = null;
+      if (marks?.marks.startsWith(fence) && marks.rest.trim() === '') fence = null;
       return;
     }
-    if (marks?.[1]) {
-      fence = marks[1];
+    if (marks) {
+      fence = marks.marks;
       return;
     }
     const heading = HEADING.exec(line);
-    if (heading?.[1]) headings.push({ line: index + 1, depth: heading[1].length, text: (heading[2] ?? '').trim() });
+    if (heading?.[1]) headings.push({ line: index + 1, depth: heading[1].length, text: headingText(line.slice(heading[0].length)) });
   });
   return { headings, open: fence !== null };
 }
 
-export const linesOf = (body: string) => body.split(/\r\n|\n|\r/);
+export { linesOf };
 
 /**
  * The depth at which a page falls into sections: the highest that is used more

@@ -102,7 +102,7 @@ export function LinkDialog({
         </>
       }
     >
-      <Field label={t('linkUrl')} htmlFor="link-href" hint={valid ? t('linkHint') : undefined}>
+      <Field label={t('linkUrl')} htmlFor="link-href" hint={valid ? t('linkHint') : undefined} error={valid ? undefined : t('linkInvalid')}>
         <Input
           id="link-href"
           value={value}
@@ -112,7 +112,6 @@ export function LinkDialog({
           aria-expanded={hits.length > 0}
           aria-controls={listId}
           aria-activedescendant={hits.length > 0 ? `${listId}-${active}` : undefined}
-          aria-invalid={!valid}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -126,11 +125,6 @@ export function LinkDialog({
           }}
         />
       </Field>
-      {!valid ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {t('linkInvalid')}
-        </p>
-      ) : null}
       <ul id={listId} role="listbox" aria-label={t('linkPages')} className={cn('mt-3 border-t border-foreground', hits.length === 0 && 'hidden')}>
         {hits.map((hit, index) => (
           <li

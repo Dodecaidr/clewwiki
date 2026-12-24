@@ -1,6 +1,7 @@
 import type { TrackerSettings, Workspace } from '@clewwiki/db';
 
 import { TRACKER_TOKEN_ENV_PATTERN } from '../env';
+import { withoutCode } from '../pages/fences';
 
 /**
  * The issue trackers an organization is linked to: what they are called, where
@@ -133,9 +134,7 @@ export function issueUrl(tracker: TrackerSettings, key: string): string {
 export function findIssueKeys(text: string, trackers: TrackerSettings[]): string[] {
   const pattern = issueKeyPattern(trackers);
   if (!pattern) return [];
-  const prose = text
-    .replace(/^(\s*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\2[^\n]*$/gm, '')
-    .replace(/`[^`\n]*`/g, '');
+  const prose = withoutCode(text);
   const keys = new Set<string>();
   for (const match of prose.matchAll(pattern)) keys.add(`${match[1]}-${match[2]}`);
   return [...keys];

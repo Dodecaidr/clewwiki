@@ -77,7 +77,7 @@ export function UploadSkillForm({ spaceKey, slug }: { spaceKey: string; slug?: s
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="grid gap-4 pb-6">
           <Field label={report ? t('otherArchive') : t('archive')} htmlFor="skill-archive">
             <Input

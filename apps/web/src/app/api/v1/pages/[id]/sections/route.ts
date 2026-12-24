@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { apiError, apiJson, serviceErrorResponse } from '@/lib/api-response';
 import { requireSpace, requireWorkspace } from '@/lib/api-auth';
 import { authorizePagesRequest, READ_SCOPES } from '@/lib/pages-api';
-import { toOutlineResource } from '@/lib/pages/section-resource';
+import { readTrust, toOutlineResource } from '@/lib/pages/section-resource';
 import { getPageById } from '@/lib/pages/service';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (mismatch) return mismatch;
     const hidden = requireSpace(auth.identity, page.spaceId);
     if (hidden) return hidden.status === 403 ? hidden : apiError(404, 'not_found', 'Page not found');
-    return apiJson(toOutlineResource(page), auth.headers);
+    return apiJson({ ...toOutlineResource(page), ...(await readTrust(page)) }, auth.headers);
   } catch (error) {
     return serviceErrorResponse(error);
   }

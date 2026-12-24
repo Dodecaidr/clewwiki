@@ -142,7 +142,7 @@ export function EditFile({
             </label>
           ))}
         </div>
-        <div className="mt-3">
+        <div className="mt-3 max-w-[35rem]">
           {place === 'folder' ? (
             <FolderSelect aria-label={t('inFolder')} folders={folders} value={nextFolder} onChange={setNextFolder} />
           ) : (
@@ -186,8 +186,8 @@ export function TrashFile({ fileId, name, backHref }: { fileId: string; name: st
     <Ask
       destructive
       label={t('trash')}
-      title={t('trashCount', { count: 1 })}
-      description={t('trashWhat')}
+      title={t('trashOne', { name })}
+      description={t('trashOneWhat')}
       confirm={t('trash')}
       onConfirm={async () => {
         const done = (await send(`/api/v1/files/${fileId}`, 'DELETE')) === 200;

@@ -343,6 +343,37 @@ describe.skipIf(!probe.reachable)('roles, spaces and the agents of a person', ()
       expect(await takeOverAgentToken(randomUUID(), record.id, admin.userId)).toBeNull();
     });
 
+    it('does not get back a space its person had lost when an administrator takes it over', async () => {
+      const { takeOverAgentToken } = await import('@/lib/agent-tokens');
+      const member = await createTestAccount({ db, schema, workspaceId, role: 'editor', tag: `${tag}-m` });
+      await setMember(member, { canConnectAgents: true });
+      const { token, record } = await issue(member);
+      const all = await db
+        .select({ id: schema.spaces.id, key: schema.spaces.key })
+        .from(schema.spaces)
+        .where(drizzle.eq(schema.spaces.workspaceId, workspaceId));
+      await db.update(schema.agentTokens).set({ spaceIds: all.map((space) => space.id) }).where(drizzle.eq(schema.agentTokens.id, record.id));
+      expect((await readPage(token, 'CLOSED')).status).toBe(404);
+      await takeOverAgentToken(workspaceId, record.id, admin.userId);
+      expect((await readPage(token, 'OPEN')).status).toBe(200);
+      expect((await readPage(token, 'CLOSED')).status).toBe(404);
+    });
+
+    it('does not write where its person could only read when an administrator takes it over', async () => {
+      const { takeOverAgentToken } = await import('@/lib/agent-tokens');
+      const member = await createTestAccount({ db, schema, workspaceId, role: 'editor', tag: `${tag}-n` });
+      await setMember(member, { canConnectAgents: true });
+      const { token, record } = await issue(member, ALL_SCOPES);
+      expect((await createPage(token, 'READ')).status).toBe(403);
+      const all = await db.select({ id: schema.spaces.id }).from(schema.spaces).where(drizzle.eq(schema.spaces.workspaceId, workspaceId));
+      await db.update(schema.agentTokens).set({ spaceIds: all.map((space) => space.id) }).where(drizzle.eq(schema.agentTokens.id, record.id));
+      await takeOverAgentToken(workspaceId, record.id, admin.userId);
+      expect((await createPage(token, 'READ')).status).not.toBe(201);
+      expect((await createPage(token, 'OPEN')).status).toBe(201);
+      const [row] = await db.select().from(schema.agentTokens).where(drizzle.eq(schema.agentTokens.id, record.id));
+      expect(row!.scopes).not.toContain('audit:read');
+    });
+
     it('leaves a token from before owners as it was, without the new scope', async () => {
       const { token, record } = await issue(writer, ALL_SCOPES);
       await db

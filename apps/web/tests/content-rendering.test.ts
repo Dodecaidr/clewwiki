@@ -7,6 +7,13 @@ import { describe, expect, it } from 'vitest';
 
 import { renderMarkdown, sanitizeSchema } from '@/lib/pages/markdown';
 
+describe('a body the parser would choke on', () => {
+  it('is shown as it was written', async () => {
+    const html = await renderMarkdown(`<b>${'*a_'.repeat(300_000)}`);
+    expect(html.startsWith('<pre><code>&lt;b&gt;*a_')).toBe(true);
+  });
+});
+
 describe('callouts', () => {
   it.each([
     ['NOTE', 'callout-note', 'Note'],

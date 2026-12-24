@@ -7,7 +7,6 @@ import { EditorDialog } from './editor-dialog';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
-import { cn } from '@/lib/utils';
 
 interface ConvertResult {
   markdown: string;
@@ -126,22 +125,17 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
       }
     >
       <div className="grid gap-4 text-sm">
-        <div role="tablist" className="inline-flex w-fit border border-border p-0.5">
+        <div role="group" aria-label={t('tabsLabel')} className="seg w-fit">
           {(['file', 'google', 'tracker'] as const).map((value) => (
             <button
               key={value}
               type="button"
-              role="tab"
-              aria-selected={source === value}
+              aria-pressed={source === value}
               onClick={() => {
                 setSource(value);
                 setError(null);
                 setResult(null);
               }}
-              className={cn(
-                'px-3 py-1',
-                source === value ? 'bg-secondary font-medium' : 'text-muted-foreground hover:text-foreground',
-              )}
             >
               {value === 'file' ? t('tabFile') : value === 'google' ? t('tabGoogle') : t('tabTracker')}
             </button>
@@ -159,7 +153,7 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
                 const file = event.target.files?.[0];
                 if (file) void fromFile(file);
               }}
-              className="text-sm"
+              className="field w-full px-3 py-2 text-sm"
             />
           </Field>
         ) : source === 'tracker' ? (

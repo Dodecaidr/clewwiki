@@ -913,7 +913,7 @@ export async function searchFileNames(
         isNull(pages.deletedAt),
         isNull(pages.archivedAt),
         inArray(spaceId, [...spaceIds]),
-        ...words.map((word) => sql`strpos(lower(${pageFiles.name}), ${word.toLowerCase()}) > 0`),
+        ...words.map((word) => sql`strpos(translate(lower(${pageFiles.name}), 'ё', 'е'), ${word.toLowerCase().replaceAll('ё', 'е')}) > 0`),
       ),
     )
     .orderBy(desc(pageFiles.updatedAt))

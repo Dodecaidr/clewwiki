@@ -14,7 +14,7 @@ export function Count({ value, label }: { value: number; label: string }) {
     <span
       role="img"
       aria-label={label}
-      className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-[#d61f0a] px-1 text-xs font-bold leading-none text-white"
+      className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-destructive px-1 text-xs font-bold leading-none text-destructive-foreground"
     >
       {value > 99 ? '99+' : value}
     </span>

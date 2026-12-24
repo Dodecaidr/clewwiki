@@ -110,6 +110,7 @@ export default async function SpaceLayout({
 
   const t = await getTranslations('pages');
   const ts = await getTranslations('spaces');
+  const tc = await getTranslations('common');
   const ta = await getTranslations('anchors');
   const trules = await getTranslations('rules');
   const tsk = await getTranslations('skills');
@@ -218,6 +219,10 @@ export default async function SpaceLayout({
 
   return (
     <div className="space-shell relative grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+      {/* Past the tree as well, which the link at the top of the page leads to. */}
+      <a href="#space-main" className="skip-link">
+        {tc('skipTree')}
+      </a>
       <SpaceSidebar title={space.name} closeLabel={ts('closeSidebar')} head={head}>
         <SpaceSections
           label={ts('sectionsLabel')}
@@ -297,7 +302,7 @@ export default async function SpaceLayout({
           <SiteLinks isAdmin={session.role === 'admin'} showStatus={manage.showStatus} showOrgs={manage.showOrgs} pendingRequests={manage.pendingRequests} />
         </div>
       </SpaceSidebar>
-      <div className="space-main min-w-0 border-foreground lg:border-l-2">
+      <div id="space-main" tabIndex={-1} className="space-main min-w-0 outline-none border-foreground lg:border-l-2">
         <div className={cn('screen', view.width === 'wide' ? 'max-w-[96rem]' : 'max-w-[72rem]')}>{children}</div>
       </div>
       <ThreadLink />

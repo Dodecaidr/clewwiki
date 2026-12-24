@@ -4,6 +4,7 @@ import { ImportError } from '@clewwiki/import';
 import { parseDelimited, readXlsx, sheetsToMarkdown } from '@clewwiki/import/sheets';
 import type { Sheet } from '@clewwiki/import/sheets';
 
+import { bounded, FILE_LIMIT_MS, TooSlowError } from '../bounded';
 import { cleanGoogleDocMarkdown, fetchGoogleExport, parseGoogleUrl } from './google';
 
 /** What can be turned into page Markdown: a spreadsheet or a Google Doc. */
@@ -46,7 +47,7 @@ export function convertFile(name: string, bytes: Uint8Array): Converted {
   try {
     if (extension === 'xlsx' || extension === 'xlsm') {
       if (!ZIP_MAGIC.every((byte, index) => bytes[index] === byte)) throw new ConvertError('unreadable');
-      return fromSheets(readXlsx(bytes));
+      return bounded(FILE_LIMIT_MS, () => fromSheets(readXlsx(bytes)));
     }
     if (extension === 'csv' || extension === 'tsv' || extension === 'txt') {
       const text = new TextDecoder('utf-8').decode(bytes);
@@ -55,6 +56,7 @@ export function convertFile(name: string, bytes: Uint8Array): Converted {
     }
   } catch (error) {
     if (error instanceof ConvertError) throw error;
+    if (error instanceof TooSlowError) throw new ConvertError('unreadable', error.message);
     if (error instanceof ImportError) throw new ConvertError('unreadable', error.message);
     throw error;
   }

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 
 import { PageHead } from '@/components/page-head';
 import { PutAwayActions } from '@/components/put-away-actions';
+import { PutAwayNotice } from '@/components/put-away-notice';
 import { loginHref } from '@/lib/login-href';
 import { listTrash, MAX_PUT_AWAY } from '@/lib/pages/places';
 import { canWriteSpace } from '@/lib/roles';
@@ -37,6 +38,7 @@ export default async function SpaceTrashPage({ params }: { params: Promise<{ key
   return (
     <div>
       <PageHead title={t('trashTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('trashTitle') }]} lead={t(canPurge ? 'trashIntroAdmin' : 'trashIntro')} />
+      <PutAwayNotice />
       {entries.length === 0 ? (
         <p className="text-muted-foreground">{t('trashEmpty')}</p>
       ) : (

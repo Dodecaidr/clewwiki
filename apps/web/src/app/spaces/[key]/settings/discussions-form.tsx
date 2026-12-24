@@ -89,7 +89,7 @@ export function DiscussionSettingsForm({
       </Field>
 
       <div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {pending ? tc('loading') : t('settingsSave')}
         </Button>
       </div>

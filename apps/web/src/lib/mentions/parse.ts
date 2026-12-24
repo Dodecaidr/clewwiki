@@ -13,12 +13,12 @@
  * Whether a name belongs to anybody is `./service`'s question.
  */
 
+import { withoutCode } from '../pages/fences';
+
 /** Most distinct names one text may address. A wall of mentions is a broadcast, and there is none. */
 export const MAX_MENTIONS_PER_TEXT = 10;
 const MAX_NAME_LENGTH = 100;
 
-const FENCED = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
-const INLINE_CODE = /`[^`\n]*`/g;
 /** One pattern for both spellings: the first group is a bracketed name, the second a bare one. */
 const MENTION =
   /(?<![\p{L}\p{N}_@])@(?:\[([^\]\n]{1,100})\](?!\()|([\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?))/gu;
@@ -52,7 +52,7 @@ export const plainMentions = (text: string): string =>
 
 /** The names a text mentions, as written, once each, in the order they appear. */
 export function parseMentions(text: string): string[] {
-  const prose = text.replace(FENCED, '\n').replace(INLINE_CODE, ' ').replace(MARKDOWN_ESCAPE, '$1');
+  const prose = withoutCode(text).replace(MARKDOWN_ESCAPE, '$1');
   const seen = new Set<string>();
   const names: string[] = [];
   for (const { name } of splitMentions(prose)) {

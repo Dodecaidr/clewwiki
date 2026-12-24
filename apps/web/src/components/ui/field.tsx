@@ -1,4 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { cloneElement, isValidElement } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -23,10 +24,7 @@ export function Input({ className, ...props }: ComponentProps<'input'>) {
 export function Select({ className, ...props }: ComponentProps<'select'>) {
   return (
     <select
-      className={cn(
-        'field min-h-11 w-full px-3 text-base',
-        className,
-      )}
+      className={cn('field min-h-11 w-full pl-3 pr-9 text-base', className)}
       {...props}
     />
   );
@@ -39,15 +37,43 @@ export interface FieldProps {
   label: string;
   htmlFor: string;
   hint?: ReactNode;
+  /** What is wrong with what was entered. */
+  error?: ReactNode;
   children: ReactNode;
 }
 
-export function Field({ label, htmlFor, hint, children }: FieldProps) {
+interface Described {
+  id?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean;
+}
+
+export function Field({ label, htmlFor, hint, error, children }: FieldProps) {
+  const errorId = `${htmlFor}-error`;
+  const hintId = `${htmlFor}-hint`;
+  // The line under a field is read out with it, whoever wrote the field.
+  const entry = isValidElement(children) ? (children as ReactElement<Described>) : null;
+  const field =
+    entry && entry.props.id === htmlFor && (hint || error)
+      ? cloneElement(entry, {
+          'aria-describedby': [entry.props['aria-describedby'], error ? errorId : null, hint ? hintId : null].filter(Boolean).join(' '),
+          ...(error ? { 'aria-invalid': true } : {}),
+        })
+      : children;
   return (
-    <div className="grid max-w-[35rem] gap-2">
+    <div className="grid max-w-[35rem] content-start gap-2">
       <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+      {field}
+      {error ? (
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {hint ? (
+        <p id={hintId} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

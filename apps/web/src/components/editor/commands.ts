@@ -1,3 +1,4 @@
+import { TextSelection } from '@tiptap/pm/state';
 import type { CalloutKind } from '@clewwiki/content/callouts';
 import type { Editor } from '@tiptap/core';
 import { selectedRect } from '@tiptap/pm/tables';
@@ -105,9 +106,21 @@ export function setLink(editor: Editor, href: string, title?: string): boolean {
       .chain()
       .focus()
       .insertContent({ type: 'text', text: title?.trim() || target, marks: [{ type: 'link', attrs: { href: target } }] })
+      // What is typed next is about the link, not in it.
+      .unsetMark('link')
       .run();
   }
-  return editor.chain().focus().extendMarkRange('link').setLink({ href: target }).run();
+  return editor
+    .chain()
+    .focus()
+    .extendMarkRange('link')
+    .setLink({ href: target })
+    .command(({ tr }) => {
+      tr.setSelection(TextSelection.create(tr.doc, tr.selection.to));
+      return true;
+    })
+    .unsetMark('link')
+    .run();
 }
 
 /** Common languages for the code block picker; any other name can be typed. */

@@ -263,7 +263,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
     }
 
     async save(body: string, extra: Record<string, unknown> = {}) {
-      return this.post({ kind: 'save', body, state_vector: b64(Y.encodeStateVector(this.doc)), ...extra });
+      return this.post({ kind: 'save', body, state_vector: b64(Y.encodeSnapshot(Y.snapshot(this.doc))), ...extra });
     }
 
     close(): void {
@@ -533,7 +533,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       await lee.join();
 
       // Dana serialises, then Lee's edit reaches the room before her save does.
-      const vector = b64(Y.encodeStateVector(dana.doc));
+      const vector = b64(Y.encodeSnapshot(Y.snapshot(dana.doc)));
       await lee.type(1, 'b');
       const saved = await dana.post({ kind: 'save', body: 'a\n', state_vector: vector });
       expect(saved.body.written).toBe(true);
@@ -542,6 +542,74 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       await settle(() => dana.text === 'ab');
       await dana.save('ab\n');
       expect((await lee.next('saved')).data.unsaved).toBe(false);
+    });
+
+    it('is saved after text was deleted in it, and not while somebody’s deletion is missing', async () => {
+      const created = await create(editor, 'CLA', 'Deleted words', 'one two');
+      const id = created.page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'one two', 'seed');
+      const lee = browser(editor, id);
+      await lee.join();
+      const cut = async (from: number, length: number) => {
+        const before = Y.encodeStateVector(lee.doc);
+        lee.doc.getText('t').delete(from, length);
+        await lee.post({ kind: 'update', update: b64(Y.encodeStateAsUpdate(lee.doc, before)) });
+      };
+      await cut(3, 4);
+      await settle(() => dana.text === 'one');
+      const vector = b64(Y.encodeSnapshot(Y.snapshot(dana.doc)));
+      await cut(0, 1);
+      await dana.post({ kind: 'save', body: 'one\n', state_vector: vector });
+      expect((await lee.next('saved')).data.unsaved).toBe(true);
+      await settle(() => dana.text === 'ne');
+      await dana.save('ne\n');
+      expect((await lee.next('saved')).data.unsaved).toBe(false);
+    });
+
+    it('takes the page back when its claim was released, and says so when the page was written', async () => {
+      const created = await create(editor, 'CLA', 'Released', 'x\n');
+      const id = created.page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, 'y');
+      const lapse = () =>
+        db
+          .update(schema.claims)
+          .set({ expiresAt: new Date(Date.now() - 1_000) })
+          .where(drizzle.eq(schema.claims.pageId, id));
+      await lapse();
+      expect((await dana.save('xy\n')).body).toMatchObject({ written: true, version: 2 });
+      await dana.type(2, 'z');
+      await lapse();
+      await write(writer, id, { body: 'the agent’s text\n' });
+      expect((await dana.save('xyz\n')).body).toMatchObject({ error: { code: 'stale_base' } });
+      await dana.next('reset');
+      expect((await page(editor, id)).body.body).toBe('the agent’s text\n');
+      const kept = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      expect(kept).toHaveLength(1);
+    });
+
+    it('keeps what a browser typed into a document that is no longer the session’s, once', async () => {
+      const created = await create(editor, 'CLA', 'Came back', 'x\n');
+      const id = created.page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      const old = new Y.Doc();
+      old.getText('t').insert(0, 'typed on the train');
+      const aside = { kind: 'aside', version: 1, update: b64(Y.encodeStateAsUpdate(old)) };
+      expect((await dana.post(aside)).status).toBe(200);
+      expect((await dana.post(aside)).status).toBe(200);
+      expect((await dana.post({ ...aside, version: 0 })).status).toBe(400);
+      expect((await dana.post({ ...aside, version: 9 })).status).toBe(400);
+      expect((await dana.post({ ...aside, update: 'AAECAw==' })).status).toBe(400);
+      expect((await browser(editor, id).post(aside)).status).toBe(404);
+      const kept = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      expect(kept).toHaveLength(1);
+      expect(dana.text).toBe('x');
     });
 
     it('runs the same validation as any other write', async () => {

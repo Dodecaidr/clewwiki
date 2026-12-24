@@ -89,8 +89,18 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   if (from) csv.set('since', from.toISOString());
   if (to) csv.set('until', to.toISOString());
 
-  const label = (action: string): string => {
-    const key = `actions.${action.replace('.', '_')}`;
+  const label = (action: string, metadata?: Record<string, unknown> | null): string => {
+    const plain = `actions.${action.replace('.', '_')}`;
+    // Switching a rule on and off are two different pieces of news, and so are
+    // renaming a space and letting people into it.
+    const fields = Array.isArray(metadata?.fields) ? metadata.fields : [];
+    const told =
+      typeof metadata?.required === 'boolean'
+        ? `${plain}_${metadata.required ? 'on' : 'off'}`
+        : fields.some((field) => field === 'restricted' || field === 'default_role')
+          ? `${plain}_access`
+          : plain;
+    const key = t.has(told) ? told : plain;
     return t.has(key) ? t(key) : action;
   };
   const last = rows.length > ROWS ? lines.at(-1)?.row.id : undefined;
@@ -163,7 +173,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 <div className="min-w-0 [overflow-wrap:anywhere]">
                   <p>
                     <span className={/(rejected|failed|rate_limited|purged)$/.test(row.action) ? 'text-destructive' : undefined}>
-                      {label(row.action)}
+                      {label(row.action, row.metadata as Record<string, unknown> | null)}
                     </span>
                     {subject === null ? null : page ? (
                       <>
@@ -177,7 +187,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     )}
                   </p>
                   <details className="mt-1 text-sm text-muted-foreground">
-                    <summary className="w-fit cursor-pointer py-1">{t('details')}</summary>
+                    <summary className="w-fit cursor-pointer py-1 max-sm:py-3">{t('details')}</summary>
                     <dl className="grid gap-x-4 gap-y-1 py-2 font-mono text-xs sm:grid-cols-[12rem_minmax(0,1fr)]">
                       {[
                         ['action', row.action],

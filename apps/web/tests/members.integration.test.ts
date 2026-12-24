@@ -185,6 +185,13 @@ describe.skipIf(!probe.reachable)('members and invitations', () => {
     await members.changeMemberRole({ workspaceId, admin: { id: adaId }, userId: admin.userId, role: 'admin' });
   });
 
+  it('does not delete the account that runs the server', async () => {
+    await db.insert(schema.instanceAdmins).values({ userId: adaId });
+    expect(await code(members.removeMember({ workspaceId, admin: { id: admin.userId }, userId: adaId }))).toBe('runsServer');
+    expect((await members.listMembers(workspaceId)).some((member) => member.userId === adaId)).toBe(true);
+    await db.delete(schema.instanceAdmins).where(drizzle.eq(schema.instanceAdmins.userId, adaId));
+  });
+
   it('removes a member for good, and frees their address', async () => {
     await members.changeMemberRole({ workspaceId, admin: { id: admin.userId }, userId: adaId, role: 'editor' });
     await members.removeMember({ workspaceId, admin: { id: admin.userId }, userId: adaId });

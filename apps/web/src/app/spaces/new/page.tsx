@@ -25,7 +25,7 @@ export default async function NewSpacePage() {
   const t = await getTranslations('spaces');
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('createTitle')} lead={t('createIntro')} />
       {!mayCreateSpaces(session) ? (
         <Alert tone="info">{t('createNotAllowed')}</Alert>

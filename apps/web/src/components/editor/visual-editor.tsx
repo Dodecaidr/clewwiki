@@ -263,6 +263,8 @@ export default function VisualEditor({
     editorProps: {
       attributes: {
         class: 'markdown-body visual-editor-body',
+        role: 'textbox',
+        'aria-multiline': 'true',
         'aria-label': ariaLabel,
         ...(describedBy ? { 'aria-describedby': describedBy } : {}),
         spellcheck: 'true',
@@ -410,6 +412,7 @@ export default function VisualEditor({
       <EditorContent editor={editor} />
       <MentionMenu store={controller.mentions} />
       <SlashMenu
+        field={editor.view.dom}
         state={slash}
         onHover={(index) => controller.updateSlash((previous) => ({ ...previous, index }))}
         onChoose={(item) => {

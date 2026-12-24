@@ -26,7 +26,7 @@ export const runtime = 'nodejs';
  * The transport runs stateless — a server instance per request, no session
  * store — because a Next route handler is not a long-lived connection and a
  * session map in a module would be per-replica state pretending to be shared.
- * The thirteen tools are request/response, so nothing is lost: there are no
+ * The tools are request/response, so nothing is lost: there are no
  * server-initiated notifications to keep a stream open for, and `GET` and
  * `DELETE` say so with 405 rather than pretending to hold a session.
  *
@@ -67,7 +67,7 @@ export async function POST(request: Request): Promise<Response> {
   // and the audit row, exactly as for any other request. Its rejection
   // response is returned unchanged, so a revoked token gets the same answer
   // here as it does from the REST API.
-  const auth = await authenticateRequest(request);
+  const auth = await authenticateRequest(request, { count: 'mcp' });
   if (!auth.ok) {
     for (const [key, value] of Object.entries(cors)) auth.response.headers.set(key, value);
     return auth.response;

@@ -13,6 +13,7 @@ import type {
   PdfSplitMode,
 } from '@clewwiki/import';
 
+import { bounded, FILE_LIMIT_MS, TooSlowError } from '../bounded';
 import { getImportConfluencePrivateHosts } from '../env';
 import { PageServiceError } from '../pages/errors';
 import { createImportFileSink } from './files';
@@ -52,6 +53,16 @@ export interface ConfluenceRequest {
   apiToken: string;
 }
 
+/** An archive is read in one go, and nobody else is served meanwhile. */
+function inTime<T>(run: () => T): T {
+  try {
+    return bounded(FILE_LIMIT_MS, run);
+  } catch (error) {
+    if (!(error instanceof TooSlowError)) throw error;
+    throw new PageServiceError('validation', 'The archive takes the server too long to read. Split it and import the parts');
+  }
+}
+
 export function parseImport(
   request: ImportRequest,
 ): (limits: ImportLimits, context: ImportContext) => Promise<ImportParseResult> {
@@ -75,9 +86,9 @@ export function parseImport(
           files: createImportFileSink({ workspaceId: context.workspaceId, importId: context.importId }),
         });
       case 'notion':
-        return importFromNotionZip({ zip: request.zip, limits });
+        return inTime(() => importFromNotionZip({ zip: request.zip, limits }));
       case 'markdown':
-        return importFromMarkdownZip({ zip: request.zip, limits });
+        return inTime(() => importFromMarkdownZip({ zip: request.zip, limits }));
       case 'pdf':
         return importFromPdf({
           pdf: request.pdf,

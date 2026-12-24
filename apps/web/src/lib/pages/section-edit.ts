@@ -31,8 +31,31 @@ export function headingWords(text: string): string {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join('-').slice(0, 80) ?? 'section';
 }
 
+/**
+ * Gives every heading a name of its own: the second "Setup" is `setup-2`. It
+ * remembers where it stopped, because a page may hold thousands of one name.
+ */
+export function uniqueNames(): (words: string) => string {
+  const taken = new Set<string>();
+  const last = new Map<string, number>();
+  return (words) => {
+    let count = last.get(words) ?? 1;
+    let name = count === 1 ? words : `${words}-${count}`;
+    while (taken.has(name)) {
+      count += 1;
+      name = `${words}-${count}`;
+    }
+    last.set(words, count);
+    taken.add(name);
+    return name;
+  };
+}
+
+/** A name is cut at 80 characters, so there is no need to read all of a very long heading. */
+const MAX_NAMED = 1_000;
+
 /** A heading's words without the Markdown around them: a link's address is not part of its name. */
-const plain = (heading: string): string => heading.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+const plain = (heading: string): string => heading.slice(0, MAX_NAMED).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
 
 /** Lines with whatever ends them, so that putting them back together changes nothing. */
 const rawLines = (body: string): string[] => body.split(/(?<=\r\n|\n|\r(?!\n))/);
@@ -40,15 +63,19 @@ const rawLines = (body: string): string[] => body.split(/(?<=\r\n|\n|\r(?!\n))/)
 export function locateSections(body: string): LocatedSection[] {
   const raw = rawLines(body);
   const headings = headingsOf(linesOf(body)).filter((heading) => heading.text !== '');
-  const taken = new Set<string>();
+  // Where each section ends, read from the last heading up: the next one of its level or above.
+  const nearest: number[] = Array.from({ length: 7 }, () => raw.length);
+  const ends = headings.map(() => raw.length);
+  for (let index = headings.length - 1; index >= 0; index -= 1) {
+    const { depth, line } = headings[index]!;
+    ends[index] = Math.min(...nearest.slice(1, depth + 1));
+    nearest[depth] = line - 1;
+  }
+  const name = uniqueNames();
   return headings.map((heading, index) => {
-    const words = headingWords(plain(heading.text));
-    let id = words;
-    for (let count = 2; taken.has(id); count += 1) id = `${words}-${count}`;
-    taken.add(id);
-    const next = headings.slice(index + 1).find((other) => other.depth <= heading.depth);
+    const id = name(headingWords(plain(heading.text)));
     const from = heading.line - 1;
-    const to = next ? next.line - 1 : raw.length;
+    const to = ends[index]!;
     const text = raw.slice(from, to).join('').trimEnd();
     return { id, heading: heading.text, level: heading.depth, from, to, text, hash: computeContentHash(text) };
   });
@@ -69,8 +96,11 @@ export function findSection(body: string, id: string): LocatedSection {
  * The body with one section replaced. An empty text takes the section out. The
  * new text has to be a section of the same level, or several: anything else
  * would change what the headings after it belong to.
+ *
+ * `from` is the line the section starts on, before and after: its name may have
+ * changed with its heading, and another section may have the same one.
  */
-export function replaceSection(body: string, id: string, baseHash: string, text: string): string {
+export function replaceSection(body: string, id: string, baseHash: string, text: string): { body: string; from: number } {
   const section = findSection(body, id);
   if (section.hash !== baseHash) {
     throw new PageServiceError('stale_base', 'The section has changed since it was read', {
@@ -83,7 +113,7 @@ export function replaceSection(body: string, id: string, baseHash: string, text:
   if (written !== '') {
     const lines = linesOf(written);
     const headings = headingsOf(lines);
-    if (headings[0]?.line !== 1 || headings[0].depth !== section.level) {
+    if (headings[0]?.line !== 1 || headings[0].depth !== section.level || headings[0].text === '') {
       throw new PageServiceError(
         'validation',
         `The text of a section starts with its heading: a line with ${'#'.repeat(section.level)} and the title`,
@@ -107,7 +137,7 @@ export function replaceSection(body: string, id: string, baseHash: string, text:
   const end = /\r\n/.test(body) ? '\r\n' : '\n';
   const before = raw.slice(0, section.from).join('');
   const after = raw.slice(section.to).join('');
-  if (written === '') return before + after;
+  if (written === '') return { body: before + after, from: section.from };
   // What stood between this section and the next stays as it was.
   const old = raw.slice(section.from, section.to).join('');
   const gap = old.slice(old.trimEnd().length);
@@ -117,5 +147,5 @@ export function replaceSection(body: string, id: string, baseHash: string, text:
       reason: 'page_too_long',
     });
   }
-  return next;
+  return { body: next, from: section.from };
 }

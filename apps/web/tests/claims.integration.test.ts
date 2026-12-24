@@ -652,6 +652,47 @@ describe.skipIf(!probe.reachable)('claims, presence and notes', () => {
       const removed = await section(alice, pageId, 'one', { ...patch, claim_id: held.json.claim_id, body: '' });
       expect(removed.json).toMatchObject({ removed: true, section: null });
     });
+
+    it('answers with the section it wrote when its new heading is taken already', async () => {
+      const { pageId } = await newPage('## Setup\n\nPrecious.\n\n## Deploy\n\nOld.\n');
+      const held = await claim(alice, pageId);
+      const write = async (name: string, hash: string, body: string) =>
+        section(alice, pageId, name, { claim_id: held.json.claim_id, base_section_hash: hash, body });
+      const first = await write('deploy', (await section(alice, pageId, 'deploy')).json.section_hash, '## Setup\n\nNew.');
+      expect(first.json.section).toBe('setup-2');
+      await write(first.json.section, first.json.section_hash, '## Setup\n\nNewer.');
+      const page = await pageRoute.GET(request(alice, `/api/v1/pages/${pageId}`), pageParams(pageId));
+      expect((await page.json()).body).toBe('## Setup\n\nPrecious.\n\n## Setup\n\nNewer.\n');
+    });
+
+    it('says how far to rely on the page, and does not let one section claim rewrite another', async () => {
+      const { pageId } = await newPage(BODY);
+      const mine = await claim(alice, pageId, { section_id: 'one' });
+      const theirs = await claim(bob, pageId, { section_id: 'two' });
+      const one = await section(alice, pageId, 'one');
+      expect(one.json).toMatchObject({ unreviewed: true, archived_at: null });
+      expect(one.json.claims).toHaveLength(2);
+      const whole = async () =>
+        pageRoute.PATCH(
+          request(alice, `/api/v1/pages/${pageId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ claim_id: mine.json.claim_id, base_content_hash: one.json.content_hash, body: 'Wiped' }),
+          }),
+          pageParams(pageId),
+        );
+      const refused = await whole();
+      expect([refused.status, (await refused.json()).error.details.section_id]).toEqual([409, 'two']);
+      const { releaseClaim } = await import('@/lib/claims/service');
+      const { claims } = await import('@clewwiki/db');
+      const { eq } = await import('drizzle-orm');
+      const [row] = await db.select().from(claims).where(eq(claims.id, theirs.json.claim_id));
+      await releaseClaim({
+        workspaceId: row!.workspaceId,
+        claimId: row!.id,
+        actor: { type: row!.holderType, id: row!.holderId, label: row!.holderLabel },
+      });
+      expect((await whole()).status).toBe(200);
+    });
   });
 
   describe('presence and notes', () => {

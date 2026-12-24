@@ -14,7 +14,7 @@ export function Breadcrumbs({ items, label }: { items: Crumb[]; label: string })
   const back = way.at(-1);
   if (!back) return null;
   return (
-    <nav aria-label={label} className="min-w-0 max-w-full text-sm text-muted-foreground max-sm:text-base max-sm:text-foreground">
+    <nav aria-label={label} className="min-w-0 max-w-full text-sm text-muted-foreground max-sm:min-w-20 max-sm:flex-1 max-sm:text-base max-sm:text-foreground">
       <ol className="flex flex-wrap items-center gap-x-1.5 max-sm:hidden">
         {way.map((item, index) => (
           <li key={`${index}-${item.href}`} className="flex min-w-0 max-w-full items-center gap-1.5">

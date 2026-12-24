@@ -52,7 +52,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
   return (
     <header className="site-header relative z-30 bg-bar text-white">
       <div className="@container px-6 max-sm:px-2">
-        <nav aria-label={t('main')} className="flex h-15 items-center gap-4 text-sm font-medium max-sm:gap-1">
+        <nav aria-label={t('main')} className="flex min-h-15 items-center gap-4 text-sm font-medium @max-[17rem]:flex-wrap max-sm:gap-1">
           {session ? (
             <DetailsMenu className="relative shrink-0 @min-[69rem]:hidden">
               <MenuSummary label={t('menu')}>
@@ -124,6 +124,9 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                 <span className="contents max-sm:absolute max-sm:-right-0.5 max-sm:top-0.5 max-sm:block">
                   <Count value={unread} label={t('inboxUnread', { count: unread })} />
                 </span>
+              </Link>
+              <Link href="/changes" className={cn(topItem, 'hidden @min-[80rem]:flex')}>
+                {t('changes')}
               </Link>
               <Link href="/presence" className={cn(topItem, wideOnly)}>
                 {t('presence')}

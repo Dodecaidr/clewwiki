@@ -9,6 +9,7 @@ import { CopyBlock } from '@/components/copy-block';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
+import { Outcome } from '@/components/ui/outcome';
 import { webhookTopics } from '@/lib/webhooks/events';
 import type { WebhookTopic } from '@/lib/webhooks/events';
 
@@ -33,6 +34,7 @@ export function WebhookForm({
   return (
     <form action={action} className="grid gap-5">
       <input type="hidden" name="spaceKey" value={spaceKey} />
+      <Outcome at={state === initialState ? null : state} className="grid gap-5">
       {state.error ? <Alert tone="error">{t(`error_${state.error}`, { detail: why(state.detail ?? '') })}</Alert> : null}
       {state.done ? <Alert tone="success">{t(`done_${state.done}`)}</Alert> : null}
       {state.secret ? (
@@ -41,6 +43,7 @@ export function WebhookForm({
           <CopyBlock code={state.secret} label={t('secretLabel')} wrap />
         </div>
       ) : null}
+      </Outcome>
       {current && !state.done ? (
         current.lastError ? (
           <Alert tone="error">{t(current.enabled ? 'failing' : 'stopped', { host: current.host, reason: why(current.lastError) })}</Alert>
@@ -78,7 +81,7 @@ export function WebhookForm({
       </fieldset>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" name="do" value="save" disabled={pending}>
+        <Button type="submit" name="do" value="save" variant="outline" disabled={pending}>
           {pending ? tc('loading') : t('save')}
         </Button>
         {current ? (

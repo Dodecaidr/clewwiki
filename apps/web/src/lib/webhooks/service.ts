@@ -242,7 +242,7 @@ async function eventsBetween(
   topics: readonly string[],
   after: Date,
   until: Date,
-): Promise<WebhookEvent[]> {
+): Promise<{ events: WebhookEvent[]; covered: Date }> {
   const db = getDatabase();
   const rows = await db
     .select({
@@ -300,7 +300,9 @@ async function eventsBetween(
       url: `${base}${href}`,
     });
   }
-  return [...found.values()];
+  // A full batch stops at its last row; what came after goes with the next message.
+  const covered = rows.length === MAX_ROWS ? (rows.at(-1)?.at ?? until) : until;
+  return { events: [...found.values()], covered };
 }
 
 /** Sends what is due. Safe in several replicas: whoever moves `tried_at` first has the address. */
@@ -348,7 +350,7 @@ async function deliver(row: Row, now: Date, send: PostLike): Promise<boolean> {
   const until = new Date(now.getTime() - SETTLE_MS);
   const after = new Date(Math.max(row.sentUntil.getTime(), now.getTime() - MAX_COVER_MS));
   if (until.getTime() <= after.getTime()) return false;
-  const events = await eventsBetween(space, row.topics, after, until);
+  const { events, covered } = await eventsBetween(space, row.topics, after, until);
   const mine = and(eq(spaceWebhooks.spaceId, row.spaceId), eq(spaceWebhooks.urlSealed, row.urlSealed));
 
   if (events.length > 0) {
@@ -376,7 +378,7 @@ async function deliver(row: Row, now: Date, send: PostLike): Promise<boolean> {
       return false;
     }
   }
-  await db.update(spaceWebhooks).set({ sentUntil: until, failingSince: null, lastError: null }).where(mine);
+  await db.update(spaceWebhooks).set({ sentUntil: covered, failingSince: null, lastError: null }).where(mine);
   return events.length > 0;
 }
 

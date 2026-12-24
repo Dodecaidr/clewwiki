@@ -46,7 +46,7 @@ export default async function EditSkillPage({ params }: Props) {
   const ts = await getTranslations('spaces');
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('editTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceSkillsHref(space.key) }, { label: skill.name, href: spaceSkillHref(space.key, skill.slug) }, { label: t('editTitle') }]} />
       <SkillForm
         mode="edit"

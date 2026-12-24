@@ -17,6 +17,7 @@ export type MemberErrorCode =
   | 'ownTwoStep'
   | 'invalidReset'
   | 'sharedAccount'
+  | 'runsServer'
   | 'roleGone'
   | 'roleName'
   | 'roleTaken'

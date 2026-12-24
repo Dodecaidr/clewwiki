@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import { Ask } from '@/components/ask';
+import { tellPutAway } from '@/components/put-away-notice';
 import { Button } from '@/components/ui/button';
 
 type Problem = 'taken' | 'parentGone' | 'parentArchived' | 'claimed' | 'forbidden' | 'generic';
@@ -69,7 +70,9 @@ export function PutAwayActions({
     const result = await call(path, method, body);
     setPending(false);
     setProblem(result.ok ? null : result.problem);
-    if (result.ok) router.refresh();
+    if (!result.ok) return;
+    tellPutAway({ what: 'restoredDone', title });
+    router.refresh();
   }
 
   const base = kind === 'page' ? `/api/v1/pages/${id}` : `/api/v1/files/${id}`;
@@ -83,9 +86,9 @@ export function PutAwayActions({
           <Button
             variant="outline"
             size="sm"
-            disabled={pending}
+            aria-disabled={pending}
             aria-label={t('restoreLabel', { title })}
-            onClick={() => void run(restorePath, 'POST', from === 'trash' && kind === 'page' ? {} : undefined)}
+            onClick={() => pending || void run(restorePath, 'POST', from === 'trash' && kind === 'page' ? {} : undefined)}
           >
             {t('restore')}
           </Button>
@@ -100,7 +103,10 @@ export function PutAwayActions({
             confirm={t('purge')}
             onConfirm={async () => {
               const result = await call(`/api/v1/trash/${kind}s/${id}`, 'DELETE');
-              if (result.ok) router.refresh();
+              if (result.ok) {
+                tellPutAway({ what: 'purgedDone', title });
+                router.refresh();
+              }
               return result.ok ? null : wording(result.problem);
             }}
           />

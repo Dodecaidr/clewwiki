@@ -54,7 +54,7 @@ export default async function NewSpacePage({
 
   if (space.archivedAt) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('newTitle')} />
         <Alert tone="error">{ts('archivedNoNewPages')}</Alert>
       </div>
@@ -65,23 +65,26 @@ export default async function NewSpacePage({
   const parentId = parents.some((entry) => entry.id === query.parent) ? (query.parent ?? '') : '';
 
   return (
-    <NewPageForm
-      userId={session.userId}
-      spaceKey={space.key}
-      spaceName={space.name}
-      cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
-      parents={parents}
-      initial={{
-        title: typeof query.title === 'string' ? query.title.slice(0, 300) : '',
-        segment: '',
-        parentId,
-        kind:
-          query.kind === 'human' || query.kind === 'technical'
-            ? query.kind
-            : (parents.find((entry) => entry.id === parentId)?.kind ?? 'human'),
-        summary: '',
-        body: '',
-      }}
-    />
+    <>
+      <h1 className="sr-only">{t('newTitle')}</h1>
+      <NewPageForm
+        userId={session.userId}
+        spaceKey={space.key}
+        spaceName={space.name}
+        cancelHref={parentId ? spacePageHref(space.key, parentId) : spaceHref(space.key)}
+        parents={parents}
+        initial={{
+          title: typeof query.title === 'string' ? query.title.slice(0, 300) : '',
+          segment: '',
+          parentId,
+          kind:
+            query.kind === 'human' || query.kind === 'technical'
+              ? query.kind
+              : (parents.find((entry) => entry.id === parentId)?.kind ?? 'human'),
+          summary: '',
+          body: '',
+        }}
+      />
+    </>
   );
 }

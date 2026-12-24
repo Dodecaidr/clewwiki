@@ -7,7 +7,6 @@ import {
   excerptOf,
   findBlockByQuote,
   resolveAnchor,
-  splitParagraphs,
 } from '@clewwiki/content/paragraphs';
 import type { ParagraphBlock } from '@clewwiki/content/paragraphs';
 
@@ -17,6 +16,7 @@ import { recordMentions } from '../mentions/service';
 import type { MentionedActor } from '../mentions/service';
 import type { DbExecutor } from '../db';
 import { PageServiceError } from '../pages/errors';
+import { paragraphsOf } from '../pages/paragraphs';
 import { getRevision, requirePage } from '../pages/service';
 import type { PageRecord } from '../pages/service';
 
@@ -217,7 +217,7 @@ export async function listPageComments(
     )
     .orderBy(asc(pageComments.createdAt), asc(pageComments.id));
 
-  const blocks = splitParagraphs(page.body);
+  const blocks = paragraphsOf(page.body);
   return { page, threads: toThreads([...roots, ...replyRows], () => blocks) };
 }
 
@@ -301,7 +301,7 @@ export async function listSpaceComments(
   const pageOf = new Map<string, SpaceThread['page']>();
   for (const root of roots) {
     if (!blocksByPage.has(root.pageId)) {
-      blocksByPage.set(root.pageId, splitParagraphs(root.pageBody));
+      blocksByPage.set(root.pageId, paragraphsOf(root.pageBody));
       pageOf.set(root.pageId, {
         id: root.pageId,
         path: root.pagePath,
@@ -370,7 +370,7 @@ export async function openComment(input: OpenCommentInput): Promise<CommentThrea
       if (!revision) throw new PageServiceError('not_found', `Version ${version} not found`);
       source = revision.body;
     }
-    const blocks = splitParagraphs(source);
+    const blocks = paragraphsOf(source);
     if (hasIndex) {
       block = blocks[input.blockIndex!] ?? null;
       if (!block) {
@@ -451,7 +451,7 @@ export async function openComment(input: OpenCommentInput): Promise<CommentThrea
       tx,
     );
 
-    return { root: { ...root, mentioned }, replies: [], anchor: anchorOf(root, splitParagraphs(page.body)) };
+    return { root: { ...root, mentioned }, replies: [], anchor: anchorOf(root, paragraphsOf(page.body)) };
   });
 }
 

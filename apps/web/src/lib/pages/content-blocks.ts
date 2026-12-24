@@ -1,7 +1,9 @@
 import { describeBlockIssue, validateContentBlocks } from '@clewwiki/content/blocks';
 import type { BlockIssue } from '@clewwiki/content/blocks';
 
+import { boundedSave } from '../bounded';
 import { PageServiceError } from './errors';
+import { drawUnbounded } from './markdown';
 
 /**
  * Structured blocks on write.
@@ -35,7 +37,18 @@ export function contentBlockErrorDetails(issues: BlockIssue[]): Record<string, u
 }
 
 export function assertValidContentBlocks(body: string): void {
-  const issues = validateContentBlocks(body);
+  const issues = boundedSave(body, () => {
+    const found = validateContentBlocks(body);
+    if (found.length === 0) drawUnbounded(body);
+    return found;
+  });
+  if (issues === null) {
+    throw new PageServiceError(
+      'validation',
+      'The page takes the server too long to draw. Put pasted data in a code block, break up very long paragraphs, lists and tables, or split the page',
+      { reason: 'too_slow_to_draw' },
+    );
+  }
   const details = contentBlockErrorDetails(issues);
   if (!details || !issues[0]) return;
   throw new PageServiceError('validation', describeBlockIssue(issues[0]), details);

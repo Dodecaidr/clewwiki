@@ -3,9 +3,11 @@ import 'server-only';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { agentTokens, memberships, mentions, spaceMembers, spaces, users } from '@clewwiki/db';
 
+import type { MembershipRole } from '@clewwiki/db';
+
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
-import { roleInSpace } from '../roles';
+import { mayConnectAgents, roleInSpace } from '../roles';
 import { personHref } from '../people/urls';
 import { mentionKey, parseMentions } from './parse';
 
@@ -36,6 +38,21 @@ export interface MentionedActor {
   lastSeenAt?: Date | null;
 }
 
+/** A token whose owner left or may not connect agents any more reads nothing, so nobody is told to ask it. */
+const answers = (token: { binding: string; ownerRole: MembershipRole | null; ownerConnects: boolean | null }): boolean =>
+  token.binding !== 'owner' ||
+  (token.ownerRole !== null && mayConnectAgents({ role: token.ownerRole, canConnectAgents: token.ownerConnects ?? false }));
+
+const ownerColumns = {
+  binding: agentTokens.binding,
+  ownerRole: memberships.role,
+  ownerConnects: memberships.canConnectAgents,
+} as const;
+const ownerMembership = and(
+  eq(memberships.userId, agentTokens.ownerId),
+  eq(memberships.workspaceId, agentTokens.workspaceId),
+);
+
 /** Everybody who can be addressed in this workspace: its members and its live tokens. */
 export async function listMentionable(
   workspaceId: string,
@@ -49,8 +66,9 @@ export async function listMentionable(
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(eq(memberships.workspaceId, workspaceId)),
     executor
-      .select({ id: agentTokens.id, label: agentTokens.name })
+      .select({ id: agentTokens.id, label: agentTokens.name, ...ownerColumns })
       .from(agentTokens)
+      .leftJoin(memberships, ownerMembership)
       .where(
         and(
           eq(agentTokens.workspaceId, workspaceId),
@@ -61,7 +79,7 @@ export async function listMentionable(
   ]);
   return [
     ...people.map((row) => ({ type: 'user' as const, ...row })),
-    ...agents.map((row) => ({ type: 'agent' as const, ...row })),
+    ...agents.filter(answers).map(({ id, label }) => ({ type: 'agent' as const, id, label })),
   ].sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -95,10 +113,11 @@ export async function listMentionableInSpace(
       label: agentTokens.name,
       lastSeenAt: agentTokens.lastUsedAt,
       spaceIds: agentTokens.spaceIds,
-      binding: agentTokens.binding,
       ownerId: agentTokens.ownerId,
+      ...ownerColumns,
     })
     .from(agentTokens)
+    .leftJoin(memberships, ownerMembership)
     .where(
       and(
         eq(agentTokens.workspaceId, workspaceId),
@@ -111,6 +130,7 @@ export async function listMentionableInSpace(
     ...agents
       .filter(
         (token) =>
+          answers(token) &&
           (token.spaceIds === null || token.spaceIds.includes(spaceId)) &&
           (token.binding !== 'owner' || (token.ownerId !== null && ids.has(token.ownerId))),
       )

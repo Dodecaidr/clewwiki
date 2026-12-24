@@ -4,7 +4,7 @@ import { getFormatter, getTimeZone, getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { PageHead } from '@/components/page-head';
-import { ActorName } from '@/components/actor-name';
+import { Who } from '@/components/who';
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { Button } from '@/components/ui/button';
 import { Section } from '@/components/ui/section';
@@ -38,7 +38,7 @@ type Props = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const link = 'tlink';
+const link = 'tlink inline-flex items-center max-sm:min-h-11';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('reviews');
@@ -110,8 +110,6 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
             ...(day.startsWith(thisYear) ? {} : { year: 'numeric' }),
           });
   const time = (date: Date) => format.dateTime(date, { hour: '2-digit', minute: '2-digit' });
-  const authorOf = (entry: HistoryEntry) =>
-    entry.author.type === 'agent' ? t('byAgent', { name: entry.author.label }) : t('byPerson', { name: entry.author.label });
 
   // Compared by default: the newest version with the one before it.
   const newest = entries[0]?.version ?? page.version;
@@ -156,9 +154,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
           <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-semibold tabular-nums">{t('versionShort', { version: entry.version })}</span>
             <span className="min-w-0 break-words">
-              <ActorName type={entry.author.type} id={entry.author.id}>
-                {authorOf(entry)}
-              </ActorName>
+              <Who type={entry.author.type} id={entry.author.id} name={entry.author.label} className="text-base text-foreground" />
               {entry.contributors.length > 0 ? (
                 <span className="text-muted-foreground"> {t('withOthers', { names: entry.contributors.join(', ') })}</span>
               ) : null}
@@ -217,7 +213,7 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
             <span className="font-semibold tabular-nums">
               {t('runTitle', { count: group.length, from: first.version, to: last.version })}
             </span>
-            <span>{authorOf(last)}</span>
+            <Who type={last.author.type} name={last.author.label} className="text-base text-foreground" />
             <span className="text-sm text-muted-foreground">
               {time(first.createdAt) === time(last.createdAt)
                 ? time(last.createdAt)

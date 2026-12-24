@@ -170,14 +170,14 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
           ) : null
         }
       >
-      <form method="get" className="mb-6 flex flex-wrap items-end gap-3 text-sm">
+      <form method="get" className="mb-6 flex flex-wrap items-end gap-3 text-sm max-sm:grid max-sm:grid-cols-2">
         {folder ? <input type="hidden" name="folder" value={folder} /> : null}
         {folder === null ? <input type="hidden" name="in" value={onPages ? 'pages' : 'all'} /> : null}
-        <label className="grid min-w-48 flex-1 gap-1 max-sm:basis-full">
+        <label className="grid min-w-40 flex-1 gap-1 max-sm:col-span-2 max-sm:min-w-0">
           <span className="font-semibold">{folder ? t('findIn', { name: parts.at(-1) as string }) : t('findLabel')}</span>
           <Input type="search" name="q" defaultValue={q} maxLength={200} />
         </label>
-        <label className="grid gap-1 max-sm:flex-1">
+        <label className="grid gap-1 max-sm:min-w-0">
           <span className="font-semibold">{t('typeLabel')}</span>
           <Select name="type" defaultValue={type ?? ''}>
             <option value="">{t('typeAny')}</option>
@@ -188,7 +188,7 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
             ))}
           </Select>
         </label>
-        <label className="grid gap-1 max-sm:flex-1">
+        <label className="grid gap-1 max-sm:min-w-0">
           <span className="font-semibold">{t('sortLabel')}</span>
           <Select name="sort" defaultValue={sort}>
             <option value="name">{t('sortName')}</option>
@@ -196,7 +196,7 @@ export default async function SpaceFilesPage({ params, searchParams }: Props) {
             <option value="size">{t('sortSize')}</option>
           </Select>
         </label>
-        <button type="submit" className={buttonVariants({ variant: 'outline' })}>
+        <button type="submit" className={buttonVariants({ variant: 'outline', className: 'max-sm:col-span-2' })}>
           {t('find')}
         </button>
       </form>

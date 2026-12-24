@@ -18,8 +18,9 @@ import { canDeleteInSpace, canWriteSpace } from '@/lib/roles';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { renderedDiff } from '@/lib/pages/rendered-diff';
-import { diffPageVersions, getPageReviewState, listRangeAuthors } from '@/lib/reviews/service';
+import { diffPageVersions, getPageReviewState, listPendingPages, listRangeAuthors } from '@/lib/reviews/service';
 import type { VersionDiff } from '@/lib/reviews/service';
+import { Who } from '@/components/who';
 import { getSessionContext } from '@/lib/session';
 import {
   spaceChangesHref,
@@ -144,6 +145,11 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
   };
   const newLineCount = splitLines(result.to.body).length;
 
+  // Whoever has just decided goes on to the next page that waits.
+  const next = query.decided
+    ? (await listPendingPages(session.workspace.id, space.id, 2)).find((entry) => entry.page.id !== page.id)
+    : undefined;
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead
@@ -162,12 +168,10 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
             <span className="text-success">+{result.diff.stats.added}</span>{' '}
             <span className="text-destructive">−{result.diff.stats.removed}</span>
           </span>
-          <span>
-            {[
-              ...authors.map((author) => (author.type === 'agent' ? t('byAgent', { name: author.label }) : author.label)),
-              when(result.to.createdAt),
-            ].join(', ')}
-          </span>
+          {authors.map((author) => (
+            <Who key={`${author.type}:${author.label}`} type={author.type} name={author.label} className="text-base" />
+          ))}
+          <span>{when(result.to.createdAt)}</span>
           {(from > 0 ? [from, to] : [to]).map((version) => (
             <Link key={version} href={spacePageVersionHref(space.key, page.id, version)} className="tlink">
               {t('openVersionN', { version })}
@@ -184,7 +188,16 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
         <Alert tone="success">
           {decision.decision === 'accepted'
             ? t('decidedAccepted')
-            : t('decidedReverted', { version: decision.resultVersion ?? page.version })}
+            : t('decidedReverted', { version: decision.resultVersion ?? page.version })}{' '}
+          {next ? (
+            <Link href={spacePageChangesHref(space.key, next.page.id)} className="alink">
+              {t('reviewNext', { title: next.page.title })}
+            </Link>
+          ) : (
+            <Link href={spaceChangesHref(space.key)} className="alink">
+              {t('reviewDone')}
+            </Link>
+          )}
         </Alert>
       ) : null}
 

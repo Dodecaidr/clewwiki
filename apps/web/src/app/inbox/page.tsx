@@ -44,21 +44,23 @@ export default async function InboxPage() {
 
   return (
     <div>
-      <PageHead title={t('title')}>
-        <div className="mt-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <details className="max-w-[44rem] text-base">
-            <summary className="tlink inline-flex min-h-10 cursor-pointer items-center text-sm">{t('whatHeading')}</summary>
-            <p className="mt-1">{t('what')}</p>
-          </details>
-          {fresh.length > 0 ? (
+      <PageHead
+        title={t('title')}
+        actions={
+          fresh.length > 0 ? (
             <form action={markInboxReadAction}>
               <input type="hidden" name="upTo" value={renderedAt.toISOString()} />
               <Button type="submit" variant="outline" size="sm">
                 {t('markRead')}
               </Button>
             </form>
-          ) : null}
-        </div>
+          ) : null
+        }
+      >
+        <details className="mt-4 max-w-[44rem] text-base">
+          <summary className="tlink inline-flex min-h-10 cursor-pointer items-center text-sm">{t('whatHeading')}</summary>
+          <p className="mt-1">{t('what')}</p>
+        </details>
       </PageHead>
 
       {inbox.items.length === 0 ? (

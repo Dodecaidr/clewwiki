@@ -71,6 +71,17 @@ const INVISIBLE = /[\u00AD\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u20
 
 const MAX_FINDINGS = 100;
 
+/** A line longer than this is read in pieces that overlap: the rules look back and forth along it. */
+const PIECE = 5_000;
+const OVERLAP = 1_000;
+
+function piecesOf(line: string): string[] {
+  if (line.length <= PIECE) return [line];
+  const pieces: string[] = [];
+  for (let from = 0; from < line.length; from += PIECE - OVERLAP) pieces.push(line.slice(from, from + PIECE));
+  return pieces;
+}
+
 export function inspectSkillFile(path: string, text: string): SkillFinding[] {
   const found: SkillFinding[] = [];
   const add = (kind: SkillFindingKind, line: number, excerpt: string | null): void => {
@@ -81,14 +92,21 @@ export function inspectSkillFile(path: string, text: string): SkillFinding[] {
   const lines = text.split('\n');
   lines.forEach((line, index) => {
     if (INVISIBLE.test(line)) add('hidden_text', index + 1, null);
+    const pieces = piecesOf(line);
     for (const rule of LINE_RULES) {
-      if (rule.pattern.test(line)) add(rule.kind, index + 1, rule.kind === 'secret' || rule.kind === 'encoded' ? null : line);
+      const piece = pieces.find((text) => rule.pattern.test(text));
+      if (piece !== undefined) add(rule.kind, index + 1, rule.kind === 'secret' || rule.kind === 'encoded' ? null : piece);
     }
   });
   if (/\.(md|mdx|markdown|html?)$/i.test(path)) {
-    for (const match of text.matchAll(/<!--([\s\S]*?)-->/g)) {
-      const words = (match[1] ?? '').trim();
-      if (words !== '') add('hidden_comment', text.slice(0, match.index).split('\n').length, words.replace(/\s+/g, ' '));
+    for (let start = text.indexOf('<!--'); start !== -1; ) {
+      const end = text.indexOf('-->', start + 4);
+      if (end === -1) break;
+      const words = text.slice(start + 4, end).trim();
+      if (words !== '' && found.length < MAX_FINDINGS) {
+        add('hidden_comment', text.slice(0, start).split('\n').length, words.replace(/\s+/g, ' '));
+      }
+      start = text.indexOf('<!--', end + 3);
     }
   }
   return found;

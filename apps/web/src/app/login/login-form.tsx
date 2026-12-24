@@ -23,7 +23,7 @@ export function LoginForm({ org, next }: { org?: string; next?: string }) {
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
       <Field label={t('email')} htmlFor="email">
-        <Input id="email" name="email" type="email" required autoComplete="username" />
+        <Input id="email" name="email" type="email" required autoComplete="username" defaultValue={state.email} />
       </Field>
 
       <Field label={t('password')} htmlFor="password">

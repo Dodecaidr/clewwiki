@@ -119,19 +119,17 @@ function ChartDialogBody({
     >
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-4">
-          <div role="tablist" aria-label={t('chartDataTabs')} className="flex gap-1">
+          <div role="group" aria-label={t('chartDataTabs')} className="seg w-fit">
             {(['form', 'json'] as const).map((value) => (
-              <Button
+              <button
                 key={value}
-                role="tab"
-                aria-selected={tab === value}
-                variant={tab === value ? 'secondary' : 'ghost'}
-                size="sm"
+                type="button"
+                aria-pressed={tab === value}
                 disabled={value === 'form' && formUnavailable}
                 onClick={() => switchTab(value)}
               >
                 {value === 'form' ? t('chartForm') : t('chartJson')}
-              </Button>
+              </button>
             ))}
           </div>
 

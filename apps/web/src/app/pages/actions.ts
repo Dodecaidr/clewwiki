@@ -13,7 +13,7 @@ import { blockIssuesFromDetails } from '@/lib/pages/content-blocks';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
-import { createPage, deletePage, linkPages, movePageToSpace, updatePage } from '@/lib/pages/service';
+import { createdBefore, createPage, deletePage, linkPages, movePageToSpace, updatePage } from '@/lib/pages/service';
 import { canManageSpace, mayDelete } from '@/lib/roles';
 import { getWriterSession } from '@/lib/session';
 import { spaceHref, spacePageHref } from '@/lib/spaces/urls';
@@ -69,7 +69,7 @@ const updateSchema = fieldsSchema.extend({
    * serialised from. The save then goes through the session and its claim.
    */
   collabClient: z.uuid().optional(),
-  collabStateVector: z.string().min(1).max(100_000).optional(),
+  collabStateVector: z.string().min(1).max(1_500_000).optional(),
     note: z.string().max(1_000).optional(),
   /**
    * The lease the open editor is holding. Absent when the form was submitted
@@ -129,6 +129,8 @@ async function requireWriter() {
 
 function toFormState(error: unknown): PageFormState {
   if (isPageServiceError(error)) {
+    // The page is there; it is the hold on it that has ended.
+    if (error.details?.reason === 'claim_ended') return { error: 'claim_lost' };
     const blockIssues = error.code === 'validation' ? blockIssuesFromDetails(error.details) : [];
     return {
       error: error.code,
@@ -169,9 +171,16 @@ export async function createPageAction(
   const space = await findSpaceByKey(session, parsed.data.spaceKey);
   if (!space) return { error: 'not_found' };
 
+  // The form sends the id the page is to have, so that pressing Create again
+  // after an answer that never came leads to the page instead of making another.
+  const id = z.uuid().safeParse(formData.get('newId')).data;
+  const already = id === undefined ? 'free' : await createdBefore(id, session.workspace.id, session.userId, parsed.data);
+  if (already === 'same') redirect(spacePageHref(space.key, id!));
+
   let created: { id: string };
   try {
     created = await createPage({
+      ...(already === 'free' && id !== undefined ? { id } : {}),
       origin: 'editor',
       workspaceId: session.workspace.id,
       spaceId: space.id,
@@ -187,7 +196,9 @@ export async function createPageAction(
       summary: parsed.data.summary ?? null,
     });
   } catch (error) {
-    return toFormState(error);
+    // The same press may have arrived twice at once.
+    if (id === undefined || (await createdBefore(id, session.workspace.id, session.userId, parsed.data)) !== 'same') return toFormState(error);
+    created = { id };
   }
 
   revalidateWiki();

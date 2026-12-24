@@ -18,10 +18,11 @@ import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import type { Element, ElementContent, Nodes, Properties, Root } from 'hast';
 
+import { boundedText } from '../bounded';
 import { splitMentions } from '../mentions/parse';
 import type { MentionLinker } from '../mentions/service';
 import type { IssueLinker } from '../trackers/settings';
-import { headingWords } from './section-edit';
+import { headingWords, uniqueNames } from './section-edit';
 
 /**
  * Markdown rendering.
@@ -285,16 +286,13 @@ function rehypeOutline() {
   return (tree: Root, file: { data: Record<string, unknown> }): void => {
     const outline = file.data.outline as Outline | undefined;
     if (!outline) return;
-    const taken = new Set<string>();
+    const name = uniqueNames();
     for (const node of tree.children) {
       const depth = node.type === 'element' ? Number(/^h([1-4])$/.exec(node.tagName)?.[1] ?? 0) : 0;
       if (node.type !== 'element' || depth === 0) continue;
       const text = textOf(node).replace(/\s+/g, ' ').trim();
       if (text === '') continue;
-      const words = headingWords(text);
-      let id = `${HEADING_ID}${words}`;
-      for (let count = 2; taken.has(id); count += 1) id = `${HEADING_ID}${words}-${count}`;
-      taken.add(id);
+      const id = `${HEADING_ID}${name(headingWords(text))}`;
       node.properties = { ...node.properties, id };
       node.children.push({
         type: 'element',
@@ -312,6 +310,8 @@ export interface SectionByline {
   type: 'user' | 'agent';
   /** One or two letters in the mark. */
   mark: string;
+  /** What the mark says by its shape, for those who do not see it: "agent". */
+  spoken?: string;
   /** "Dana, yesterday" — shown as text, never as markup. */
   text: string;
 }
@@ -360,7 +360,10 @@ function rehypeSections() {
           side.children.push(
             element('p', ['sec-by'], [
               element('span', ['mark', `mark-${by.type}`], [{ type: 'text', value: by.mark }], { ariaHidden: 'true' }),
-              element('span', ['sec-by-text'], [{ type: 'text', value: by.text }]),
+              element('span', ['sec-by-text'], [
+                ...(by.spoken ? [element('span', ['sr-only'], [{ type: 'text', value: `${by.spoken} ` }])] : []),
+                { type: 'text', value: by.text },
+              ]),
             ]),
           );
         }
@@ -510,6 +513,9 @@ function processorFor(labels: RenderLabels) {
   return processor;
 }
 
+/** A body that takes too long to draw, stored before such bodies were refused. */
+const asWritten = (body: string) => `<pre><code>${escapeHtml(body)}</code></pre>`;
+
 /**
  * Renders a page body to sanitised HTML. With `blockMarks`, the elements a
  * comment can be attached to are marked for the page view; every other caller —
@@ -530,16 +536,21 @@ export async function renderMarkdown(
   if (mentionLinker) data.mentionLinker = mentionLinker;
   if (outline) data.outline = outline;
   if (sections) data.sections = sections;
-  const file = await processorFor(labels).process(
-    Object.keys(data).length > 0 ? { value: body, data } : body,
-  );
-  return String(file);
+  return boundedText('markdown', body, () => String(processorFor(labels).processSync({ value: body, data }))) ?? asWritten(body);
 }
 
 /** A body as the sanitised tree `renderMarkdown` would write out, for comparing two of them. */
 export async function markdownTree(body: string, labels: RenderLabels = {}): Promise<Root> {
   const processor = processorFor(labels);
-  return (await processor.run(processor.parse(body))) as Root;
+  const tree = boundedText('markdown', body, () => processor.runSync(processor.parse(body)) as Root);
+  if (tree) return tree;
+  const code: Element = { type: 'element', tagName: 'code', properties: {}, children: [{ type: 'text', value: body }] };
+  return { type: 'root', children: [{ type: 'element', tagName: 'pre', properties: {}, children: [code] }] };
+}
+
+/** Draws a body for as long as it takes. The caller sets the limit, see `../bounded`. */
+export function drawUnbounded(body: string): string {
+  return String(processorFor({}).processSync(body));
 }
 
 /** Writes out part of such a tree. */

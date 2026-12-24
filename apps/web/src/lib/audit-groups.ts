@@ -5,7 +5,7 @@
  */
 export const AUDIT_GROUPS = {
   signin: ['auth', 'two_factor', 'password_reset', 'account'],
-  people: ['member', 'invitation', 'access', 'role'],
+  people: ['member', 'invitation', 'access', 'role', 'instance_admin'],
   tokens: ['token'],
   spaces: ['space', 'workspace', 'trackers', 'audit'],
   pages: ['page', 'collab', 'comment', 'note', 'image', 'anchor', 'import'],

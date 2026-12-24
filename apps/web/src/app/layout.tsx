@@ -27,6 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const locale = await getLocale();
+  const t = await getTranslations('common');
   const view = await getViewPrefs();
   const shell = shellWidthClass(view.width);
 
@@ -34,9 +35,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang={locale} data-theme={view.theme}>
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
+          <a href="#content" className="skip-link">
+            {t('skip')}
+          </a>
           <TimeZoneSync />
           <SiteHeader view={view} />
-          <main id="content" className={`screen ${shell} flex-1`}>
+          <main id="content" tabIndex={-1} className={`outline-none screen ${shell} flex-1`}>
             {children}
           </main>
           <SiteFooter />

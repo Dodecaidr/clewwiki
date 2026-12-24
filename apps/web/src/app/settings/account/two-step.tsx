@@ -176,7 +176,7 @@ export function TwoStepSetup({ email }: { email: string }) {
       {step === 2 ? (
         <>
           {/* With a mouse the app is on another device, so it can scan. On a phone it is on this one. */}
-          <div className="grid gap-3 pointer-coarse:hidden">
+          <div className="grid gap-3 pointer-coarse:hidden max-sm:hidden">
             <p>{t('twoStepScan')}</p>
             {picture}
             <details className={box}>
@@ -190,7 +190,7 @@ export function TwoStepSetup({ email }: { email: string }) {
               </div>
             </details>
           </div>
-          <div className="hidden gap-3 pointer-coarse:grid">
+          <div className="hidden gap-3 pointer-coarse:grid max-sm:grid">
             <p>{t('twoStepSamePhone')}</p>
             <a href={uri} className={buttonVariants({ className: 'h-11 justify-self-start' })}>
               {t('twoStepOpenApp')}

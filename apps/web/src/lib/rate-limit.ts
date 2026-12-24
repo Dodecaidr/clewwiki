@@ -35,16 +35,16 @@ export class TokenBucketRateLimiter {
     this.#windowMs = windowSeconds * 1000;
   }
 
-  consume(key: string, now: number = Date.now()): RateLimitDecision {
+  consume(key: string, now: number = Date.now(), cost = 1): RateLimitDecision {
     const refillPerMs = this.#capacity / this.#windowMs;
     const bucket = this.#buckets.get(key) ?? { tokens: this.#capacity, updatedAt: now };
 
     const elapsed = Math.max(0, now - bucket.updatedAt);
     const tokens = Math.min(this.#capacity, bucket.tokens + elapsed * refillPerMs);
 
-    if (tokens < 1) {
+    if (tokens < cost) {
       this.#buckets.set(key, { tokens, updatedAt: now });
-      const missing = 1 - tokens;
+      const missing = cost - tokens;
       return {
         allowed: false,
         remaining: 0,
@@ -53,7 +53,7 @@ export class TokenBucketRateLimiter {
       };
     }
 
-    const nextTokens = tokens - 1;
+    const nextTokens = tokens - cost;
     this.#buckets.set(key, { tokens: nextTokens, updatedAt: now });
     return {
       allowed: true,

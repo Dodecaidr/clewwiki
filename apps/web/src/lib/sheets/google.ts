@@ -113,15 +113,16 @@ export async function fetchGoogleExport(
  */
 export function cleanGoogleDocMarkdown(markdown: string): { markdown: string; droppedImages: number } {
   let dropped = 0;
+  // No label or address here reads past the next bracket: see ../bounded for why.
   const cleaned = markdown
     // Reference definitions holding the image bytes: `[image1]: <data:image/png;base64,...>`
-    .replace(/^\[[^\]]+\]:\s*<?data:[^\n]*$/gm, () => {
+    .replace(/^\[[^[\]\n]+\]:[ \t]*<?data:[^\n]*$/gm, () => {
       dropped += 1;
       return '';
     })
     // Their uses, and inline data images.
-    .replace(/!\[[^\]]*\]\[[^\]]+\]/g, '')
-    .replace(/!\[[^\]]*\]\(\s*<?data:[^)]*\)/g, () => {
+    .replace(/!\[[^[\]]*\]\[[^[\]]+\]/g, '')
+    .replace(/!\[[^[\]]*\]\(\s*<?data:[^()]*\)/g, () => {
       dropped += 1;
       return '';
     })

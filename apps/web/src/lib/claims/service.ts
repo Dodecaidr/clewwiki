@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { claimNotes, claims, pages, spaces } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import type { ActorKind, ClaimReleaseReason, WorkspaceSettings } from '@clewwiki/db';
@@ -462,7 +462,7 @@ export async function acquireClaim(input: AcquireClaimInput): Promise<AcquireCla
       // including the ones claiming a section of it, so the lock is taken here
       // and not on the claims table.
       const [page] = await tx
-        .select({ id: pages.id, contentHash: pages.contentHash })
+        .select({ id: pages.id, contentHash: pages.contentHash, archivedAt: pages.archivedAt })
         .from(pages)
         .where(
           and(
@@ -476,6 +476,12 @@ export async function acquireClaim(input: AcquireClaimInput): Promise<AcquireCla
 
       if (!page) {
         throw new PageServiceError('not_found', 'Page not found');
+      }
+      if (page.archivedAt !== null) {
+        throw new PageServiceError('conflict', 'This page is archived; take it out of the archive to change it', {
+          reason: 'page_archived',
+          page_id: page.id,
+        });
       }
 
       const expired = await expireMatchingClaims(tx, eq(claims.pageId, page.id), now);
@@ -989,7 +995,7 @@ export async function requireClaimForWrite(input: ClaimForWriteInput): Promise<C
   }
 
   const claim = await lockClaim(input.tx, input.workspaceId, input.claimId);
-  if (!claim) throw new PageServiceError('not_found', 'Claim not found');
+  if (!claim) throw new PageServiceError('not_found', 'Claim not found', { reason: 'claim_ended' });
 
   if (claim.pageId !== input.pageId) {
     throw new PageServiceError('conflict', 'Claim does not cover this page', {
@@ -1004,15 +1010,37 @@ export async function requireClaimForWrite(input: ClaimForWriteInput): Promise<C
     );
   }
   if (claim.releasedAt !== null) {
-    throw new PageServiceError('not_found', 'Claim has been released');
+    throw new PageServiceError('not_found', 'Claim has been released', { reason: 'claim_ended' });
   }
   if (isExpired(claim.expiresAt, now)) {
     const expired = await expireMatchingClaims(input.tx, eq(claims.id, claim.id), now);
     await auditExpired(input.tx, expired);
-    throw new PageServiceError('not_found', 'Claim has expired');
+    throw new PageServiceError('not_found', 'Claim has expired', { reason: 'claim_ended' });
   }
 
   return claim;
+}
+
+/** Refuses a write of the whole page while anybody else holds a part of it. */
+export async function refuseOverOthersClaims(tx: DbExecutor, mine: ClaimRecord): Promise<void> {
+  const [other] = await tx
+    .select(claimColumns)
+    .from(claims)
+    .where(
+      and(
+        eq(claims.pageId, mine.pageId),
+        activeClaimFilter(new Date()),
+        or(ne(claims.holderType, mine.holderType), ne(claims.holderId, mine.holderId)),
+      ),
+    )
+    .orderBy(asc(claims.createdAt))
+    .limit(1);
+  if (!other) return;
+  throw new PageServiceError(
+    'conflict',
+    'Another section of this page is claimed by someone else: write only your section',
+    conflictDetails(other),
+  );
 }
 
 /**

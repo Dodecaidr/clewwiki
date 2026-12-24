@@ -30,20 +30,18 @@ export function CreateSpaceForm() {
   const [key, setKey] = useState('');
   const [keyEdited, setKeyEdited] = useState(false);
 
+  const nameError = state.error === 'validation' && state.field === 'name' ? t('errorName') : undefined;
+  const keyError =
+    state.error === 'conflict' ? t('errorKeyTaken') : state.error === 'validation' && state.field === 'key' ? t('errorKey') : undefined;
   const shownKey = keyEdited ? key : suggestKey(name);
 
   return (
     <form action={action} className="grid gap-5">
       {state.error === 'forbidden' ? <Alert tone="error">{t('createNotAllowed')}</Alert> : null}
-      {state.error === 'conflict' ? <Alert tone="error">{t('errorKeyTaken')}</Alert> : null}
-      {state.error === 'validation' ? (
-        <Alert tone="error">
-          {state.field === 'key' ? t('errorKey') : state.field === 'name' ? t('errorName') : t('errorValidation')}
-        </Alert>
-      ) : null}
+      {state.error === 'validation' && !nameError && !keyError ? <Alert tone="error">{t('errorValidation')}</Alert> : null}
       {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
 
-      <Field label={t('name')} htmlFor="space-name" hint={t('nameHint')}>
+      <Field label={t('name')} htmlFor="space-name" hint={t('nameHint')} error={nameError}>
         <Input
           id="space-name"
           name="name"
@@ -54,7 +52,7 @@ export function CreateSpaceForm() {
         />
       </Field>
 
-      <Field label={t('key')} htmlFor="space-key" hint={t('keyHint')}>
+      <Field label={t('key')} htmlFor="space-key" hint={t('keyHint')} error={keyError}>
         <Input
           id="space-key"
           name="key"

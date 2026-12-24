@@ -30,7 +30,7 @@ export default async function TwoStepRequiredPage() {
 
   return (
     <SignIn title={t('title')} lead={t('lead', { org: account.workspace.name })}>
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <TwoStepSetup email={account.email} />
         <div className="flex flex-wrap items-center gap-4 border-t border-border pt-4">
           {others ? (

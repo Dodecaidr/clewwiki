@@ -61,7 +61,7 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
 
   if (space.archivedAt !== null) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceDiscussionsHref(space.key) }, { label: t('createTitle') }]} />
         <Alert tone="info">{t('archivedNoNew')}</Alert>
       </div>
@@ -69,7 +69,7 @@ export default async function NewDiscussionPage({ params, searchParams }: Props)
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead title={t('createTitle')} crumbsLabel={ts('breadcrumbLabel')} crumbs={[{ label: space.name, href: spaceHref(space.key) }, { label: t('title'), href: spaceDiscussionsHref(space.key) }, { label: t('createTitle') }]} lead={t('createIntro')} />
 
       <Section title={t('createFormHeading')} note={<p>{t('retentionSummary', { idleDays: policy.idleDays, retentionDays: policy.retentionDays, })}</p>}>

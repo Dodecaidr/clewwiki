@@ -51,10 +51,11 @@ import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
 import { getPageReviewState, resolveActors } from '@/lib/reviews/service';
 import { listPageComments } from '@/lib/comments/service';
-import { splitParagraphs } from '@clewwiki/content/paragraphs';
+import { paragraphsOf } from '@/lib/pages/paragraphs';
 import { CommentableBody } from '@/components/commentable-body';
 import { CommentsPanel } from '@/components/comments-panel';
 import { readRepositorySettings } from '@/lib/repository/settings';
+import { hasUnsavedText } from '@/lib/collab/unsaved';
 import { canCommentSpace, canDeleteInSpace, canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
@@ -252,6 +253,7 @@ export default async function PageView({ params, searchParams }: Props) {
         {
           type: author.type,
           mark: author.type === 'agent' ? tc('agentMark') : initials(name),
+          ...(author.type === 'agent' ? { spoken: tc('agentWord') } : {}),
           text: `${name}, ${when(author.at, { dayOnly: true })}`,
         },
       ];
@@ -261,7 +263,7 @@ export default async function PageView({ params, searchParams }: Props) {
     page.body,
     await renderLabels(),
     {
-      startLines: splitParagraphs(page.body).map((block) => block.startLine),
+      startLines: paragraphsOf(page.body).map((block) => block.startLine),
       openThreads: new Map(
         Object.entries(threadsByBlock).map(([index, ids]) => [Number(index), ids.length]),
       ),
@@ -354,7 +356,12 @@ export default async function PageView({ params, searchParams }: Props) {
 
   // A page-level claim outranks a section claim in the header: it is the
   // stronger statement about who may write to this page right now.
-  const claim = activeClaims.find((entry) => entry.sectionId === null) ?? activeClaims[0] ?? null;
+  // Nobody is told that they themselves are editing: right after a save their own
+  // session is still closing.
+  const others = activeClaims.filter(
+    (entry) => !(isLiveSession(entry.holderLabel) && holderName(entry.holderLabel) === session.name),
+  );
+  const claim = others.find((entry) => entry.sectionId === null) ?? others[0] ?? null;
 
   const tableCount = markdownTables(page.body).length;
 
@@ -376,6 +383,7 @@ export default async function PageView({ params, searchParams }: Props) {
   const mayWrite = !space.archivedAt && canWriteSpace(session, space.id);
   // An archived page is read; what can be done with it is taking it out.
   const canChange = mayWrite && page.archivedAt === null;
+  const unsavedHere = canChange && (await hasUnsavedText(page));
   const canDelete = mayWrite && canDeleteInSpace(session, space.id);
   // What a deletion would break: with subpages, links to those count as well.
   const brokenByDelete = !canDelete ? [] : below === 0 ? backlinks : await listBacklinks(page, { spaceIds: session.spaceIds, subtree: true });
@@ -526,13 +534,13 @@ export default async function PageView({ params, searchParams }: Props) {
               </p>
             ) : null}
             {bylines.size > 0 ? (
-              <p className="flex flex-wrap gap-x-4 gap-y-1" aria-hidden>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
                 <span className="inline-flex items-center gap-2">
-                  <span className="knot knot-user static size-3" />
+                  <span aria-hidden className="knot knot-user static size-3" />
                   {t('knotUser')}
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <span className="knot knot-agent static size-3" />
+                  <span aria-hidden className="knot knot-agent static size-3" />
                   {t('knotAgent')}
                 </span>
               </p>
@@ -548,6 +556,14 @@ export default async function PageView({ params, searchParams }: Props) {
               </div>
             ) : null}
     
+            {unsavedHere ? (
+              <p className="flex flex-wrap gap-x-3 gap-y-1">
+                {t('unsavedHere')}{' '}
+                <Link href={spacePageEditHref(space.key, page.id)} className="tlink">
+                  {t('unsavedOpen')}
+                </Link>
+              </p>
+            ) : null}
             {/* Said above the text, not in the margin: a reader should know that
                 what follows was changed by an agent and that nobody has read the
                 change yet, before they rely on it. */}

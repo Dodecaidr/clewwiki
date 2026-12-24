@@ -53,36 +53,39 @@ export function SpaceAccessForm({
       ) : null}
 
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">{t('accessEveryoneLegend')}</legend>
+        <legend className="mb-2 text-sm font-semibold">{t('accessEveryoneLegend')}</legend>
+        <div className="options">
         {(['editor', 'viewer', 'none'] as const).map((choice) => (
-          <label key={choice} className="flex items-start gap-3 text-sm">
+          <label key={choice} className="option">
             <input
               type="radio"
               name="everyone"
               value={choice}
               checked={rule === choice}
               onChange={() => setRule(choice)}
-              className="mt-0.5 size-4"
+              className="mt-1 size-4 shrink-0"
             />
             <span className="grid gap-0.5">
-              <span>{t(`accessEveryone_${choice}`)}</span>
+              <span className="option-name">{t(`accessEveryone_${choice}`)}</span>
               <span className="text-sm text-muted-foreground">{t(`accessEveryoneHint_${choice}`)}</span>
             </span>
           </label>
         ))}
+        </div>
       </fieldset>
 
       <fieldset className="grid gap-2">
-        <legend className="text-sm font-medium">{t('accessMembersLegend')}</legend>
+        <legend className="text-sm font-semibold">{t('accessMembersLegend')}</legend>
         <p className="text-sm text-muted-foreground">{t('accessMembersHint')}</p>
-        <ul className="grid max-h-96 gap-1 overflow-y-auto border border-border p-2">
+        <ul className="rows border-y border-border [&>li:first-child]:pt-3.5">
           {people.map((person) => (
             <li
               key={person.userId}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 text-sm"
+              className="row !flex-row flex-wrap items-center justify-between"
             >
-              <span className="min-w-40 flex-1 truncate">
-                {person.name} <span className="text-sm text-muted-foreground">{person.email}</span>
+              <span className="min-w-40 flex-1">
+                <span className="row-title block">{person.name}</span>
+                <span className="block break-all text-sm text-muted-foreground">{person.email}</span>
               </span>
               {person.workspaceRole === 'admin' ? (
                 <span className="text-sm text-muted-foreground">{t('accessAdminAlways')}</span>
@@ -91,7 +94,7 @@ export function SpaceAccessForm({
                   name={`member:${person.userId}`}
                   defaultValue={person.workspaceRole === 'viewer' && person.role !== 'none' ? 'viewer' : person.role}
                   aria-label={t('accessRoleOf', { name: person.name })}
-                  className="h-8 w-44 text-sm"
+                  className="w-52 max-sm:w-full"
                 >
                   <option value="none">{t(`accessLikeEveryone_${person.workspaceRole === 'viewer' && rule === 'editor' ? 'viewer' : rule}`)}</option>
                   <option value="viewer">{t('spaceRole_viewer')}</option>
@@ -111,7 +114,7 @@ export function SpaceAccessForm({
       <p className="text-sm text-muted-foreground">{t('accessTokensNote')}</p>
 
       <div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {pending ? tc('loading') : t('accessSave')}
         </Button>
       </div>

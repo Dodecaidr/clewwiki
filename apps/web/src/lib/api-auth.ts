@@ -114,6 +114,11 @@ export interface AuthenticateOptions {
    * is the file; each has a check of its own.
    */
   body?: 'json' | 'image' | 'file';
+  /**
+   * The MCP endpoint counts its requests apart: each tool call is a REST request
+   * of its own, and that one is counted too.
+   */
+  count?: 'rest' | 'mcp';
 }
 
 export async function authenticateRequest(
@@ -122,7 +127,7 @@ export async function authenticateRequest(
 ): Promise<AuthResult> {
   const bearer = extractBearerToken(request.headers.get('authorization'));
   if (bearer !== null) {
-    return authenticateAgent(request, bearer);
+    return authenticateAgent(request, bearer, options.count ?? 'rest');
   }
   return authenticateSession(request, options);
 }
@@ -206,7 +211,7 @@ function rejectionMessage(reason: AgentTokenRejection): string {
   return 'Invalid or expired token';
 }
 
-async function authenticateAgent(request: Request, presented: string): Promise<AuthResult> {
+async function authenticateAgent(request: Request, presented: string, count: 'rest' | 'mcp'): Promise<AuthResult> {
   const route = new URL(request.url).pathname;
   const lookup = await lookupAgentToken(presented);
 
@@ -235,7 +240,12 @@ async function authenticateAgent(request: Request, presented: string): Promise<A
     };
   }
 
-  const decision = getRateLimiter().consume(lookup.record.id);
+  // The envelope of a tool call costs half: the call inside it runs out first,
+  // and its refusal reaches the agent as an answer of the tool, with a time to wait.
+  const decision =
+    count === 'mcp'
+      ? getRateLimiter().consume(`mcp:${lookup.record.id}`, undefined, 0.5)
+      : getRateLimiter().consume(lookup.record.id);
   const rateHeaders: Record<string, string> = {
     'RateLimit-Limit': String(decision.limit),
     'RateLimit-Remaining': String(decision.remaining),

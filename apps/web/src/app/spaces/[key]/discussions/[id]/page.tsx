@@ -177,7 +177,7 @@ export default async function DiscussionThreadPage({ params }: Props) {
           </>
         }
       >
-        <ul className="grid gap-6">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-6">
           {thread.messages.map((message) => (
             <li key={message.id} className="grid grid-cols-[1.375rem_minmax(0,1fr)] gap-x-3 gap-y-1">
               <Mark type={message.authorType} name={message.authorLabel} />

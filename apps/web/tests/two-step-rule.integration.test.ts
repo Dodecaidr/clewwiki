@@ -21,6 +21,11 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined, set: () => undefined, getAll: () => [] }),
 }));
 
+const closed = vi.hoisted(() => [] as Array<[string | null, string]>);
+vi.mock('@/lib/collab/rooms', () => ({
+  disconnectUser: async (workspace: string | null, user: string) => void closed.push([workspace, user]),
+}));
+
 describe.skipIf(!probe.reachable)('an organization that asks for a second step', () => {
   let db: Database;
   let schema: typeof ClewwikiDb;
@@ -72,6 +77,8 @@ describe.skipIf(!probe.reachable)('an organization that asks for a second step',
     expect((await rest(member)).status).toBe(200);
     await enrol(admin.userId, true);
     await setRule(true);
+    // Editors that are open are closed for those it shuts out, and for nobody else.
+    expect(closed).toEqual([[workspaceId, member.userId]]);
     expect((await rest(admin)).status).toBe(200);
   });
 

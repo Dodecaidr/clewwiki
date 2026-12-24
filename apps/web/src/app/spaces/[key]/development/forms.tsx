@@ -109,7 +109,7 @@ export function NewReleaseForm({ spaceKey }: { spaceKey: string }) {
         <Field label={t('dueOn')} htmlFor="release-due">
           <Input id="release-due" name="dueOn" type="date" />
         </Field>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {t('createRelease')}
         </Button>
       </div>

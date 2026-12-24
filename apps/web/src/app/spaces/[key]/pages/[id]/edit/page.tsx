@@ -31,9 +31,12 @@ type Props = { params: Promise<{ key: string; id: string }> };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = await getTranslations('editor');
-  return { title: t('editTitle') };
+  const session = await getSessionContext();
+  const { id } = await params;
+  const page = session && UUID_PATTERN.test(id) ? await findPage(session, id) : null;
+  return { title: page ? t('editOf', { title: page.title }) : t('editTitle') };
 }
 
 export default async function EditPage({ params }: Props) {
@@ -91,7 +94,7 @@ export default async function EditPage({ params }: Props) {
 
   if (heldByOther) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <PageHead title={t('editTitle')} />
         <Alert tone="error">
           {t('claimHeldByOther', {
@@ -126,6 +129,7 @@ export default async function EditPage({ params }: Props) {
   return (
     <div>
       <PresenceHeartbeat pageId={page.id} mode="editing" />
+      <h1 className="sr-only">{t('editOf', { title: page.title })}</h1>
       <PageForm
         mode="edit"
         spaceKey={space.key}

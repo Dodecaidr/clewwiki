@@ -83,10 +83,12 @@ export function FilesPanel({
   if (files.length === 0 && uploads.items.length === 0) {
     return (
       <DropArea onFiles={take} hint={t('dropPage')}>
-        <section id="files" aria-label={tf('heading')} className="flex flex-wrap items-center gap-3 pb-8 text-sm text-muted-foreground">
-          <span>{t('noneOnPage')}</span>
-          <PickFiles label={tf('choose')} onFiles={take} variant="outline" />
-        </section>
+        <Section id="files" title={tf('heading')}>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-muted-foreground">
+            <span>{t('noneOnPage')}</span>
+            <PickFiles label={tf('choose')} onFiles={take} variant="outline" />
+          </div>
+        </Section>
       </DropArea>
     );
   }
@@ -209,8 +211,8 @@ function FileRow({
               destructive
               triggerClass={cn(menuItem, 'text-destructive')}
               label={t('trash')}
-              title={t('trashCount', { count: 1 })}
-              description={t('trashWhat')}
+              title={t('trashOne', { name: file.name })}
+              description={t('trashOneWhat')}
               confirm={t('trash')}
               onConfirm={async () => {
                 const ok = await fetch(`/api/v1/files/${file.fileId}`, { method: 'DELETE', credentials: 'same-origin' }).then(

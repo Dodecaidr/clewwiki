@@ -350,6 +350,9 @@ export async function completePasswordReset(input: { token: string; password: st
     }
     await context.internalAdapter.deleteUserSessions(open.userId);
     await forgetTrustedDevices(open.userId);
+    // An editor left open would go on showing what others type.
+    const { disconnectUser } = await import('../collab/rooms');
+    await disconnectUser(null, open.userId);
   } catch (error) {
     await db.update(passwordResets).set({ usedAt: null }).where(eq(passwordResets.id, open.id));
     console.error('[account] a password reset could not be completed', error);

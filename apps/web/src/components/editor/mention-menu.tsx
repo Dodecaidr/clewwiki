@@ -8,6 +8,9 @@ import { useId, useSyncExternalStore } from 'react';
 
 import { loadMentionable, spaceOfPath } from '@/components/mentions/mentionable';
 import { MentionList } from '@/components/mentions/mention-list';
+import { typingPanel } from '@/components/ui/menu';
+import { cn } from '@/lib/utils';
+import { usePopupAria } from './use-popup-aria';
 import { matchMentionable } from '@/lib/mentions/suggest';
 import type { Mentionable } from '@/lib/mentions/suggest';
 
@@ -104,12 +107,13 @@ const NOTHING = (): null => null;
 export function MentionMenu({ store }: { store: MentionMenuStore }) {
   const id = useId();
   const state = useSyncExternalStore(store.subscribe, store.current, NOTHING);
+  usePopupAria(state?.editor.view.dom ?? null, id, state ? `${id}-${state.index}` : null);
   if (!state) return null;
   const height = 280;
   const top = state.rect.bottom + 6 + height > window.innerHeight ? state.rect.top - 6 : state.rect.bottom + 6;
   return (
     <div
-      className="fixed z-50 w-72 max-w-[calc(100vw-1rem)] border border-border bg-card p-1 text-sm text-card-foreground shadow-lg"
+      className={cn(typingPanel, 'fixed z-50 w-72 max-w-[calc(100vw-1rem)]')}
       style={{
         top,
         left: Math.max(8, Math.min(state.rect.left, window.innerWidth - 296)),

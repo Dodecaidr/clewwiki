@@ -48,13 +48,18 @@ describe('joining a session whose document is still being built', () => {
   let sent: { kind: string; update?: string }[];
   let snapshot: SessionSnapshot | null;
   let provider: SessionProvider;
+  let stale: number;
+  let online: boolean;
 
   beforeEach(() => {
     vi.useFakeTimers();
     sent = [];
     snapshot = null;
+    stale = 0;
+    online = true;
     vi.stubGlobal('EventSource', FakeSource);
     vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      if (!online) throw new TypeError('Failed to fetch');
       sent.push(JSON.parse(init.body) as { kind: string });
       return new Response('{}', { status: 200 });
     });
@@ -63,6 +68,9 @@ describe('joining a session whose document is still being built', () => {
       buildInitialState: () => documentWith('built here'),
       onChange: (next) => {
         snapshot = next;
+      },
+      onStale: () => {
+        stale += 1;
       },
     });
   });
@@ -103,5 +111,90 @@ describe('joining a session whose document is still being built', () => {
       if (message.kind === 'update') Y.applyUpdate(server, Buffer.from(message.update!, 'base64'));
     }
     expect(server.getText('body').toString()).toBe('shared and mine');
+  });
+
+  const written = { ...hello, seed: true, base: { ...hello.base, version: 2, content_hash: 'h2', body: 'newer' } };
+
+  it('does not offer its document for a page that was written while it was away', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    sent = [];
+    FakeSource.last.emit('hello', written);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(stale).toBe(1);
+    expect(sent.filter((message) => message.kind !== 'awareness')).toEqual([]);
+  });
+
+  it('does not merge with a session begun again without it', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    sent = [];
+    FakeSource.last.emit('hello', { ...hello, seeded: true, state: base64(documentWith('built here')) });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(stale).toBe(1);
+    expect(provider.doc.getText('body').toString()).toBe('built here');
+    expect(sent.filter((message) => message.kind !== 'awareness')).toEqual([]);
+  });
+
+  it('hands over what was typed in it before it goes', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    provider.doc.getText('body').insert(0, 'mine, ');
+    await vi.advanceTimersByTimeAsync(500);
+    sent = [];
+    FakeSource.last.emit('hello', written);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(stale).toBe(0);
+    expect(snapshot?.status).toBe('reset');
+    const [aside] = sent.filter((message) => message.kind !== 'awareness');
+    expect(aside).toMatchObject({ kind: 'aside', version: 1 });
+    const kept = new Y.Doc();
+    Y.applyUpdate(kept, Buffer.from(aside!.update!, 'base64'));
+    expect(kept.getText('body').toString()).toBe('mine, built here');
+  });
+
+  it('does not take somebody else’s save for its own text, which never left', async () => {
+    const page = documentWith('page');
+    FakeSource.last.emit('hello', { ...hello, seeded: true, state: base64(page) });
+    online = false;
+    provider.doc.getText('body').insert(0, 'mine ');
+    await vi.advanceTimersByTimeAsync(200);
+    FakeSource.last.emit('saved', { version: 2, content_hash: 'h2', body: 'page', title: 'Page', unsaved: false, by: { name: 'Dana' } });
+    expect(snapshot?.unsaved).toBe(true);
+
+    online = true;
+    FakeSource.last.emit('hello', {
+      ...hello,
+      base: { version: 3, content_hash: 'h3', body: 'other', title: 'Page' },
+      seeded: true,
+      state: base64(documentWith('other')),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.some((message) => message.kind === 'aside')).toBe(true);
+    expect(snapshot?.status).toBe('reset');
+  });
+
+  it('says that a request did not get through, and sends it again', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    online = false;
+    provider.doc.getText('body').insert(0, 'mine, ');
+    expect(await provider.drain()).toBe(false);
+    expect(snapshot?.status).toBe('offline');
+    online = true;
+    sent = [];
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(sent.map((message) => message.kind)).toContain('update');
+    expect(snapshot?.status).toBe('live');
+  });
+
+  it('asks again when a proxy refused the stream', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    const first = FakeSource.last;
+    first.readyState = FakeSource.CLOSED;
+    first.onerror?.();
+    expect(snapshot?.status).toBe('offline');
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(FakeSource.last).not.toBe(first);
   });
 });

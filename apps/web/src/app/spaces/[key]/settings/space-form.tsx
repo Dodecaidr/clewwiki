@@ -7,8 +7,7 @@ import { updateSpaceAction } from '@/app/spaces/actions';
 import type { SpaceFormState } from '@/app/spaces/actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Label, Select } from '@/components/ui/field';
-import { cn } from '@/lib/utils';
+import { Field, Input, Select } from '@/components/ui/field';
 
 const initialState: SpaceFormState = {};
 
@@ -54,17 +53,15 @@ export function SpaceDetailsForm({
         <Input id="space-icon" name="icon" maxLength={16} className="w-24" defaultValue={initial.icon} />
       </Field>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor="space-description">{t('description')}</Label>
+      <Field label={t('description')} htmlFor="space-description" hint={t('descriptionHint')}>
         <textarea
           id="space-description"
           name="description"
           maxLength={2000}
           defaultValue={initial.description}
-          className={cn('min-h-28 w-full border border-input bg-card p-3 text-sm')}
+          className={'field min-h-28 w-full px-3 py-2.5 text-base'}
         />
-        <p className="text-sm text-muted-foreground">{t('descriptionHint')}</p>
-      </div>
+      </Field>
 
       <Field label={t('homePage')} htmlFor="space-home" hint={t('homePageHint')}>
         <Select id="space-home" name="homePageId" defaultValue={initial.homePageId}>
@@ -78,7 +75,7 @@ export function SpaceDetailsForm({
       </Field>
 
       <div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending}>
           {pending ? tc('loading') : t('save')}
         </Button>
       </div>

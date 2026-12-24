@@ -2,6 +2,7 @@
 
 import { useActionState, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import type { KeyboardEvent } from 'react';
 
 import { MentionTextarea } from '@/components/mentions/mention-textarea';
 import { openCommentAction } from '@/app/spaces/comment-actions';
@@ -15,6 +16,8 @@ interface Row {
   top: number;
   /** Where the paragraph ends, so the button stands by it and not at the far edge. */
   left: number;
+  /** How the paragraph begins, for whoever hears the buttons and does not see them. */
+  words: string;
 }
 
 interface Composing {
@@ -25,6 +28,13 @@ interface Composing {
 }
 
 const initialState: CommentFormState = {};
+
+function startOf(element: HTMLElement): string {
+  const words = (element.textContent ?? '').slice(0, 200);
+  // A paragraph may be a picture and nothing else.
+  const text = (words.trim() === '' ? (element.querySelector('img')?.alt ?? '') : words).replace(/\s+/g, ' ').trim();
+  return text.length > 50 ? `${text.slice(0, 49)}…` : text;
+}
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -68,6 +78,7 @@ export function CommentableBody({
   const wrapper = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [hovered, setHovered] = useState<number | null>(null);
+  const [stop, setStop] = useState<number | null>(null);
   const [draft, setComposing] = useState<Composing | null>(null);
   const [state, action, pending] = useActionState(openCommentAction, initialState);
   // Closed by the post succeeding, derived rather than set from an effect.
@@ -80,7 +91,7 @@ export function CommentableBody({
     setRows(
       Array.from(root.querySelectorAll<HTMLElement>('[data-block]')).map((element) => {
         const box = element.getBoundingClientRect();
-        return { index: Number(element.dataset.block), top: box.top - origin.top, left: Math.min(box.right + 8, origin.right - 26) - origin.left };
+        return { index: Number(element.dataset.block), top: box.top - origin.top, left: Math.min(box.right + 8, origin.right - 26) - origin.left, words: startOf(element) };
       }),
     );
   }, []);
@@ -119,6 +130,29 @@ export function CommentableBody({
     });
   };
 
+  /** Closes the form and goes back to the button it was opened with. */
+  const stopComposing = (index: number) => {
+    setComposing(null);
+    wrapper.current?.querySelector<HTMLElement>(`[data-comments-of="${index}"]`)?.focus();
+  };
+
+  // Once it is posted the form is gone: back to the paragraph it was about.
+  const posted = draft && !composing ? draft.index : null;
+  useEffect(() => {
+    if (posted !== null) wrapper.current?.querySelector<HTMLElement>(`[data-comments-of="${posted}"]`)?.focus();
+  }, [posted, state.savedAt]);
+
+  const tabStop = rows.some((row) => row.index === stop) ? stop : rows[0]?.index;
+  const walk = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0) return;
+    const buttons = [...event.currentTarget.querySelectorAll('button')];
+    const next = buttons[buttons.indexOf(event.target as HTMLButtonElement) + step];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
+
   return (
     <div
       ref={wrapper}
@@ -127,8 +161,11 @@ export function CommentableBody({
       onMouseLeave={() => setHovered(null)}
     >
       <PageBody html={html} />
+      <p role="status" className="sr-only">
+        {posted === null ? '' : t('posted')}
+      </p>
 
-      <div className="absolute left-0 top-0 h-0 w-0" aria-label={t('gutterLabel')} role="group">
+      <div className="absolute left-0 top-0 h-0 w-0" aria-label={t('gutterLabel')} role="group" onKeyDown={walk}>
         {rows.map((row) => {
           const threads = threadsByBlock[String(row.index)] ?? [];
           const visible = threads.length > 0 || hovered === row.index || composing?.index === row.index;
@@ -136,11 +173,12 @@ export function CommentableBody({
             <button
               key={row.index}
               type="button"
+              data-comments-of={row.index}
               style={{ top: row.top, left: row.left }}
-              // Only paragraphs that carry comments are tab stops: a page has
-              // hundreds of paragraphs, and a keyboard user comments on the
-              // page from the form below, quoting what they mean.
-              tabIndex={threads.length > 0 ? 0 : -1}
+              // A page has hundreds of paragraphs, so together they are one
+              // stop of the Tab key and the arrows go between them.
+              tabIndex={row.index === tabStop ? 0 : -1}
+              onFocus={() => setStop(row.index)}
               onMouseEnter={() => setHovered(row.index)}
               onClick={() =>
                 threads.length > 0
@@ -148,7 +186,11 @@ export function CommentableBody({
                   : startComposing(row.index)
               }
               aria-label={
-                threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')
+                threads.length > 0
+                  ? t('gutterOpenThreadsOf', { count: threads.length, words: row.words })
+                  : row.words === ''
+                    ? t('gutterAdd')
+                    : t('gutterAddTo', { words: row.words })
               }
               title={threads.length > 0 ? t('gutterOpenThreads', { count: threads.length }) : t('gutterAdd')}
               className={`absolute flex h-6 min-w-6 items-center justify-center border px-1 text-sm tabular-nums transition-opacity focus-visible:opacity-100 motion-reduce:transition-none ${
@@ -167,6 +209,11 @@ export function CommentableBody({
         <form
           action={action}
           aria-label={t('composeLabel')}
+          onKeyDown={(event) => {
+            // The list of names takes the key first; words already written are not thrown away by it.
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if (new FormData(event.currentTarget).get('body') === '') stopComposing(composing.index);
+          }}
           className="fixed inset-x-4 bottom-4 z-20 mx-auto grid max-w-xl gap-3 border-2 border-foreground bg-background p-5"
         >
           <input type="hidden" name="pageId" value={pageId} />
@@ -195,7 +242,7 @@ export function CommentableBody({
             <Button type="submit" size="sm" disabled={pending}>
               {pending ? tc('loading') : t('submit')}
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setComposing(null)}>
+            <Button type="button" size="sm" variant="outline" onClick={() => stopComposing(composing.index)}>
               {tc('cancel')}
             </Button>
           </div>
