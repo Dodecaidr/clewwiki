@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SignIn } from '@/components/sign-in';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { readRegistrationMode } from '@/lib/orgs/access';
 import { getSignedInUser } from '@/lib/session';
 import { getMembership, getWorkspaceBySlug, hasAnyUser } from '@/lib/workspace';
@@ -29,6 +30,8 @@ export default async function RegisterPage({ params }: { params: Promise<{ slug:
   if (!workspace || readRegistrationMode(workspace) !== 'approval') notFound();
 
   const user = await getSignedInUser();
+  // The form makes an account with a password, and there is no use for one.
+  if (!user && !passwordSignInAllowed()) redirect(`/login?org=${workspace.slug}`);
   if (user && (await getMembership(user.id, workspace.id))) redirect(`/o/${workspace.slug}`);
   const t = await getTranslations('register');
 

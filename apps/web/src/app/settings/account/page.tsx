@@ -6,12 +6,17 @@ import type { Metadata } from 'next';
 import { PageHead } from '@/components/page-head';
 import { Alert } from '@/components/ui/card';
 import { Section } from '@/components/ui/section';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { loginHref } from '@/lib/login-href';
+import { digestEnabled } from '@/lib/mail/digest';
+import { readDigestHour } from '@/lib/mail/digest-hour';
+import { mailConfigured } from '@/lib/mail/settings';
 import { getSessionContext } from '@/lib/session';
 
+import { isEmailVerified } from '@/lib/members/verified';
 import { getTwoStepState } from '@/lib/members/two-factor';
 
-import { NameForm, PasswordForm } from './account-forms';
+import { MailForm, NameForm, PasswordForm } from './account-forms';
 import { TwoStepManage, TwoStepSetup } from './two-step';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +34,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const t = await getTranslations('account');
   const tm = await getTranslations('members');
   const twoStep = await getTwoStepState(session.userId);
+  const mail = mailConfigured() && readDigestHour() !== null;
   const { twostep } = await searchParams;
 
   return (
@@ -43,35 +49,49 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <NameForm name={session.name} />
       </Section>
 
-      <Section title={t('passwordHeading')} note={<p>{t('passwordIntro')}</p>}>
-        <div className="grid gap-4">
-          {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
-          <PasswordForm email={session.email} />
-        </div>
-      </Section>
+      {passwordSignInAllowed() ? (
+        <>
+          <Section title={t('passwordHeading')} note={<p>{t('passwordIntro')}</p>}>
+            <div className="grid gap-4">
+              {(await searchParams).password === 'changed' ? <Alert tone="info">{t('passwordSaved')}</Alert> : null}
+              <PasswordForm email={session.email} />
+            </div>
+          </Section>
 
-      <Section
-        id="two-step"
-        title={t('twoStepHeading')}
-        note={
-          <>
-            <p>{t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}</p>
+          <Section
+            id="two-step"
+            title={t('twoStepHeading')}
+            note={
+              <>
+                <p>{t(twoStep.enabled ? 'twoStepOn' : twoStep.hasPassword ? 'twoStepIntro' : 'twoStepNoPassword')}</p>
+                {twoStep.hasPassword ? (
+                  <Link href="/guide#two-step" className="tlink">
+                    {t('twoStepGuide')}
+                  </Link>
+                ) : null}
+              </>
+            }
+          >
             {twoStep.hasPassword ? (
-              <Link href="/guide#two-step" className="tlink">
-                {t('twoStepGuide')}
-              </Link>
+              <div className="grid gap-4">
+                {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
+                {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
+                {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
+              </div>
             ) : null}
-          </>
-        }
-      >
-        {twoStep.hasPassword ? (
-          <div className="grid gap-4">
-            {twostep === 'on' && twoStep.enabled ? <Alert tone="success">{t('twoStepSaved')}</Alert> : null}
-            {twostep === 'off' && !twoStep.enabled ? <Alert tone="info">{t('twoStepStopped')}</Alert> : null}
-            {twoStep.enabled ? <TwoStepManage email={session.email} /> : <TwoStepSetup email={session.email} />}
-          </div>
-        ) : null}
-      </Section>
+          </Section>
+        </>
+      ) : null}
+
+      {mail ? (
+        <Section id="mail" title={t('mailHeading')} note={<p>{t('mailIntro')}</p>}>
+          {(await isEmailVerified(session.userId)) ? (
+            <MailForm enabled={await digestEnabled(session.userId)} email={session.email} />
+          ) : (
+            <p className="[overflow-wrap:anywhere]">{t('mailUnverified', { email: session.email })}</p>
+          )}
+        </Section>
+      ) : null}
     </div>
   );
 }

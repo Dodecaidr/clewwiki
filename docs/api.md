@@ -39,7 +39,7 @@
 | `PUT /api/v1/spaces/{key}/members` | session that runs the space | — | Replace the member list, whole: `{ "members": [{ "user_id", "role" }] }` with `admin`, `editor` or `viewer`, or `{ "user_ids": [...] }`, which keeps the roles people have and makes newcomers editors. Only people of this workspace; an id from anywhere else is `400 validation` naming it, rather than dropped. Does not restrict the space — `PATCH /api/v1/spaces/{key}` with `restricted: true` does. |
 | `GET /api/v1/pages` | session or token | `pages:read` | The page tree, without bodies. Takes `space`, `parent_id`, `path` (needs `space`), `kind`, `depth`; without `space`, the top of every space. |
 | `POST /api/v1/pages` | session or token | `pages:write` | Create a page. Requires `space`. An invalid ` ```chart ` or ` ```mermaid ` block in the body is `400 validation` with `block_index`, `line` and `errors`. |
-| `GET /api/v1/pages/{id}` | session or token | `pages:read` | One page with its body, content hash and linked counterpart. `unreviewed` is `true` while it carries changes by an agent that no person has reviewed. |
+| `GET /api/v1/pages/{id}` | session or token | `pages:read` | One page with its body, content hash and linked counterpart. `unreviewed` is `true` while it carries changes by an agent that no person has reviewed. `confirmed_at` is when a person marked this version as still right, or `null`. |
 | `PATCH /api/v1/pages/{id}` | session or token | `pages:write` | Update or move a page under a claim. Requires `claim_id` and `base_content_hash`. Writes a revision and bumps the version. An optional `note` (up to 300 characters) says what changed and is shown in the history. `409 conflict` with `path_taken` when another page is already at the new path. A changed body is held to the same chart and diagram validation as a new page. |
 | `POST /api/v1/spaces/{key}/releases` | session or token | `pages:write` | Plan a release: `name`, optional `due_on` (`YYYY-MM-DD`) and `notes`. |
 | `PATCH /api/v1/releases/{id}` | session or token | `pages:write` | Change `name`, `due_on` or `notes`. A token may change the notes only, others are `403`. After shipping only the notes change. |
@@ -80,6 +80,7 @@
 | `DELETE /api/v1/watches` | session or token | `pages:read` | Stop watching the same body. |
 | `POST /api/v1/pages/{id}/move` | session or token | `pages:write` + `pages:delete` | Move a page and everything below it to another space: `space`, and `parent_id` or `parent_path` in it (neither means top level). The caller must see both spaces. Content, versions, comments and pending reviews are untouched; a pair that would span two spaces is unpaired and listed in `unlinked_page_ids`. `409 conflict` while another actor holds a live claim in the subtree, when the target has a page at one of the paths or is archived, and while the source space uses one of the pages as its home, rules or decisions page. A move inside a space is `POST /api/v1/pages/{id}/place`, or a `PATCH` with `parent_id` or `path`. |
 | `POST /api/v1/pages/{id}/restore` | session | — | Take a page out of the trash with everything deleted with it. For whoever runs the space, or a writer who deleted it themselves. `409 conflict` with `details.reason`: `path_taken`, `parent_deleted`, `parent_moved` or `parent_archived`; `{"relocate": true}` restores it at the top of the space instead. |
+| `GET /api/v1/pages/{id}/backlinks` | session or token | `pages:read` | The pages whose text links to this one or to its files, up to 200, as `backlinks`. `subtree=true` asks about the page with everything below it, leaving out links from inside: what a deletion would break. Pages in spaces the caller cannot see are not listed. |
 | `GET /api/v1/pages/{id}/tree` | session or token | `pages:read` | The subtree rooted at a page, nested. |
 | `GET /api/v1/pages/{id}/collab` | session | — | Join the page's live editing session and stream it as server-sent events: `hello` (the document so far, who is present, whether the session holds the page), `update`, `awareness`, `participants`, `saved`, `status`, `reset`. Takes `client` (a UUID for this connection) and `y` (the Yjs client id). `403 forbidden` for any agent token; `409 conflict` when the session or the instance is full. |
 | `POST /api/v1/pages/{id}/collab` | session | — | What a browser in the session sends, as JSON with a `kind`: `update`, `seed`, `awareness`, `resume` or `save` (`body`, `state_vector`, optional `title`, `summary` and `autosave`: a save made by a timer is recorded under whoever typed last). Only from a connection that joined, as the person who joined — `404` otherwise. `409 conflict` while somebody else holds the page; `403` for a cursor that is not the sender's own. |
@@ -88,7 +89,7 @@
 | `POST /api/v1/pages/{id}/versions/{version}/restore` | session | — | Write the title, summary and body of an earlier version as a new version. Takes `current_version`, the newest version you saw. The page keeps its place in the tree. `403 forbidden` for any agent token: read the version and write its body under a claim instead. `409 stale_base` when the page has changed since, `409 conflict` while somebody else holds it, `400 validation` for the current version. |
 | `GET /api/v1/pages/{id}/diff` | session or token | `pages:read` | The difference between two versions as hunks of numbered lines, with changed words marked inside rewritten lines. Takes `from` (0 means "before the page existed"), `to` (defaults to the current version) and `context` (0–50, default 3). `moved` gives the page's old and new path when it was moved between them. `coarse: true` when the versions are too far apart for a minimal diff. |
 | `GET /api/v1/pages/{id}/review` | session or token | `pages:read` | Where a page stands with its reviewers: `baseline_version`, `pending`, the pending agent revisions, and the decisions recorded so far with their notes. |
-| `POST /api/v1/pages/{id}/review` | session | — | Record a decision: `decision` (`accept` or `revert`), `version` (the version you looked at) and an optional `note`. `403 forbidden` for any agent token. `409 stale_base` when the page has changed since, `409 conflict` when nothing is pending, when there is no baseline to revert to, or when somebody holds a claim on the page. |
+| `POST /api/v1/pages/{id}/review` | session | — | Record a decision: `decision` (`accept`, `revert`, or `decline` for a page an agent created, which moves it to the trash, takes `pages:delete` and needs a `note`), `version` (the version you looked at) and an optional `note`. `403 forbidden` for any agent token. `409 stale_base` when the page has changed since, `409 conflict` when nothing is pending, when there is no baseline to revert to, or when somebody holds a claim on the page. |
 | `GET /api/v1/spaces/{key}/reviews` | session or token | `pages:read` | The pages of a space with agent changes no person has looked at, most recently changed first, one entry per page with `revision_count`, `authors`, `lines_added` and `lines_removed`. |
 | `GET /api/v1/spaces/{key}/changes` | session or token | `pages:read` | The change feed: every revision in the space, newest first, with its author and `review_status`. Takes `limit`, `author` (`user`, `agent`) and `before` — pass back `next_before` to page. |
 | `GET /api/v1/pages/{id}/comments` | session or token | `pages:read` | The comment threads of a page with their replies. Takes `status` (`open`, `resolved`, `all`). Each thread's `anchor.state` says where it points now: `current` with `line_start`/`line_end`, `outdated`, or `page`. |
@@ -98,6 +99,9 @@
 | `DELETE /api/v1/comments/{id}` | session or token | `pages:write` | Remove a comment, and its replies if it opens a thread. Its author or a workspace administrator. |
 | `GET /api/v1/spaces/{key}/comments` | session or token | `pages:read` | The comment threads of a space, newest first, each with its page. Takes `status` (default `open`) and `limit`. |
 | `POST /api/v1/pages/{id}/link` | session or token | `pages:write` | Pair a technical page with a human one of the same space, or unpair them. |
+| `GET /api/v1/pages/{id}/sections` | session or token | `pages:read` | The headings of a page with the name, level and size of each section, without the text. |
+| `GET /api/v1/pages/{id}/sections/{section}` | session or token | `pages:read` | One section, from its heading to the next of the same level, with its own `section_hash`. `404` lists the names there are. |
+| `PATCH /api/v1/pages/{id}/sections/{section}` | session or token | `pages:write` | Replace one section: `claim_id` (a claim on the page or on this section), `base_section_hash`, `body` from the heading on, optional `note`. `stale_base` only when this section has changed. An empty `body` removes it. |
 | `POST /api/v1/pages/{id}/claims` | session or token | `pages:write` | Take a claim on the page, or on a section of it. `201` when granted, `200` with `extended: true` when it extends a lease the caller already held, `409` when someone else holds it. |
 | `GET /api/v1/pages/{id}/claims` | session or token | `pages:read` | The live claims on one page. |
 | `PATCH /api/v1/claims/{claimId}` | session or token | `pages:write` | Heartbeat: extends a lease the caller holds. |
@@ -109,9 +113,10 @@
 | `GET /api/v1/pages/{id}/anchors` | session or token | `pages:read` | The anchors on one page, plus the space's `fallback_share`. |
 | `GET /api/v1/pages/{id}/anchors/check` | session or token | `pages:read` | The anchor states the last check stored, without touching the repository. |
 | `POST /api/v1/pages/{id}/anchors/check` | session or token | `pages:write` | Recompute every anchor on the page against the repository, within a read budget. Takes `ref`. |
+| `POST /api/v1/spaces/{key}/anchors/check` | session or token | `pages:write` | Check every anchor of the space against the repository in one request. Takes `ref`, and `store: false` to answer without saving the states. `ok` is `true` only when the check finished and every anchor is `fresh`; `problems` lists the others with `page_title` and `page_url`. |
 | `POST /api/v1/anchors/{anchorId}/confirm` | session or token | `pages:write` | Clear a flag after review, re-baselining the anchor onto what is there now. |
 | `DELETE /api/v1/anchors/{anchorId}` | session or token | `pages:write` | Remove an anchor. |
-| `GET /api/v1/audit` | admin session or token | `audit:read` | The audit log, newest first. Takes `action`, `target`, `since`, `limit`. Refused to a token limited to some spaces. |
+| `GET /api/v1/audit` | admin session or token | `audit:read` | The audit log, newest first. Takes `action`, `target`, `since`, `until`, `actor_type`, `actor_id`, `limit`, and `group`: `main` leaves out page locks and single requests, others are one kind of event such as `signin`, `people`, `tokens` or `pages`. `before` with the id of the last entry gives the next ones. `format=csv` downloads everything that matches, up to 100 000 rows, and is recorded as `audit.exported`. Refused to a token limited to some spaces. |
 | `GET /api/v1/search` | session or token | `pages:read` | Full-text search. Takes `q`, `space`, `limit`, `kind`; without `space`, every unarchived space the caller can see. Archived pages are left out unless `archived=true`. `partial` is `true` when no page has every word: the results then have some of them, or words spelled alike. `unreviewed` on a result says an agent changed the page and no person has reviewed it. `files` lists the files whose name has every word. |
 | `GET /api/v1/export/{id}` | session or token | `pages:read` | Export a page. Takes `format=md` or `format=html`. |
 
@@ -137,7 +142,7 @@ when there is more than one. Errors share one envelope:
 
 The codes are `validation`, `not_found`, `conflict`, `stale_base`,
 `forbidden`, `insufficient_scope`, `unauthenticated`, `invalid_token`,
-`rate_limited` and `repository_unavailable`. A `repository_unavailable` carries
+`rate_limited`, `two_step_required` and `repository_unavailable`. A `repository_unavailable` carries
 a fixed message only; git's own output, which the remote server writes, goes to
 the server log. On the write path they mean
 particular things: `conflict` is
@@ -146,3 +151,47 @@ been released", `forbidden` is "that claim belongs to someone else", and
 `stale_base` is "the page moved under you". `repository_unavailable` is a `502`:
 the space's source repository could not be reached or read, which is this
 instance's dependency failing rather than anything wrong with the request.
+
+## Webhooks
+
+A space can send its news to one `https` address, set under **Settings → News in
+a chat**. At most once a minute it gets a `POST` with everything since the last
+one:
+
+```json
+{
+  "text": "Payments\nAda Lovelace: changed the page “Refunds”\nhttps://wiki.example.com/spaces/PAY/pages/…",
+  "space": { "key": "PAY", "name": "Payments" },
+  "events": [
+    {
+      "event": "page.updated",
+      "at": "2026-12-24T10:15:00.000Z",
+      "by": { "type": "user", "name": "Ada Lovelace" },
+      "title": "Refunds",
+      "url": "https://wiki.example.com/spaces/PAY/pages/…"
+    }
+  ]
+}
+```
+
+`text` is what a chat shows, in the language of whoever set it up; a program reads
+`events`. The events are `page.created`, `page.updated`, `page.archived`,
+`page.unarchived`, `page.deleted`, `page.restored`, `page.moved_to_space`,
+`page.review_accepted`, `page.review_reverted`, `page.review_declined`,
+`comment.opened`, `comment.replied`, `discussion.opened`, `discussion.resolved`
+and `release.shipped`. Several saves of one page by one author are one event, at
+the time of the last. One message carries up to 200 changes.
+
+Any `2xx` counts as received; redirects are not followed. Otherwise the same news
+is sent again after five minutes, for up to a day back, so a program may see an
+event twice.
+
+`X-Clewwiki-Signature` is `sha256=` and the hex HMAC-SHA256 of the
+`X-Clewwiki-Timestamp` header, a dot and the raw body, with the signing key shown
+when the address was saved:
+
+```js
+const expected = createHmac('sha256', key).update(`${timestamp}.${rawBody}`).digest('hex');
+```
+
+Compare in constant time, and refuse a timestamp more than a few minutes old.

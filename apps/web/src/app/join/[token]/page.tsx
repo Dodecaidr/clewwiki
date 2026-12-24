@@ -7,6 +7,8 @@ import type { Metadata } from 'next';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { SignIn } from '@/components/sign-in';
+import { oidcProvider } from '@/lib/auth';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { getDatabase } from '@/lib/db';
 import { findOpenInvitation } from '@/lib/members/service';
 import { getSignedInUser } from '@/lib/session';
@@ -71,7 +73,7 @@ export default async function JoinPage({
                 </Link>
               </p>
             ) : (
-              <JoinForm token={token} email={invitation.email} />
+              <JoinForm token={token} email={invitation.email} sso={passwordSignInAllowed() ? null : (oidcProvider()?.name ?? null)} />
             )}
           </div>
         </SignIn>

@@ -8,6 +8,7 @@ import { createPasswordReset } from '@/lib/members/account';
 import { removeTwoStep } from '@/lib/members/two-factor';
 import { MemberError, changeMemberRole, createInvitation, removeMember, revokeInvitation } from '@/lib/members/service';
 import type { MemberErrorCode } from '@/lib/members/service';
+import { setTwoStepRule } from '@/lib/members/two-step-rule';
 import { getSessionContext } from '@/lib/session';
 
 export interface MembersFormState {
@@ -136,6 +137,21 @@ export async function createResetLinkAction(_previous: MembersFormState, formDat
       userId: userId.data,
     });
     return { resetLink: `${getAuthBaseUrl().replace(/\/+$/, '')}/reset/${token}` };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Whether everybody who signs in with a password must have a second step. */
+export async function setTwoStepRuleAction(_previous: MembersFormState, formData: FormData): Promise<MembersFormState> {
+  const session = await requireAdmin();
+  if (!session) return { error: 'forbidden' };
+  const required = z.enum(['on', 'off']).safeParse(formData.get('required'));
+  if (!required.success) return { error: 'generic' };
+  try {
+    await setTwoStepRule({ workspaceId: session.workspace.id, adminId: session.userId, required: required.data === 'on' });
+    revalidatePath('/settings/members');
+    return {};
   } catch (error) {
     return failure(error);
   }

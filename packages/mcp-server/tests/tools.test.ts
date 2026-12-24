@@ -175,6 +175,27 @@ describe('tool surface', () => {
     ]);
   });
 
+  it('reads and writes one section of a page', async () => {
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)} ${init?.body ? String(init.body) : ''}`.trim());
+      return jsonResponse(200, {});
+    }) as unknown as FetchLike;
+    const page_id = '00000000-0000-4000-8000-000000000001';
+    const claim_id = '00000000-0000-4000-8000-000000000002';
+    const base = { page_id, claim_id, base_content_hash: 'h', section: 'возвраты', body: '## Возвраты' };
+    await tool('wiki.get_page').run(clientWith(fetchMock), { page_id, outline: true });
+    await tool('wiki.get_page').run(clientWith(fetchMock), { page_id, section: 'refunds' });
+    await tool('wiki.write_page').run(clientWith(fetchMock), base);
+    const path = `https://wiki.example.com/api/v1/pages/${page_id}/sections`;
+    expect(calls).toEqual([
+      `GET ${path}`,
+      `GET ${path}/refunds`,
+      `PATCH ${path}/${encodeURIComponent('возвраты')} {"claim_id":"${claim_id}","base_section_hash":"h","body":"## Возвраты"}`,
+    ]);
+    await expect(tool('wiki.write_page').run(clientWith(fetchMock), { ...base, title: 'x' })).rejects.toThrow('without section');
+  });
+
   it('reads tracker issues through the wiki, never from the tracker directly', async () => {
     const seen: string[] = [];
     const fetchMock = vi.fn(async (input: unknown) => {

@@ -145,6 +145,8 @@ export interface WorkspaceSettings {
    * `off` means joining is by invitation only.
    */
   registration?: 'off' | 'approval';
+  /** Members who sign in with a password must have a second step. */
+  require_two_step?: boolean;
   /** Issue trackers whose keys are linked in pages and whose issues agents can read. */
   trackers?: TrackerSettings[];
 }
@@ -578,6 +580,13 @@ export const spaces = pgTable(
 );
 
 /**
+ * The ids of the pages a text links to. An SQL function made by migration 0036,
+ * so that "who links here" is an index lookup kept current by PostgreSQL itself,
+ * whichever path wrote the text.
+ */
+export const pageLinkIds = (body: AnyPgColumn) => sql<string[]>`page_link_ids(${body})`;
+
+/**
  * Wiki pages.
  *
  * The tree is stored twice on purpose: `parent_id` is the edge a move has to
@@ -646,6 +655,9 @@ export const pages = pgTable(
      * read and is left out of the tree, of lists and of search.
      */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** When a person last said the page was still right, and who. It holds until the next version. */
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    confirmedById: text('confirmed_by_id'),
     /**
      * Its place among the pages with the same parent, once somebody arranged
      * them by hand. Pages without one come after, by path.
@@ -660,6 +672,7 @@ export const pages = pgTable(
     index('pages_space_path_idx').on(table.spaceId, table.path),
     index('pages_workspace_updated_idx').on(table.workspaceId, table.updatedAt),
     index('pages_search_idx').using('gin', table.searchVector),
+    index('pages_links_idx').using('gin', sql`page_link_ids(${table.body})`),
   ],
 );
 
@@ -1878,6 +1891,53 @@ export const inboxMarks = pgTable(
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.actorType, table.actorId] })],
 );
+
+/**
+ * Where a space's news goes: one address per space, a chat's incoming webhook or
+ * a program of the team's own.
+ *
+ * Nothing is queued. The audit log already has a row for everything that
+ * happened, written in the same transaction as the change; `sentUntil` is how far
+ * into it the address has been told, and stays put while the address is down.
+ */
+export const spaceWebhooks = pgTable('space_webhooks', {
+  spaceId: uuid('space_id')
+    .primaryKey()
+    .references((): AnyPgColumn => spaces.id, { onDelete: 'cascade' }),
+  /** Encrypted: whoever has a chat's webhook address can write to the chat. */
+  urlSealed: text('url_sealed').notNull(),
+  /** Shown instead of the address. */
+  host: text('host').notNull(),
+  /** Encrypted key the messages are signed with. */
+  secretSealed: text('secret_sealed').notNull(),
+  /** Which kinds of news; see `lib/webhooks/events`. */
+  topics: text('topics').array().notNull(),
+  /** The language of the sentences, that of whoever set it up. */
+  locale: text('locale').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  sentUntil: timestamp('sent_until', { withTimezone: true }).notNull(),
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  failingSince: timestamp('failing_since', { withTimezone: true }),
+  /** A short reason, never the answer's body. */
+  lastError: text('last_error'),
+});
+
+/**
+ * The daily message about what waits for a person, where the instance sends mail.
+ * No row means nothing was sent or decided yet, and the message is on.
+ */
+export const mailDigests = pgTable('mail_digests', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  /** The language the person last read the interface in: there is no browser to ask when the message goes out. */
+  locale: text('locale'),
+  /** When this day's message was taken on, by whichever replica got there first. */
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  /** Everything up to here has been told, or there was nothing to tell. A failed message leaves it where it was. */
+  coveredUntil: timestamp('covered_until', { withTimezone: true }),
+});
 
 /**
  * Who may see a restricted space.

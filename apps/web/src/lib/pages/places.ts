@@ -21,7 +21,7 @@ import type { PageActor, PageRecord } from './service';
  * siblings, the archive and the trash.
  */
 
-const below = (page: { spaceId: string; id: string; path: string }): SQL =>
+export const below = (page: { spaceId: string; id: string; path: string }): SQL =>
   sql`(${pages.spaceId} = ${page.spaceId} and (${pages.id} = ${page.id} or ${pages.path} like ${likePrefixPattern(page.path)} escape '\\'))`;
 
 export interface PlacePageInput {

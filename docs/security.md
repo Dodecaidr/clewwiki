@@ -364,6 +364,13 @@ partly in place, the gap is named rather than implied away.
   `account.password_changed`, `account.renamed`, `password_reset.created`,
   `password_reset.requested` and `password_reset.completed` — never with a
   password in the row.
+- **Webhooks of spaces.** Set by whoever runs the space. Requests go only to
+  `https` and public addresses, or hosts the operator listed in
+  `WEBHOOK_PRIVATE_HOSTS`; the address is checked where the connection is made, and
+  redirects are not followed. The webhook's address and signing key are encrypted
+  with `BETTER_AUTH_SECRET`, and the interface shows the host alone. Messages carry
+  titles, names and links, never page text. Audited as `space.webhook_set` and
+  `space.webhook_removed`.
 - **Two-step sign-in.** Optional, per account: a six-digit code (TOTP) after the
   password, or one of ten backup codes that work once each. A right password then
   creates no session, only a signed cookie that lives for ten minutes. One
@@ -375,7 +382,10 @@ partly in place, the gap is named rather than implied away.
   password changes. A password reset does not switch the second step off, so
   access to somebody's mailbox is not enough. An administrator can switch it off
   for a member under the same rule as for a reset link, and `clewwiki disable-2fa`
-  does it on the server. Single sign-on is not asked for a code. Agent tokens are
+  does it on the server. An organization can
+  require the second step from every member with a password: until it is set up,
+  pages, actions and REST refuse the session (`two_step_required`), whenever it
+  was opened. Audited as `workspace.two_step_rule_changed`. Single sign-on is not asked for a code. Agent tokens are
   a separate credential and are not affected. Audited as `two_factor.enabled`,
   `two_factor.disabled`, `two_factor.codes_renewed`, `two_factor.removed` and
   `auth.code_failed`: somebody had the password and not the code.

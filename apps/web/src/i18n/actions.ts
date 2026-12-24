@@ -2,6 +2,9 @@
 
 import { cookies } from 'next/headers';
 
+import { rememberMailLocale } from '@/lib/mail/digest';
+import { getSignedInUser } from '@/lib/session';
+
 import { LOCALE_COOKIE, isLocale } from './locale';
 
 /**
@@ -19,4 +22,6 @@ export async function setLocaleAction(locale: string): Promise<void> {
     sameSite: 'lax',
     httpOnly: true,
   });
+  const user = await getSignedInUser();
+  if (user) await rememberMailLocale(user.id, locale);
 }

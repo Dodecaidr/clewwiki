@@ -24,8 +24,18 @@ import { getDatabase } from '../db';
  * without this, single sign-on would refuse every member the administrator
  * invited, which is everybody.
  *
- * Nothing else in the product reads this column.
+ * Besides that, the daily message goes to verified addresses only: somebody who
+ * asked to join typed an address nobody has vouched for.
  */
 export async function markEmailVerified(userId: string): Promise<void> {
   await getDatabase().update(users).set({ emailVerified: true }).where(eq(users.id, userId));
+}
+
+export async function isEmailVerified(userId: string): Promise<boolean> {
+  const [row] = await getDatabase()
+    .select({ verified: users.emailVerified })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.verified ?? false;
 }

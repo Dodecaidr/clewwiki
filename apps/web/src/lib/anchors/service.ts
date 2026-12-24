@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, isNull, asc, eq, ne, sql } from 'drizzle-orm';
 import { anchors, pages, spaces } from '@clewwiki/db';
 import type { ActorKind, AnchorStateValue, SpaceSettings } from '@clewwiki/db';
 import {
@@ -140,6 +140,13 @@ export const DEFAULT_CHECK_BUDGET: CheckBudget = {
   maxFiles: 2_000,
   maxBytes: 32 * 1024 * 1024,
   maxMilliseconds: 30_000,
+};
+
+/** One request for a whole space, so it may read more than one for a page. */
+export const SPACE_CHECK_BUDGET: CheckBudget = {
+  maxFiles: 5_000,
+  maxBytes: 64 * 1024 * 1024,
+  maxMilliseconds: 50_000,
 };
 
 export type BudgetLimit = 'files' | 'bytes' | 'time';
@@ -680,6 +687,8 @@ export interface CheckAnchorsInput {
   pageId: string;
   actor: AnchorActor;
   ref?: string | null;
+  /** False to answer without writing the states down. */
+  store?: boolean;
   /** Overrides parts of `DEFAULT_CHECK_BUDGET`; tests use it to hit a limit. */
   budget?: Partial<CheckBudget>;
 }
@@ -707,9 +716,48 @@ export interface CheckAnchorsResult {
  * passes draw on one `CheckBudget`.
  */
 export async function checkPageAnchors(input: CheckAnchorsInput): Promise<CheckAnchorsResult> {
-  const db = getDatabase();
   const space = await spaceOfPage(input.workspaceId, input.pageId);
   const existing = await listAnchorsForPage(input.workspaceId, input.pageId);
+  return checkAnchors(input, space, existing, { action: 'anchor.checked', target: input.pageId });
+}
+
+/** Most anchors one request looks at; those checked longest ago come first. */
+const MAX_SPACE_ANCHORS = 5_000;
+
+/** The same for every page of a space that is in use, in one go. */
+export async function checkSpaceAnchors(
+  input: Omit<CheckAnchorsInput, 'pageId'> & { space: { id: string; key: string; settings: SpaceSettings } },
+): Promise<{ result: CheckAnchorsResult; titles: Map<string, string> }> {
+  const rows = await getDatabase()
+    .select({ anchor: anchorColumns, title: pages.title })
+    .from(anchors)
+    .innerJoin(pages, eq(pages.id, anchors.pageId))
+    .where(
+      and(
+        eq(anchors.workspaceId, input.workspaceId),
+        eq(pages.spaceId, input.space.id),
+        isNull(pages.deletedAt),
+        isNull(pages.archivedAt),
+      ),
+    )
+    // A check that ran out of its budget goes on from where it stopped.
+    .orderBy(sql`${anchors.lastCheckedAt} asc nulls first`, anchors.id)
+    .limit(MAX_SPACE_ANCHORS);
+  const result = await checkAnchors(input, input.space, rows.map((row) => row.anchor), {
+    action: 'anchor.space_checked',
+    target: input.space.id,
+    metadata: { space: input.space.key },
+  });
+  return { result, titles: new Map(rows.map((row) => [row.anchor.pageId, row.title])) };
+}
+
+async function checkAnchors(
+  input: Omit<CheckAnchorsInput, 'pageId'>,
+  space: { id: string; settings: SpaceSettings },
+  existing: AnchorRecord[],
+  audit: { action: string; target: string; metadata?: Record<string, unknown> },
+): Promise<CheckAnchorsResult> {
+  const db = getDatabase();
   const budgetLimits: CheckBudget = { ...DEFAULT_CHECK_BUDGET, ...input.budget };
 
   if (existing.length === 0) {
@@ -773,6 +821,16 @@ export async function checkPageAnchors(input: CheckAnchorsInput): Promise<CheckA
         continue;
       }
 
+      if (input.store === false) {
+        updated.push({
+          ...anchor,
+          state: resolution.state,
+          detail: { ...resolution.detail },
+          lastCheckedRef: context.ref,
+          lastCheckedAt: checkedAt,
+        });
+        continue;
+      }
       const rows = await tx
         .update(anchors)
         .set({
@@ -801,9 +859,11 @@ export async function checkPageAnchors(input: CheckAnchorsInput): Promise<CheckA
         workspaceId: input.workspaceId,
         actorType: input.actor.type,
         actorId: input.actor.id,
-        action: 'anchor.checked',
-        target: input.pageId,
+        action: audit.action,
+        target: audit.target,
         metadata: {
+          ...audit.metadata,
+          ...(input.store === false ? { stored: false } : {}),
           ref: context.ref,
           commit: context.commit,
           checked: updated.length - unchecked.length,

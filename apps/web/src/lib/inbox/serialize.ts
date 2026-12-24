@@ -15,6 +15,7 @@ export function inboxItemHref(item: InboxItem): string {
       ? spacePageHref(item.space.key, item.pageId)
       : spaceDiscussionHref(item.space.key, item.discussionId ?? item.id);
   }
+  if (item.decision === 'declined') return `/spaces/${encodeURIComponent(item.space.key)}/trash`;
   const page = spacePageHref(item.space.key, item.pageId ?? '');
   // A file version lands on the file, which the page's files panel anchors.
   if (item.file !== null) return `${page}#file-${item.file.id}`;

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import {
   changeRoleAction,
   createResetLinkAction,
+  setTwoStepRuleAction,
   inviteMemberAction,
   removeMemberAction,
   removeTwoStepAction,
@@ -185,20 +186,38 @@ export function RoleForm({ userId, name, role, named, canCreateSpaces, canConnec
 
 type Doing = 'permissions' | 'reset' | 'twoStep' | 'remove';
 
+/** Whether everybody who signs in with a password must have a second step. */
+export function TwoStepRuleForm({ required, without }: { required: boolean; without: number }) {
+  const t = useTranslations('members');
+  const [state, action, pending] = useActionState(setTwoStepRuleAction, initialState);
+  return (
+    <form action={action} className="grid justify-items-start gap-3">
+      <ErrorLine state={state} />
+      <input type="hidden" name="required" value={required ? 'off' : 'on'} />
+      <p>{required ? t('twoStepRuleOn') : t('twoStepRuleOff')}</p>
+      {!required && without > 0 ? <p className="text-sm text-muted-foreground">{t('twoStepRuleWithout', { count: without })}</p> : null}
+      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        {required ? t('twoStepRuleTurnOff') : t('twoStepRuleTurnOn')}
+      </Button>
+    </form>
+  );
+}
+
 /** What an administrator does to somebody's account, each asked about in a dialog. */
 export function MemberMenu({
   self,
+  passwords,
   twoStep,
   agents,
   ...member
-}: Omit<MemberProps, 'named'> & { self: boolean; twoStep: boolean; agents: number }) {
+}: Omit<MemberProps, 'named'> & { self: boolean; passwords: boolean; twoStep: boolean; agents: number }) {
   const t = useTranslations('members');
   const [doing, setDoing] = useState<Doing | null>(null);
   // Only the built-in roles below an administrator leave anything to allow.
   const mayAllow = member.role === 'editor' || member.role === 'viewer';
   const items: Array<[Doing, string, boolean]> = [
     ['permissions', t('permissions'), mayAllow],
-    ['reset', t('resetLink'), !self],
+    ['reset', t('resetLink'), !self && passwords],
     ['twoStep', t('twoStepRemove'), !self && twoStep],
     ['remove', t('remove'), !self],
   ];

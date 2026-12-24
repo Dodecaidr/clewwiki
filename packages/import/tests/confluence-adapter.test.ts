@@ -454,6 +454,24 @@ describe('the address is checked as the socket connects', () => {
     expect(asked).toBe(2);
   });
 
+  it('refuses an internal address written as a number, which no lookup ever sees', async () => {
+    const asked: string[] = [];
+    const guardedFetch = createGuardedFetch({
+      resolve: async (name) => {
+        asked.push(name);
+        return [PUBLIC];
+      },
+      maxResponseBytes: 1_000,
+      timeoutMs: 2_000,
+    });
+    for (const host of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '[::1]', '[::ffff:10.0.0.1]', '2130706433']) {
+      await expect(guardedFetch(`https://${host}/hook`, { method: 'POST', body: '{}' }), host).rejects.toMatchObject({
+        code: 'validation',
+      });
+    }
+    expect(asked).toEqual([]);
+  });
+
   it('speaks https only, and says nothing of the cause when a host cannot be reached', async () => {
     const guardedFetch = createGuardedFetch({ resolve: async () => [PUBLIC], maxResponseBytes: 1_000 });
     await expect(guardedFetch('http://example.atlassian.net/wiki')).rejects.toMatchObject({

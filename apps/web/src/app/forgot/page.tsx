@@ -1,8 +1,10 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { SignIn } from '@/components/sign-in';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { mailConfigured } from '@/lib/mail/settings';
 
 import { ForgotForm } from './forgot-form';
@@ -16,6 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** What to do about a forgotten password: a link by mail, or whom to ask when this instance sends none. */
 export default async function ForgotPage() {
+  if (!passwordSignInAllowed()) redirect('/login');
   const t = await getTranslations('forgot');
   const mail = mailConfigured();
   return (

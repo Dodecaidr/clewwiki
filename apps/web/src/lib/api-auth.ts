@@ -17,6 +17,7 @@ import { TokenBucketRateLimiter } from './rate-limit';
 import { hasAllScopes } from './scopes';
 import type { AgentScope } from './scopes';
 import { chosenOrgFromCookieHeader, getActiveMembership, getWorkspaceById } from './workspace';
+import { TWO_STEP_REQUIRED, lacksTwoStep } from './members/two-step-rule';
 
 export interface UserIdentity {
   type: 'user';
@@ -163,6 +164,13 @@ async function authenticateSession(request: Request, options: AuthenticateOption
     return {
       ok: false,
       response: errorResponse(403, 'no_workspace', 'Account is not a member of any workspace'),
+    };
+  }
+
+  if (await lacksTwoStep(workspace, session.user.id)) {
+    return {
+      ok: false,
+      response: errorResponse(403, TWO_STEP_REQUIRED.code, TWO_STEP_REQUIRED.message),
     };
   }
 

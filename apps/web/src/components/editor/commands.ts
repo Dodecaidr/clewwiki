@@ -80,12 +80,34 @@ export function isAllowedLinkTarget(href: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(value) && !value.startsWith('//');
 }
 
-export function setLink(editor: Editor, href: string): boolean {
+/**
+ * How to take what was typed into the link field: an address, words to look a
+ * page up by, or `either`, such as `next.js` or `example.com/docs`.
+ */
+export function readLinkInput(value: string): 'address' | 'words' | 'either' {
+  const text = value.trim();
+  if (/^([a-z][a-z0-9+.-]*:\S|[/#])/i.test(text)) return 'address';
+  return /^[^\s/]+\.[a-z]{2,}(\/\S*)?$/i.test(text) ? 'either' : 'words';
+}
+
+/**
+ * Links the selection. With nothing selected and no link under the cursor there
+ * is nothing to link, so `title`, or the address itself, is written there.
+ */
+export function setLink(editor: Editor, href: string, title?: string): boolean {
   if (href.trim() === '') {
     return editor.chain().focus().extendMarkRange('link').unsetLink().run();
   }
   if (!isAllowedLinkTarget(href)) return false;
-  return editor.chain().focus().extendMarkRange('link').setLink({ href: href.trim() }).run();
+  const target = href.trim();
+  if (editor.state.selection.empty && !editor.isActive('link')) {
+    return editor
+      .chain()
+      .focus()
+      .insertContent({ type: 'text', text: title?.trim() || target, marks: [{ type: 'link', attrs: { href: target } }] })
+      .run();
+  }
+  return editor.chain().focus().extendMarkRange('link').setLink({ href: target }).run();
 }
 
 /** Common languages for the code block picker; any other name can be typed. */

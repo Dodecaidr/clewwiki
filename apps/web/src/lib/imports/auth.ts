@@ -7,6 +7,7 @@ import { checkSessionMutation, checkUploadMutation } from '../csrf';
 import { getAuthBaseUrl } from '../env';
 import { apiError } from '../api-response';
 import { narrowToWritable } from '../api-auth';
+import { TWO_STEP_REQUIRED, lacksTwoStep } from '../members/two-step-rule';
 import { spaceRightsForUser } from '../spaces/visibility';
 import { chosenOrgFromCookieHeader, getActiveMembership, getWorkspaceById } from '../workspace';
 import type { ImportActor } from './service';
@@ -89,6 +90,10 @@ export async function authorizeImportRequest(
       ok: false,
       response: apiError(403, 'no_workspace', 'Account is not a member of any workspace'),
     };
+  }
+
+  if (await lacksTwoStep(workspace, session.user.id)) {
+    return { ok: false, response: apiError(403, TWO_STEP_REQUIRED.code, TWO_STEP_REQUIRED.message) };
   }
 
   return {

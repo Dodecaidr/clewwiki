@@ -75,6 +75,7 @@ services:
       OIDC_SIGN_UP: ${OIDC_SIGN_UP:-false}
       OIDC_SIGN_UP_ROLE: ${OIDC_SIGN_UP_ROLE:-viewer}
       OIDC_ALLOWED_EMAIL_DOMAINS: ${OIDC_ALLOWED_EMAIL_DOMAINS:-}
+      PASSWORD_SIGN_IN: ${PASSWORD_SIGN_IN:-on}
       # Outgoing mail, for password reset links. Empty host means none is sent;
       # see .env.example.
       SMTP_HOST: ${SMTP_HOST:-}
@@ -83,6 +84,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      MAIL_DIGEST_HOUR: ${MAIL_DIGEST_HOUR:-8}
       # Images uploaded into pages live in the database. 0 switches uploads off.
       IMAGE_MAX_UPLOAD_MB: ${IMAGE_MAX_UPLOAD_MB:-5}
       IMAGE_STORE_MAX_MB: ${IMAGE_STORE_MAX_MB:-2048}
@@ -125,6 +127,7 @@ services:
       CLEWWIKI_TRACKER_TOKEN_YOUTRACK: ${CLEWWIKI_TRACKER_TOKEN_YOUTRACK:-}
       CLEWWIKI_TRACKER_TOKEN_JIRA: ${CLEWWIKI_TRACKER_TOKEN_JIRA:-}
       TRACKER_PRIVATE_HOSTS: ${TRACKER_PRIVATE_HOSTS:-}
+      WEBHOOK_PRIVATE_HOSTS: ${WEBHOOK_PRIVATE_HOSTS:-}
       # Git servers on a private network, and which host each token may go to.
       GIT_PRIVATE_HOSTS: ${GIT_PRIVATE_HOSTS:-}
       CLEWWIKI_TOKEN_HOSTS: ${CLEWWIKI_TOKEN_HOSTS:-}

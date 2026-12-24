@@ -3,7 +3,7 @@
 import { useActionState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { changeNameAction, changePasswordAction } from './actions';
+import { changeNameAction, changePasswordAction, setMailAction } from './actions';
 import type { AccountFormState } from './actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -64,6 +64,22 @@ export function PasswordForm({ email }: { email: string }) {
           {pending ? tc('loading') : t('savePassword')}
         </Button>
       </div>
+    </form>
+  );
+}
+
+/** Whether the daily message comes. */
+export function MailForm({ enabled, email }: { enabled: boolean; email: string }) {
+  const t = useTranslations('account');
+  const [state, action, pending] = useActionState(setMailAction, initialState);
+  return (
+    <form action={action} className="grid justify-items-start gap-3">
+      <Outcome state={state} saved={t('mailSaved')} />
+      <input type="hidden" name="enabled" value={enabled ? 'off' : 'on'} />
+      <p className="[overflow-wrap:anywhere]">{enabled ? t('mailOn', { email }) : t('mailOff')}</p>
+      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        {enabled ? t('mailStop') : t('mailStart')}
+      </Button>
     </form>
   );
 }

@@ -21,6 +21,7 @@ import type { Element, ElementContent, Nodes, Properties, Root } from 'hast';
 import { splitMentions } from '../mentions/parse';
 import type { MentionLinker } from '../mentions/service';
 import type { IssueLinker } from '../trackers/settings';
+import { headingWords } from './section-edit';
 
 /**
  * Markdown rendering.
@@ -290,7 +291,7 @@ function rehypeOutline() {
       if (node.type !== 'element' || depth === 0) continue;
       const text = textOf(node).replace(/\s+/g, ' ').trim();
       if (text === '') continue;
-      const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join('-').slice(0, 80) ?? 'section';
+      const words = headingWords(text);
       let id = `${HEADING_ID}${words}`;
       for (let count = 2; taken.has(id); count += 1) id = `${HEADING_ID}${words}-${count}`;
       taken.add(id);

@@ -41,8 +41,8 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
         spaceIds: session.spaceIds,
       })
     : 0;
-  const manage = session ? await getManageState(session) : { orgs: [], showOrgs: false, pendingRequests: 0 };
-  const { orgs, showOrgs, pendingRequests } = manage;
+  const manage = session ? await getManageState(session) : { orgs: [], showOrgs: false, showStatus: false, pendingRequests: 0 };
+  const { orgs, showOrgs, showStatus, pendingRequests } = manage;
 
   const menuSpaces = spaces.map((space) => ({ key: space.key, name: space.name, icon: space.icon }));
   const writable = session
@@ -67,7 +67,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                   </Link>
                 ))}
                 <div className={menuDivider} />
-                <SiteLinks showOrgs={showOrgs} pendingRequests={pendingRequests} />
+                <SiteLinks isAdmin={session?.role === 'admin'} showOrgs={showOrgs} showStatus={showStatus} pendingRequests={pendingRequests} />
               </div>
             </DetailsMenu>
           ) : null}
@@ -134,7 +134,7 @@ export async function SiteHeader({ view }: { view: { theme: Theme; width: Width 
                   <Count value={pendingRequests} label={t('accessRequests', { count: pendingRequests })} />
                   <Icon name="down" className="size-3.5" />
                 </summary>
-                <div className={cn(menuPanel, 'right-0 top-full')}><ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} /></div>
+                <div className={cn(menuPanel, 'right-0 top-full')}><ManageLinks isAdmin={session?.role === 'admin'} showOrgs={showOrgs} showStatus={showStatus} pendingRequests={pendingRequests} /></div>
               </DetailsMenu>
               <DetailsMenu className={cn('relative shrink-0', wideOnly)}>
                 <summary className={topItem}>

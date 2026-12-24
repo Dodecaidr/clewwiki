@@ -575,6 +575,85 @@ describe.skipIf(!probe.reachable)('claims, presence and notes', () => {
 
   /* ---------------------------------------------------------------- */
 
+  describe('one section', () => {
+    const BODY = '# Page\n\n## One\n\nFirst.\n\n## Two\n\nSecond.\n';
+    const section = async (token: string, pageId: string, name: string, patch?: Record<string, unknown>): Promise<Answer> => {
+      const route = await import('@/app/api/v1/pages/[id]/sections/[section]/route');
+      const path = `/api/v1/pages/${pageId}/sections/${name}`;
+      const context = { params: Promise.resolve({ id: pageId, section: name }) };
+      const response = patch
+        ? await route.PATCH(request(token, path, { method: 'PATCH', body: JSON.stringify(patch) }), context)
+        : await route.GET(request(token, path), context);
+      if (!response) throw new Error('no response');
+      return { status: response.status, json: await response.json() };
+    };
+
+    it('lets two agents write two sections of one page without a stale base', async () => {
+      const { pageId } = await newPage(BODY);
+      const { GET } = await import('@/app/api/v1/pages/[id]/sections/route');
+      const outline = await (await GET(request(alice, `/api/v1/pages/${pageId}/sections`), pageParams(pageId))).json();
+      expect(outline.sections.map((entry: JsonRecord) => entry.section)).toEqual(['page', 'one', 'two']);
+      expect(JSON.stringify(outline)).not.toContain('Second.');
+
+      const [one, two] = [await section(alice, pageId, 'one'), await section(bob, pageId, 'two')];
+      expect(one.json.body).toBe('## One\n\nFirst.');
+      const mine = await claim(alice, pageId, { section_id: 'one' });
+      const theirs = await claim(bob, pageId, { section_id: 'two' });
+      expect([mine.status, theirs.status]).toEqual([201, 201]);
+
+      const written = await section(alice, pageId, 'one', {
+        claim_id: mine.json.claim_id,
+        base_section_hash: one.json.section_hash,
+        body: '## One\n\nBy Alice.',
+      });
+      expect(written.status).toBe(200);
+      expect(written.json.body).toBeUndefined();
+      const other = await section(bob, pageId, 'two', {
+        claim_id: theirs.json.claim_id,
+        base_section_hash: two.json.section_hash,
+        body: '## Two\n\nBy Bob.',
+      });
+      expect(other.status).toBe(200);
+      expect(other.json.version).toBe(3);
+      const page = await pageRoute.GET(request(alice, `/api/v1/pages/${pageId}`), pageParams(pageId));
+      expect((await page.json()).body).toBe('# Page\n\n## One\n\nBy Alice.\n\n## Two\n\nBy Bob.\n');
+
+      const again = await section(alice, pageId, 'one', {
+        claim_id: mine.json.claim_id,
+        base_section_hash: one.json.section_hash,
+        body: '## One\n\nLate.',
+      });
+      expect([again.status, again.json.error.code]).toEqual([409, 'stale_base']);
+      const trespass = await section(alice, pageId, 'two', {
+        claim_id: mine.json.claim_id,
+        base_section_hash: other.json.section_hash,
+        body: '## Two\n\nNot mine.',
+      });
+      expect(trespass.json.error).toMatchObject({ code: 'conflict', details: { reason: 'claim_section_mismatch' } });
+    });
+
+    it('needs a claim, a scope and a section that exists', async () => {
+      const { pageId } = await newPage(BODY);
+      const one = await section(alice, pageId, 'one');
+      const patch = { base_section_hash: one.json.section_hash, body: '## One' };
+      expect((await section(alice, pageId, 'one', patch)).json.error.code).toBe('conflict');
+      expect((await section(readOnly, pageId, 'one', patch)).status).toBe(403);
+      expect((await section(foreignToken, pageId, 'one')).status).toBe(404);
+      const missing = await section(alice, pageId, 'three');
+      expect([missing.status, missing.json.error.details.sections]).toEqual([404, ['page', 'one', 'two']]);
+
+      const held = await claim(alice, pageId);
+      const renamed = await section(alice, pageId, 'two', {
+        claim_id: held.json.claim_id,
+        base_section_hash: (await section(alice, pageId, 'two')).json.section_hash,
+        body: '## Second\n\nSame.',
+      });
+      expect(renamed.json).toMatchObject({ section: 'second', heading: 'Second' });
+      const removed = await section(alice, pageId, 'one', { ...patch, claim_id: held.json.claim_id, body: '' });
+      expect(removed.json).toMatchObject({ removed: true, section: null });
+    });
+  });
+
   describe('presence and notes', () => {
     it('lists an active claim with its holder, target and notes', async () => {
       const page = await newPage();

@@ -10,6 +10,7 @@ import type { FilesPanelItem } from './files-panel';
 import { ImagePanel } from './image-panel';
 import type { AnchorPanelItem, AnchorPanelLabels } from './anchor-panel';
 import { ArchivePageButton } from './archive-button';
+import { BacklinksSection } from './backlinks-section';
 import { DeletePageButton } from './delete-button';
 import { mentionLinker } from '@/lib/mentions/service';
 import { Icon } from '@/components/icons';
@@ -44,6 +45,7 @@ import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/serv
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import type { Outline } from '@/lib/pages/markdown';
+import { listBacklinks } from '@/lib/pages/backlinks';
 import { countPagesBelow } from '@/lib/pages/places';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { getAncestors } from '@/lib/pages/service';
@@ -58,6 +60,8 @@ import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
 import { getIssueSummaries } from '@/lib/trackers/service';
 import { findIssueKeys, issueLinker, issueUrl, readTrackers, trackerForKey } from '@/lib/trackers/settings';
+import { ConfirmPageButton } from '@/components/confirm-page-button';
+import { confirmedSinceWritten } from '@/lib/pages/serialize';
 import { PresenceHeartbeat } from '@/components/presence-heartbeat';
 import {
   newSpaceDiscussionHref,
@@ -172,6 +176,7 @@ export default async function PageView({ params, searchParams }: Props) {
   }
   const t = await getTranslations('pages');
   const ts = await getTranslations('spaces');
+  const told = await getTranslations('oldPages');
   const taway = await getTranslations('putAway');
   const format = await getFormatter();
 
@@ -191,6 +196,7 @@ export default async function PageView({ params, searchParams }: Props) {
     watchingPage,
     nameOf,
     below,
+    backlinks,
   ] = await Promise.all([
       listPageComments(session.workspace.id, page.id, 'all'),
       page.linkedPageId
@@ -212,7 +218,13 @@ export default async function PageView({ params, searchParams }: Props) {
       isWatching(session.workspace.id, { type: 'user', id: session.userId }, { kind: 'page', id: page.id }),
       resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]),
       countPagesBelow(page),
+      listBacklinks(page, { spaceIds: session.spaceIds }),
     ]);
+  const confirmedAt = confirmedSinceWritten(page);
+  const confirmedBy =
+    confirmedAt && page.confirmedById
+      ? (await resolveActors(session.workspace.id, [{ type: 'user', id: page.confirmedById }]))({ type: 'user', id: page.confirmedById })
+      : null;
   const editedBy = nameOf({ type: page.updatedByType, id: page.updatedById });
 
   // The body is rendered once the comments are known, so that a paragraph with
@@ -365,6 +377,8 @@ export default async function PageView({ params, searchParams }: Props) {
   // An archived page is read; what can be done with it is taking it out.
   const canChange = mayWrite && page.archivedAt === null;
   const canDelete = mayWrite && canDeleteInSpace(session, space.id);
+  // What a deletion would break: with subpages, links to those count as well.
+  const brokenByDelete = !canDelete ? [] : below === 0 ? backlinks : await listBacklinks(page, { spaceIds: session.spaceIds, subtree: true });
   const canComment = !space.archivedAt && page.archivedAt === null && canCommentSpace(session, space.id);
 
   const watch = (
@@ -452,11 +466,17 @@ export default async function PageView({ params, searchParams }: Props) {
                         <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
                           {t('move')}
                         </Link>
+                        <ConfirmPageButton pageId={page.id} version={page.version} title={page.title} menuClass={menuItem} />
                         <ArchivePageButton pageId={page.id} title={page.title} below={below} />
                       </>
                     ) : null}
                     {canDelete ? (
-                      <DeletePageButton pageId={page.id} title={page.title} below={below} />
+                      <DeletePageButton
+                        pageId={page.id}
+                        title={page.title}
+                        below={below}
+                        linkedFrom={brokenByDelete.map((link) => link.title)}
+                      />
                     ) : null}
                   </>
                 ) : null}
@@ -475,6 +495,11 @@ export default async function PageView({ params, searchParams }: Props) {
             <Who type={page.updatedByType} id={page.updatedById} name={editedBy.label}>
               <When at={page.updatedAt} />
             </Who>
+            {confirmedAt && confirmedBy ? (
+              <p>
+                {told('confirmed', { name: confirmedBy.label })} <When at={confirmedAt} />
+              </p>
+            ) : null}
             <p className="flex flex-wrap gap-x-4">
               <Link href={spacePageHistoryHref(space.key, page.id)} className="tlink py-1 text-foreground max-sm:py-2.5">
                 {t('versionHistory', { version: page.version })}
@@ -648,6 +673,8 @@ export default async function PageView({ params, searchParams }: Props) {
           </ul>
         </Section>
       ) : null}
+
+      <BacklinksSection links={backlinks} spaceKey={space.key} />
 
       <FilesPanel
         pageId={page.id}

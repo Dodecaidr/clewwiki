@@ -12,7 +12,8 @@ import type { RefObject } from 'react';
 
 import { filterBlockItems } from './block-items';
 import type { BlockItem, BlockItemActions } from './block-items';
-import { ImageDialog, LinkDialog, MermaidDialog, SourceDialog } from './block-dialogs';
+import { ImageDialog, MermaidDialog, SourceDialog } from './block-dialogs';
+import { LinkDialog } from './link-dialog';
 import { ChartDialog } from './chart-dialog';
 import { createCursorExtension } from './collab/cursors';
 import { COLLAB_FIELD } from './collab/initial-state';
@@ -417,15 +418,16 @@ export default function VisualEditor({
         }}
       />
 
-      <LinkDialog
-        open={dialog.kind === 'link'}
-        initialHref={dialog.kind === 'link' ? dialog.href : ''}
-        onCancel={close}
-        onSave={(href) => {
-          close();
-          setLink(editor, href);
-        }}
-      />
+      {dialog.kind === 'link' ? (
+        <LinkDialog
+          initialHref={dialog.href}
+          onCancel={close}
+          onSave={(href, title) => {
+            close();
+            setLink(editor, href, title);
+          }}
+        />
+      ) : null}
       <ImageDialog
         open={dialog.kind === 'image'}
         uploadEndpoint={imageUploadEndpoint}

@@ -36,7 +36,16 @@ interface Heading {
 }
 
 /** The `#` headings of a body, leaving out what only looks like one inside a code block. */
-function headingsOf(lines: readonly string[]): Heading[] {
+export function headingsOf(lines: readonly string[]): Heading[] {
+  return scan(lines).headings;
+}
+
+/** True when a code block is still open at the end. */
+export function openFence(lines: readonly string[]): boolean {
+  return scan(lines).open;
+}
+
+function scan(lines: readonly string[]): { headings: Heading[]; open: boolean } {
   const headings: Heading[] = [];
   let fence: string | null = null;
   lines.forEach((line, index) => {
@@ -52,10 +61,10 @@ function headingsOf(lines: readonly string[]): Heading[] {
     const heading = HEADING.exec(line);
     if (heading?.[1]) headings.push({ line: index + 1, depth: heading[1].length, text: (heading[2] ?? '').trim() });
   });
-  return headings;
+  return { headings, open: fence !== null };
 }
 
-const linesOf = (body: string) => body.split(/\r\n|\n|\r/);
+export const linesOf = (body: string) => body.split(/\r\n|\n|\r/);
 
 /**
  * The depth at which a page falls into sections: the highest that is used more

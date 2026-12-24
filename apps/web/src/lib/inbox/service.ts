@@ -20,6 +20,7 @@ import {
 } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
+import { isDeclined } from '../reviews/decisions';
 import { fileSpace } from '../files/service';
 import { mentionKey, splitMentions } from '../mentions/parse';
 
@@ -666,6 +667,8 @@ async function reviewItems(scope: Scope): Promise<Draft[]> {
       id: pageReviews.id,
       at: pageReviews.createdAt,
       decision: pageReviews.decision,
+      fromVersion: pageReviews.fromVersion,
+      resultVersion: pageReviews.resultVersion,
       reviewerLabel: pageReviews.reviewerLabel,
       note: pageReviews.note,
       pageId: pages.id,
@@ -680,7 +683,8 @@ async function reviewItems(scope: Scope): Promise<Draft[]> {
       and(
         eq(pageReviews.workspaceId, scope.workspaceId),
         gt(pageReviews.createdAt, scope.since),
-        isNull(pages.deletedAt),
+        // A declined page is in the trash, and that is the news.
+        or(isNull(pages.deletedAt), and(eq(pageReviews.fromVersion, 0), eq(pageReviews.decision, 'reverted'))),
         inSpaces(spaces.id, scope),
         // Reviews are made by people; a person is not told of their own.
         actor.type === 'user' ? ne(pageReviews.reviewerId, actor.id) : undefined,
@@ -697,11 +701,12 @@ async function reviewItems(scope: Scope): Promise<Draft[]> {
     space: { id: row.spaceId, key: row.spaceKey },
     by: { type: 'user', label: row.reviewerLabel },
     title: row.title,
-    excerpt: excerptOf(row.note),
+    // The reason a page was declined cannot be read anywhere else, so it is whole.
+    excerpt: isDeclined(row) ? row.note : excerptOf(row.note),
     discussionId: null,
     pageId: row.pageId,
     threadId: null,
-    decision: row.decision,
+    decision: isDeclined(row) ? 'declined' : row.decision,
     file: null,
     changes: null,
   }));

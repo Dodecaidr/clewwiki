@@ -9,6 +9,7 @@ import { accounts, sessions, twoFactors, users, verifications } from '@clewwiki/
 
 import { getAuthBaseUrl, getAuthSecret, getTrustedClientIpHeader } from './env';
 import { getDatabase } from './db';
+import { passwordSignInAllowed } from './password-sign-in';
 import {
   OIDC_PROVIDER_ID,
   domainOf,
@@ -18,10 +19,10 @@ import {
 import type { OidcSettings } from './oidc';
 
 /**
- * Passwords always, and one OpenID Connect provider when the operator
+ * Passwords, and one OpenID Connect provider when the operator
  * configured it. A self-hosted instance must work with nothing but its own
  * database, so single sign-on is added to password sign-in rather than
- * replacing it: an instance whose provider is down is still an instance its
+ * replacing it, unless `PASSWORD_SIGN_IN=off`: an instance whose provider is down is still an instance its
  * administrator can get into.
  *
  * Agent tokens are deliberately not handled here — see `lib/agent-tokens.ts`.
@@ -31,6 +32,7 @@ import type { OidcSettings } from './oidc';
  * sign-on and silently does not is worse than one that refuses to start.
  */
 const oidc: OidcSettings | null = readOidcSettings();
+passwordSignInAllowed();
 
 /** Whether the sign-in page should offer the button. */
 export function oidcProvider(): { name: string } | null {

@@ -28,6 +28,8 @@ function page(overrides: Partial<PageRecord> = {}): PageRecord {
     updatedAt: now,
     deletedAt: null,
     archivedAt: null,
+    confirmedAt: null,
+    confirmedById: null,
     ...overrides,
   };
 }

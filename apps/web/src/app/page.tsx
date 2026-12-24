@@ -232,7 +232,14 @@ export default async function HomePage({
       ) : null}
 
       {changed.length > 0 ? (
-        <Section titleId="changed" title={t('changedHeading')} note={<p>{t('changedNote')}</p>}>
+        <Section titleId="changed" title={t('changedHeading')} note={
+            <>
+              <p>{t('changedNote')}</p>
+              <Link href="/changes" className={link}>
+                {t('changedAll')}
+              </Link>
+            </>
+          }>
           <ul className="rows">
             {changed.map((page) => (
               <li key={page.id} className="row">

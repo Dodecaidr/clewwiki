@@ -14,12 +14,14 @@ import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
 import { listCustomRoles } from '@/lib/members/custom-roles';
 import { listInvitations, listMembers } from '@/lib/members/service';
+import { countWithoutTwoStep, readTwoStepRule } from '@/lib/members/two-step-rule';
+import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { listPendingAccessRequests, readRegistrationMode } from '@/lib/orgs/access';
 import { getSessionContext } from '@/lib/session';
 import { getWhen } from '@/lib/when';
 
 import { decideAccessAction, setRegistrationAction } from './access-actions';
-import { InviteForm, MemberMenu, RenewInvitationButton, RevokeInvitationButton, RoleForm, RoleOptions } from './member-forms';
+import { InviteForm, MemberMenu, TwoStepRuleForm, RenewInvitationButton, RevokeInvitationButton, RoleForm, RoleOptions } from './member-forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +45,8 @@ export default async function MembersPage() {
     isAdmin ? listPendingAccessRequests(session.workspace.id) : Promise.resolve([]),
     isAdmin ? listCustomRoles(session.workspace.id) : Promise.resolve([]),
   ]);
+  const passwords = passwordSignInAllowed();
+  const withoutTwoStep = isAdmin && passwords ? await countWithoutTwoStep(session.workspace.id) : 0;
   const registration = readRegistrationMode(session.workspace);
   const registerLink = `${getAuthBaseUrl().replace(/\/+$/, '')}/o/${session.workspace.slug}/register`;
 
@@ -53,6 +57,12 @@ export default async function MembersPage() {
       {isAdmin ? (
         <Section title={t('inviteHeading')} note={<p>{t('inviteIntro')}</p>}>
           <InviteForm named={named} />
+        </Section>
+      ) : null}
+
+      {isAdmin && passwords ? (
+        <Section title={t('twoStepRuleHeading')} note={<p>{t('twoStepRuleIntro')}</p>}>
+          <TwoStepRuleForm required={readTwoStepRule(session.workspace)} without={withoutTwoStep} />
         </Section>
       ) : null}
 
@@ -179,6 +189,7 @@ export default async function MembersPage() {
                     <MemberMenu
                       key={`menu-${key}`}
                       self={member.userId === session.userId}
+                      passwords={passwords}
                       twoStep={member.twoStep}
                       agents={member.agents}
                       {...held}

@@ -571,6 +571,20 @@ OIDC_SIGN_UP_ROLE=viewer
 They are then given that role in the workspace on first sign-in, and the join is
 written to the audit log like any other.
 
+**Without passwords.** Once everybody signs in through the provider, passwords
+can be switched off:
+
+```sh
+PASSWORD_SIGN_IN=off
+```
+
+The sign-in page then shows the provider's button alone, a password is refused
+even when it is right, invitations ask for a name only, and there are no reset
+links. Sign in through the provider yourself first. It is a variable rather than
+a setting so that the provider being down does not lock you out: remove the line,
+restart, and the passwords people had work again. Without `OIDC_ISSUER` the
+server refuses to start with it.
+
 **What is required of the provider.** The profile must carry an address and
 `email_verified`. A sign-in without either is refused: the address is what
 matches an identity at the provider to an account here, so an unverified one
@@ -635,8 +649,8 @@ Each line is pass or fail, not a matter of judgement.
 - [ ] **The rate limit suits your agents.** The default is 60 requests per
       minute per token. It is enforced per application process, so running more
       than one replica multiplies the effective ceiling.
-- [ ] **The audit log is being read.** Every accepted agent-token request writes
-      a row. Refusals of a known token (`auth.rejected` for a revoked or expired
+- [ ] **The audit log is being read**, on **Manage → Audit log** or over REST.
+      Every accepted agent-token request writes a row. Refusals of a known token (`auth.rejected` for a revoked or expired
       one, `auth.rate_limited`) are written at most once per token per ten
       seconds, with a `suppressed` count of the rest; a burst from a token that
       is normally quiet is the signal that a token has leaked. Failed sign-ins
@@ -677,6 +691,7 @@ container.
 | `IMPORT_CONFLUENCE_PRIVATE_HOSTS` | no | empty | Host names of Confluence Server or Data Center sites on a private network that imports may connect to, comma-separated. Empty keeps imports to public addresses. Only private ranges open up; the loopback, link-local, multicast and reserved space stay refused whatever is listed. Names, not addresses: what a name resolves to is checked again as the socket connects. |
 | `CLEWWIKI_TRACKER_TOKEN`, `CLEWWIKI_TRACKER_TOKEN_<NAME>` | no | unset | Tokens of linked issue trackers. An organization administrator links a tracker under **Trackers** and names one of these variables; the value never enters the database, a response or a log. Read access is enough. For Jira Cloud the value is `email:api-token`; for YouTrack and Jira Data Center, a permanent or personal access token. Without one, issue keys in pages are still linked, but issues are not read. |
 | `TRACKER_PRIVATE_HOSTS` | no | empty | Host names of issue trackers on a private network the server may read from, comma-separated — the same rule as `IMPORT_CONFLUENCE_PRIVATE_HOSTS`. |
+| `WEBHOOK_PRIVATE_HOSTS` | no | empty | Host names on a private network, such as a chat server, that a space may send its news to, comma-separated — the same rule as `TRACKER_PRIVATE_HOSTS`. |
 | `OIDC_ISSUER` | no | empty | The OpenID Connect issuer, or its discovery document. Set with the two below to offer single sign-on; leave all three empty for password sign-in only. Must be `https`, except on localhost. |
 | `OIDC_CLIENT_ID` | no | empty | The client this instance is registered as at the provider. |
 | `OIDC_CLIENT_SECRET` | no | empty | **Secret.** The client secret. Setting only some of these three refuses to start rather than starting without single sign-on. |
@@ -685,6 +700,8 @@ container.
 | `SMTP_FROM` | with `SMTP_HOST` | unset | The sender: `clewwiki <wiki@example.com>`. |
 | `SMTP_TLS` | no | `starttls`; `implicit` on port 465 | `none` sends unencrypted and cannot be combined with a password. |
 | `SMTP_USER`, `SMTP_PASSWORD` | no | unset | The login, if the server wants one. Both or neither. |
+| `MAIL_DIGEST_HOUR` | no | `8` | The hour, 0 to 23 by the server's clock, of the [daily message](#outgoing-mail) about unread mentions and answers; `off` for none. |
+| `PASSWORD_SIGN_IN` | no | `on` | `off` leaves single sign-on as the only way in. Needs `OIDC_ISSUER`; see [Without passwords](#single-sign-on). |
 | `OIDC_SCOPES` | no | `openid profile email` | Scopes asked for. `openid` is always included. |
 | `OIDC_SIGN_UP` | no | `false` | Whether a person the provider vouches for who has no account here gets one on first sign-in. Off, single sign-on signs in people an administrator already invited and refuses everybody else. |
 | `OIDC_SIGN_UP_ROLE` | no | `viewer` | The role a provisioned account is given: `viewer`, `editor` or `admin`. |
@@ -771,6 +788,10 @@ The database is made anew on purpose. Restoring over an existing one with
 stops on them. Take a fresh dump first if anything in the current database may
 still be needed.
 
+**Manage → Server status** shows an instance administrator how much room files and
+images take against their limits, the space left on the disk, and what has failed
+since the server started.
+
 **Both at once, every night.** `scripts/backup.sh` takes the dump and then the
 files, checks that both can be read back, and deletes its own backups older than
 `KEEP_DAYS` (14 when not set). It needs the directory with your
@@ -845,9 +866,10 @@ still works, but every session has to sign in again; without
 
 ## Outgoing mail
 
-Optional, and used for one thing: a link to choose a new password, sent to
-somebody who pressed **Forgot your password?** on the sign-in page. Add your mail
-server to `.env` and restart:
+Optional, and used for two things: a link to choose a new password, for somebody
+who pressed **Forgot your password?**, and one message a day to people with
+unread mentions, answers and decisions in their inbox. Add your mail server to
+`.env` and restart:
 
 ```sh
 SMTP_HOST=smtp.example.com
@@ -861,6 +883,13 @@ certificate is checked, and a password is never sent without encryption. A
 half-written configuration stops the start with a message that names the
 variable. To try it, ask for a link for your own address: what the mail server
 refused is in `docker compose logs web`, on a line with `[mail]`.
+
+The daily message goes out at eight by the server's clock, which is UTC in the
+container: `MAIL_DIGEST_HOUR` is another hour, or `off`. It says who wrote and on
+which page, with a link, and never quotes the text, because a message stays in a
+mailbox after somebody loses access here. Each person can stop it on their
+account page. It is written in the language they last signed in with. A message
+that could not be sent is made up for the next day.
 
 ## Recovering the last administrator
 

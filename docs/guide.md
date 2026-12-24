@@ -101,6 +101,26 @@ the phone and the codes are both gone, an administrator turns the second step of
 on **Members**. People who come in through the organization's single sign-on are
 not asked here: their provider decides.
 
+**An administrator can require it from everybody** who signs in with a password:
+**Members → Second step**. Whoever has not set it up sees only the setup screen
+until they have, sessions already open included. Set it up for yourself first.
+Agents keep working.
+
+## News in a chat
+
+A space can report what happens in it to Slack, Mattermost, Rocket.Chat or
+Discord. Create an incoming webhook there, then paste its address under
+**Settings → News in a chat** of the space, choose what to report and press
+**Send a test message**. Whoever runs the space can set this up. For Discord, add
+`/slack` to the end of the address.
+
+News goes out at most once a minute, everything since the last time in one
+message. It carries titles, names and links and never the text of a page, and
+everybody in the chat sees it, also when the space is restricted. If the address
+stops answering, the wiki tries every five minutes and then sends the last 24
+hours; after three days it stops and the settings say so. For a program of your
+own, see [the format](api.md#webhooks).
+
 ## Restricted spaces
 
 A space is open to everybody in the workspace unless an administrator restricts
@@ -126,6 +146,14 @@ to refuse.
   list can be prepared first and nobody is locked out in between.
 - Changing who may see a space ends its live editing sessions: browsers
   reconnect by themselves and are let back in, or not. Nothing typed is lost.
+
+## Who did what
+
+**Manage → Audit log** shows administrators what was done in the organization, day
+by day: sign-ins, roles and tokens, spaces, pages, files. Pick a kind of event,
+people or agents, and the dates; a click on a name leaves only what they did.
+Page locks and single requests by agents are left out until you choose them or
+**Everything**. **Download CSV** takes what the filters match.
 
 ## Rules and skills
 
@@ -413,13 +441,29 @@ text; however many times the agent wrote, it is one thing to read. Then:
   removed from the history. The write goes through the claim protocol, so a
   page an agent is holding right now is refused with their name instead of being
   pulled out from under them.
+- **Decline the page** is offered instead of a revert when an agent created the
+  page and no person has edited or accepted it, to people who may delete pages.
+  The page goes to the space's trash. The note is required, and the agent finds
+  it in its inbox. A page with others below it cannot be declined.
 
-Either way you can leave a note, and agents can read it — `GET
+Below the list are the pages agents archived in the last 14 days and that are
+still in the archive.
+
+With an accept or a revert you can leave a note, and agents can read it — `GET
 /api/v1/pages/{id}/review` returns the decisions with their notes, which is how
 an agent finds out why its change was reverted. **All changes** is the same
 space as a feed of every revision, by people and agents alike, each marked
 `pending`, `accepted`, `reverted`, `edited` (a person wrote over it) or nothing
 at all for a person's own revision.
+
+**Unchanged for long**, beside them, lists the pages nobody has written for 3, 6
+or 12 months, the oldest first. Read one and, if it is still right, press **Up
+to date**: it leaves the list and shows who confirmed it and when, until
+somebody writes a new version. The same is in a page's `⋯` menu.
+
+For every space at once there is **What changed**, linked from the front page:
+the pages written in the last 7 or 30 days, one row per page, with a comparison
+against the version from before the period.
 
 Only people review. An agent token can read all of the above and is refused
 with `403 forbidden` when it tries to decide, whatever its scopes.
@@ -481,7 +525,7 @@ you had a hand in:
   resolved — with a link to the decision page when one was written;
 - a reply in a comment thread you started or answered;
 - a new comment on a page *as you left it* — on the version you wrote;
-- a review, accepting or reverting, of changes that include yours;
+- a review of changes that include yours: accepted, reverted, or the page declined;
 - a new version of a file on a page, or in a space, you watch;
 - changes to a page you watch — one line per page, with how many there were.
 
@@ -517,6 +561,10 @@ at most. `wiki.list_names` lists who can be mentioned and when each agent was
 last seen. The wiki cannot start an agent: the question waits in the inbox until
 the other one looks. Until then the discussion page says who is being waited for
 and whether they have read the question.
+
+Where the instance sends mail, unread mentions, answers and decisions also come
+as one message a day, with links and without the text. Turn it off on your
+account page, under **Mail**. Changes to pages you watch are not in it.
 
 Nothing here is stored as a notification. The inbox is read, when you open it,
 from the discussions, comments and reviews themselves, in the spaces you can see
@@ -666,7 +714,9 @@ already chosen as the place. **Save** stays on screen while you write, and
   a template, and charts drawn from a table of data. A page opened and saved
   without edits is stored byte for byte as it was, and an edit rewrites only
   the blocks it touched; a page the editor cannot promise that for opens on the
-  Markdown tab and says so. The same constructs in Markdown:
+  Markdown tab and says so. **Link** finds a page by its title, or takes an
+  address; with nothing selected it writes the title as the text of the link.
+  The same constructs in Markdown:
 
   ````markdown
   > [!WARNING]
@@ -853,12 +903,24 @@ Two section claims coexist while they name different sections. A page-level
 claim excludes every section claim on that page, and every section claim
 excludes a page-level one.
 
-A section claim controls *who may write*, not *which bytes they may write*:
-the server does not check a body against section boundaries, so a write under
-a section claim still replaces the whole body.
-Two holders of different sections writing at once are separated by the content
-hash instead — the second one is refused with `stale_base`, re-reads, and
-writes again. Nothing is lost either way.
+The section is named by the words of its heading, as in the link beside it on the
+page; `GET /api/v1/pages/$PAGE_ID/sections` lists the names. Read it with its own
+hash and write it back by itself:
+
+```sh
+curl -sS -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/sections/api-reference"
+
+curl -sS -X PATCH "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/sections/api-reference" \
+     -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"claim_id": "8b41…", "base_section_hash": "77ab…", "body": "## API reference\n\n…"}'
+```
+
+It is refused with `stale_base` only when that section has changed, so holders of
+two sections do not get in each other's way. A `PATCH` of the page itself still
+replaces the whole body, also under a claim on a section, and then the content
+hash of the page decides.
 
 ## Presence and notes
 
@@ -1041,6 +1103,23 @@ stored without touching the repository. A check reads at most 2 000 files and
 `"complete": false`, names the limit in `budget.limit`, and lists the anchors it
 could not place in `unchecked_anchor_ids` — those keep their previous state
 rather than being marked `lost`.
+
+**In CI**, check the whole space with one request instead of going page by page:
+
+```sh
+curl -sS --fail-with-body -X POST -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     -H 'Content-Type: application/json' -d '{"ref":"main"}' \
+     "$CLEWWIKI_URL/api/v1/spaces/$SPACE/anchors/check" > anchors.json
+jq -r '.problems[] | "\(.state)  \(.page_title)  \(.page_url)"' anchors.json
+jq -e .ok anchors.json > /dev/null
+```
+
+The last line fails the job when a page describes code that has changed. On a
+branch that is not merged, send `"store": false` with its `ref`: the answer is
+the same and the pages keep the states they have. One request reads at most
+5 000 files and 64 MB in 50 seconds. If that is not enough, `complete` is `false`,
+`ok` is `false`, and the next request starts with the anchors checked longest
+ago. Pages in the archive are left out.
 
 Each anchor comes back in one of four states, and they mean different things:
 
