@@ -780,8 +780,11 @@ docker compose exec postgres sh -c \
 docker compose exec -T postgres sh -c \
   'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' \
   < clewwiki-db-2026-01-31.dump
-docker compose start web
+docker compose up -d
 ```
+
+`scripts/backup.sh`, below, names its dumps `clewwiki-<date>T<time>.dump`: put that
+name in the last command instead.
 
 The database is made anew on purpose. Restoring over an existing one with
 `--clean` leaves behind the tables a newer version added, and the next upgrade
@@ -807,7 +810,8 @@ From cron, at three in the morning:
 0 3 * * * /srv/clewwiki/scripts/backup.sh /srv/clewwiki /var/backups/clewwiki >> /var/log/clewwiki-backup.log 2>&1
 ```
 
-It exits with an error, and deletes nothing, when any step fails. Copy the
+It exits with an error, and deletes nothing, when any step fails, also when the
+web container does not answer and the files cannot be read. Copy the
 directory to another machine as well: a backup on the disk it protects goes
 with the disk.
 
@@ -860,9 +864,14 @@ docker compose run --rm --no-deps --user root -v "$PWD:/backup:ro" \
 docker compose start web
 ```
 
-`.env` is in none of these backups. Without `BETTER_AUTH_SECRET` a restored instance
-still works, but every session has to sign in again; without
-`POSTGRES_PASSWORD` the application cannot reach a restored volume.
+`.env` is in none of these backups; keep a copy of it elsewhere. Without
+`POSTGRES_PASSWORD` the application cannot reach a restored volume. Without
+`BETTER_AUTH_SECRET` everybody has to sign in again, and what was encrypted with
+it cannot be read:
+
+- an account with two-step sign-in cannot get past the second step until you run
+  `clewwiki disable-2fa` for it, your own first;
+- the addresses that spaces send their news to have to be entered again.
 
 ## Outgoing mail
 
@@ -914,7 +923,22 @@ codes gets back in with the password alone after:
 docker compose exec web clewwiki disable-2fa you@example.com
 ```
 
+An account that runs the server, which is the one made at `/setup`, cannot be
+removed from its organization. Hand the server over first, then take it away:
+
+```sh
+docker compose exec web clewwiki instance-admin new@example.com
+docker compose exec web clewwiki instance-admin old@example.com --remove
+```
+
 ## Upgrading
+
+1. Get the new `docker-compose.yml`: a release that adds a setting passes it to the
+   container there, and with the old file the setting has no effect. In a clone,
+   `git pull`; otherwise download the file again and carry your changes over.
+2. If `.env` pins `CLEWWIKI_VERSION`, set the version you are going to. With the old
+   one the commands below change nothing.
+3. Back up, pull and start:
 
 ```sh
 docker compose exec -T postgres sh -c \
@@ -924,6 +948,8 @@ docker compose exec -T postgres sh -c \
 docker compose pull
 docker compose up -d
 ```
+
+4. **Manage → Server status** shows the version that is running.
 
 (Building from source: `git pull && docker compose -f docker-compose.yml -f
 docker-compose.build.yml up -d --build`.)
@@ -955,12 +981,18 @@ until both lines are taken over. Add the volume before switching the driver on,
 never after: files written to the container's own filesystem are lost on the
 next update.
 
-**Going back to 0.9.0.** The surest way is the dump made before the upgrade:
-set `CLEWWIKI_VERSION=0.9.0`, [restore the dump into an empty
-database](#backups) and start the older image. What was written since is lost.
-To keep it, start the older image on the upgraded database, after one command. 0.9.0 does not
-know read-only spaces, named roles or the owners of tokens, so without it some
-people and agents could do more than they may now:
+**Going back to 0.9.0.** The surest way is the dump made before the upgrade. What
+was written since is lost.
+
+1. Set `CLEWWIKI_VERSION=0.9.0` in `.env` first. The container that is there now is
+   the newer one, and it would upgrade the restored database again.
+2. [Restore the dump into an empty database](#backups), all commands up to and
+   including `docker compose up -d`, which makes a container of the older image.
+   `docker compose start` would not.
+
+To keep what was written since, start the older image on the upgraded database,
+after one command. 0.9.0 does not know read-only spaces, named roles or the owners
+of tokens, so without it some people and agents could do more than they may now:
 
 ```sh
 docker compose exec web clewwiki pre-rollback         # lists what it would do

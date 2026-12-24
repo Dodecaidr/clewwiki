@@ -204,6 +204,15 @@ have read them, then publish. An agent can upload an archive or write a skill
 over REST too, but only one with nothing on that list. The check looks for known patterns, so read a skill
 from outside in full even when the list is empty.
 
+**Six skills come with clewwiki.** They teach an agent to write tasks, wiki
+pages, reports and slides that people understand on the first read, in English and
+Russian. **Skills → Writing skills** shows them and adds them to the space. After
+that they belong to the space, so edit them to suit your team. Adding again leaves your
+edits alone. **Replace with ours** puts the shipped text back, and your
+version stays in the skill's history. One file is a program,
+`01-readable-core/scripts/readcheck.py`: it reads a text and prints hints. The
+main rules are also in the format guide that agents read before they write a page.
+
 The page of a skill starts with the same list, then shows its files and the
 install command, and has **Download ZIP** and **Upload a new version**.
 
@@ -920,7 +929,8 @@ curl -sS -X PATCH "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/sections/api-reference" \
 It is refused with `stale_base` only when that section has changed, so holders of
 two sections do not get in each other's way. A `PATCH` of the page itself still
 replaces the whole body, also under a claim on a section, and then the content
-hash of the page decides.
+hash of the page decides. It is refused with `conflict` while somebody else holds
+another section.
 
 ## Presence and notes
 
