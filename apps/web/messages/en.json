@@ -49,7 +49,8 @@
     "view": "Theme and width",
     "myWork": "My work",
     "audit": "Audit log",
-    "changes": "What changed"
+    "changes": "What changed",
+    "status": "Server status"
   },
   "home": {
     "title": "clewwiki",
@@ -2523,7 +2524,8 @@
       "workspace_initialized": "Wiki set up",
       "workspace_registration_changed": "Sign-up by request changed",
       "page_review_declined": "Page by an agent declined",
-      "page_confirmed": "Page confirmed as up to date"
+      "page_confirmed": "Page confirmed as up to date",
+      "anchor_space_checked": "Links to code checked in a whole space"
     }
   },
   "whatChanged": {
@@ -2558,5 +2560,41 @@
     "more": "The {count} oldest are shown.",
     "error": "Could not save that. Try again.",
     "errorChanged": "The page has just been changed. Reload and read the new version."
+  },
+  "status": {
+    "title": "Server status",
+    "intro": "For whoever runs this server. Organizations do not see this page.",
+    "failures": "Failures",
+    "failuresNote": "Since the last start, the newest first. The cause is in the server log, next to the same line.",
+    "noFailures": "Nothing has failed since the server started.",
+    "times": "{count, plural, one {# time} other {# times}}",
+    "server": "Server",
+    "version": "Version",
+    "started": "Started",
+    "runtime": "Runs on",
+    "mail": "Outgoing mail",
+    "mailOff": "not set up: links are handed over by people",
+    "sso": "Single sign-on",
+    "mcp": "MCP over HTTP",
+    "on": "on",
+    "off": "off",
+    "room": "Space",
+    "roomNote": "The limits are set by variables in the server’s environment.",
+    "database": "Database",
+    "filesKept": "Files are kept",
+    "filesLocal": "on this server’s disk",
+    "filesS3": "in an S3 bucket",
+    "filesOff": "nowhere: file uploads are off",
+    "free": "Free on that disk",
+    "fileUpload": "Largest file",
+    "imageUpload": "Largest image",
+    "organizations": "Organizations",
+    "organizationsNote": "The limits apply to each organization separately.",
+    "pages": "{count, plural, one {# page} other {# pages}}",
+    "files": "Files",
+    "images": "Images",
+    "usedOf": "{used} of {limit}",
+    "nearlyFull": "almost full",
+    "nothing": "0"
   }
 }

@@ -15,6 +15,9 @@ export async function register(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return;
 
+  const { watchFailures } = await import('./lib/failures');
+  watchFailures();
+
   // Half-written mail settings stop the start: a reset message that never leaves is found out too late.
   const { readMailSettings } = await import('./lib/mail/settings');
   readMailSettings();

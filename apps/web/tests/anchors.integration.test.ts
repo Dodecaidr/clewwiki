@@ -651,6 +651,50 @@ describe.skipIf(!probe.reachable)('anchors REST API', () => {
     expect(rows.length).toBeGreaterThan(1);
     expect(rows[0]?.metadata?.ref).toBe('main');
   });
+  it('checks a whole space in one request, and can look without storing', async () => {
+    const route = await import('@/app/api/v1/spaces/[key]/anchors/check/route');
+    const checkSpace = async (token: string, key: string, body?: JsonRecord) => {
+      const response = await route.POST(
+        request(token, `/api/v1/spaces/${key}/anchors/check`, { method: 'POST', body: body && JSON.stringify(body) }),
+        { params: Promise.resolve({ key }) },
+      );
+      return { status: response.status, json: (await response.json()) as JsonRecord };
+    };
+    const extra = path.join(sourceRepo, 'Sources/Whole.swift');
+    const commit = (value: number) => {
+      writeFileSync(extra, `struct Whole {\n    func answer() -> Int {\n        return ${value}\n    }\n}\n`, 'utf8');
+      git(['add', '-A'], sourceRepo);
+      git(['-c', 'user.email=tests@clewwiki.invalid', '-c', 'user.name=clewwiki tests', 'commit', '-q', '-m', 'whole'], sourceRepo);
+    };
+    commit(1);
+    const made = await createAnchor(readWrite, { file: 'Sources/Whole.swift', qualified_name: 'Whole.answer()' });
+    expect(made.status, JSON.stringify(made.json)).toBe(201);
+    commit(2);
+
+    const { eq } = await import('drizzle-orm');
+    const stored = async () => {
+      const [row] = await db.select().from(schema.anchors).where(eq(schema.anchors.id, made.json.anchor_id as string));
+      return row!.state;
+    };
+    const looked = await checkSpace(readWrite, 'MAIN', { store: false });
+    expect(looked.status, JSON.stringify(looked.json)).toBe(200);
+    expect(looked.json).toMatchObject({ ok: false, stored: false, ref: 'main', complete: true });
+    const problem = (looked.json.problems as JsonRecord[]).find((entry) => entry.anchor_id === made.json.anchor_id);
+    expect(problem).toMatchObject({ state: 'stale', page_id: pageId });
+    expect(problem!.page_url).toContain(`/spaces/MAIN/pages/${pageId}`);
+    expect(await stored()).toBe('fresh');
+
+    const kept = await checkSpace(readWrite, 'MAIN');
+    expect(kept.json.states.stale).toBeGreaterThan(0);
+    expect(kept.json.total).toBe(Object.values(kept.json.states as Record<string, number>).reduce((sum, count) => sum + count, 0));
+    expect(await stored()).toBe('stale');
+
+    expect((await checkSpace(readOnly, 'MAIN')).status).toBe(403);
+    expect((await checkSpace(readWrite, 'NOWHERE')).status).toBe(404);
+    expect((await checkSpace(readWrite, 'MAIN', { ref: 'no-such-branch' })).status).toBe(404);
+    expect((await checkSpace(readWrite, 'MAIN', { branch: 'main' })).status).toBe(400);
+    await db.delete(schema.anchors).where(eq(schema.anchors.id, made.json.anchor_id as string));
+  }, 120_000);
   it('checks every anchor against the repository of its own space', async () => {
     // A second project, in a second space of the same workspace, with its own
     // repository — and a third space that has none linked yet.

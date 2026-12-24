@@ -771,6 +771,10 @@ The database is made anew on purpose. Restoring over an existing one with
 stops on them. Take a fresh dump first if anything in the current database may
 still be needed.
 
+**Manage → Server status** shows an instance administrator how much room files and
+images take against their limits, the space left on the disk, and what has failed
+since the server started.
+
 **Both at once, every night.** `scripts/backup.sh` takes the dump and then the
 files, checks that both can be read back, and deletes its own backups older than
 `KEEP_DAYS` (14 when not set). It needs the directory with your

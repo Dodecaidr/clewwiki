@@ -158,6 +158,12 @@ issue tracker of your own.
   goes to the trash, and the reason to the agent's inbox. Over REST:
   `decision: "decline"`.
 - **Changes** lists the pages agents archived in the last two weeks.
+- **Server status**, for instance administrators: the version, what is switched
+  on, how much room files and images take against their limits, free disk space,
+  and what has failed since the server started.
+- **Every link to code in a space can be checked with one request**,
+  `POST /api/v1/spaces/{key}/anchors/check`. A CI job reads `ok`; `store: false`
+  looks at a branch without changing anything.
 - **What changed**, on the front page and in the menu: the pages written in the
   last 7 or 30 days in every space you can see, one row per page, with a link
   that compares the page with how it was before.

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type * as ClewwikiDb from '@clewwiki/db';
 import type { Database } from '@clewwiki/db';
 import type * as DrizzleOrm from 'drizzle-orm';
+import type * as Freshness from '@/lib/pages/freshness';
 
 import { databaseUrl, prepareTestDatabase } from './helpers/database';
 import { createTestAccount } from './helpers/session';
@@ -21,7 +22,7 @@ describe.skipIf(!probe.reachable)('what changed, and what has not for long', () 
   let db: Database;
   let schema: typeof ClewwikiDb;
   let drizzle: typeof DrizzleOrm;
-  let freshness: typeof import('@/lib/pages/freshness');
+  let freshness: typeof Freshness;
   const tag = `fresh-${randomUUID().slice(0, 8)}`;
   const agent = randomUUID();
   let workspaceId = '';

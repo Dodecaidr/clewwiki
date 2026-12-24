@@ -27,7 +27,7 @@ const readManageState = cache(async (userId: string, workspaceId: string, isAdmi
     isInstanceAdmin(userId),
     isAdmin ? countPendingAccessRequests(workspaceId) : Promise.resolve(0),
   ]);
-  return { orgs, showOrgs: orgs.length > 1 || instanceAdmin, pendingRequests };
+  return { orgs, showOrgs: orgs.length > 1 || instanceAdmin, showStatus: instanceAdmin, pendingRequests };
 });
 
 /** What the "Manage" menu is made of; the bar and the space's column ask once between them. */
@@ -35,7 +35,15 @@ export function getManageState(session: SessionContext) {
   return readManageState(session.userId, session.workspace.id, session.role === 'admin');
 }
 
-export async function ManageLinks({ showOrgs, pendingRequests, isAdmin }: { showOrgs: boolean; pendingRequests: number; isAdmin: boolean }) {
+interface ManageProps {
+  showOrgs: boolean;
+  /** Runs the server, not only an organization on it. */
+  showStatus: boolean;
+  pendingRequests: number;
+  isAdmin: boolean;
+}
+
+export async function ManageLinks({ showOrgs, showStatus, pendingRequests, isAdmin }: ManageProps) {
   const t = await getTranslations('nav');
   return (
     <>
@@ -57,6 +65,11 @@ export async function ManageLinks({ showOrgs, pendingRequests, isAdmin }: { show
       {showOrgs ? (
         <Link href="/orgs" className={menuItem}>
           {t('organizations')}
+        </Link>
+      ) : null}
+      {showStatus ? (
+        <Link href="/settings/status" className={menuItem}>
+          {t('status')}
         </Link>
       ) : null}
     </>
@@ -81,7 +94,7 @@ export async function HelpLinks() {
 }
 
 /** Everything in the bar that has no room on a narrow screen, as one list. */
-export async function SiteLinks({ showOrgs, pendingRequests, isAdmin }: { showOrgs: boolean; pendingRequests: number; isAdmin: boolean }) {
+export async function SiteLinks({ showOrgs, showStatus, pendingRequests, isAdmin }: ManageProps) {
   const t = await getTranslations('nav');
   return (
     <>
@@ -96,7 +109,7 @@ export async function SiteLinks({ showOrgs, pendingRequests, isAdmin }: { showOr
       </Link>
       <div className={menuDivider} />
       <p className={menuHeading}>{t('manage')}</p>
-      <ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} isAdmin={isAdmin} />
+      <ManageLinks showOrgs={showOrgs} showStatus={showStatus} pendingRequests={pendingRequests} isAdmin={isAdmin} />
       <div className={menuDivider} />
       <p className={menuHeading}>{t('help')}</p>
       <HelpLinks />

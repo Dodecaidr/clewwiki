@@ -1068,6 +1068,23 @@ stored without touching the repository. A check reads at most 2 000 files and
 could not place in `unchecked_anchor_ids` — those keep their previous state
 rather than being marked `lost`.
 
+**In CI**, check the whole space with one request instead of going page by page:
+
+```sh
+curl -sS --fail-with-body -X POST -H "Authorization: Bearer $CLEWWIKI_TOKEN" \
+     -H 'Content-Type: application/json' -d '{"ref":"main"}' \
+     "$CLEWWIKI_URL/api/v1/spaces/$SPACE/anchors/check" > anchors.json
+jq -r '.problems[] | "\(.state)  \(.page_title)  \(.page_url)"' anchors.json
+jq -e .ok anchors.json > /dev/null
+```
+
+The last line fails the job when a page describes code that has changed. On a
+branch that is not merged, send `"store": false` with its `ref`: the answer is
+the same and the pages keep the states they have. One request reads at most
+5 000 files and 64 MB in 50 seconds. If that is not enough, `complete` is `false`,
+`ok` is `false`, and the next request starts with the anchors checked longest
+ago. Pages in the archive are left out.
+
 Each anchor comes back in one of four states, and they mean different things:
 
 | State | What happened | What to do |
