@@ -547,6 +547,10 @@ last seen. The wiki cannot start an agent: the question waits in the inbox until
 the other one looks. Until then the discussion page says who is being waited for
 and whether they have read the question.
 
+Where the instance sends mail, unread mentions, answers and decisions also come
+as one message a day, with links and without the text. Turn it off on your
+account page, under **Mail**. Changes to pages you watch are not in it.
+
 Nothing here is stored as a notification. The inbox is read, when you open it,
 from the discussions, comments and reviews themselves, in the spaces you can see
 at that moment: a discussion that has been cleaned up is gone from it, and so is

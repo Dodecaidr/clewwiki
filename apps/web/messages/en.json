@@ -987,7 +987,14 @@
     "twoStepSixDigits": "The code from the app has six digits. A backup code does not work here.",
     "twoStepWrong": "That code did not work. Wait for the next one and enter it. If that fails too, set the phone to automatic time and check that you are reading the newest clewwiki entry.",
     "twoStepNewPhone": "New phone",
-    "twoStepNewPhoneHint": "While the old phone still works, move the entries with the app’s own transfer feature. Or turn two-step sign-in off here and set it up again with the new phone."
+    "twoStepNewPhoneHint": "While the old phone still works, move the entries with the app’s own transfer feature. Or turn two-step sign-in off here and set it up again with the new phone.",
+    "mailHeading": "Mail",
+    "mailIntro": "Once a day, if somebody mentioned you, answered you or decided on your changes and you have not read it here.",
+    "mailOn": "The daily message goes to {email}.",
+    "mailOff": "No daily message.",
+    "mailStop": "Do not send",
+    "mailStart": "Send once a day",
+    "mailSaved": "Saved."
   },
   "about": {
     "title": "About clewwiki",
@@ -2612,5 +2619,12 @@
     "title": "One more step",
     "lead": "{org} asks its members for two-step sign-in. Set it up here and you are in: after the password you will also enter a code from an app on your phone.",
     "otherOrg": "Open another organization"
+  },
+  "digest": {
+    "subject": "clewwiki: {count, plural, one {# unread item} other {# unread items}}",
+    "hello": "Hello, {name}.",
+    "intro": "{count, plural, one {# item in your clewwiki inbox is} other {# items in your clewwiki inbox are}} unread since the last message:",
+    "more": "{count} more in the inbox:\n{url}",
+    "stop": "This message comes at most once a day. To stop it:\n{url}"
   }
 }

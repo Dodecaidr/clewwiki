@@ -699,6 +699,7 @@ container.
 | `SMTP_FROM` | with `SMTP_HOST` | unset | The sender: `clewwiki <wiki@example.com>`. |
 | `SMTP_TLS` | no | `starttls`; `implicit` on port 465 | `none` sends unencrypted and cannot be combined with a password. |
 | `SMTP_USER`, `SMTP_PASSWORD` | no | unset | The login, if the server wants one. Both or neither. |
+| `MAIL_DIGEST_HOUR` | no | `8` | The hour, 0 to 23 by the server's clock, of the [daily message](#outgoing-mail) about unread mentions and answers; `off` for none. |
 | `PASSWORD_SIGN_IN` | no | `on` | `off` leaves single sign-on as the only way in. Needs `OIDC_ISSUER`; see [Without passwords](#single-sign-on). |
 | `OIDC_SCOPES` | no | `openid profile email` | Scopes asked for. `openid` is always included. |
 | `OIDC_SIGN_UP` | no | `false` | Whether a person the provider vouches for who has no account here gets one on first sign-in. Off, single sign-on signs in people an administrator already invited and refuses everybody else. |
@@ -864,9 +865,10 @@ still works, but every session has to sign in again; without
 
 ## Outgoing mail
 
-Optional, and used for one thing: a link to choose a new password, sent to
-somebody who pressed **Forgot your password?** on the sign-in page. Add your mail
-server to `.env` and restart:
+Optional, and used for two things: a link to choose a new password, for somebody
+who pressed **Forgot your password?**, and one message a day to people with
+unread mentions, answers and decisions in their inbox. Add your mail server to
+`.env` and restart:
 
 ```sh
 SMTP_HOST=smtp.example.com
@@ -880,6 +882,13 @@ certificate is checked, and a password is never sent without encryption. A
 half-written configuration stops the start with a message that names the
 variable. To try it, ask for a link for your own address: what the mail server
 refused is in `docker compose logs web`, on a line with `[mail]`.
+
+The daily message goes out at eight by the server's clock, which is UTC in the
+container: `MAIL_DIGEST_HOUR` is another hour, or `off`. It says who wrote and on
+which page, with a link, and never quotes the text, because a message stays in a
+mailbox after somebody loses access here. Each person can stop it on their
+account page. It is written in the language they last signed in with. A message
+that could not be sent is made up for the next day.
 
 ## Recovering the last administrator
 

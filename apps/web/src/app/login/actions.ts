@@ -2,6 +2,7 @@
 
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { getLocale } from 'next-intl/server';
 import { z } from 'zod';
 
 import { auth } from '@/lib/auth';
@@ -11,6 +12,7 @@ import { attemptLogin, auditSignIn } from '@/lib/login';
 import { safeNext } from '@/lib/login-return';
 import { completeSecondStep } from '@/lib/members/two-factor';
 import type { CodeRefusal } from '@/lib/members/two-factor';
+import { rememberMailLocale } from '@/lib/mail/digest';
 import { OIDC_PROVIDER_ID } from '@/lib/oidc';
 
 export interface LoginFormState {
@@ -59,6 +61,7 @@ export async function signInAction(
 
 /** Where somebody goes once they are in. */
 async function enter(userId: string, formData: FormData): Promise<never> {
+  await rememberMailLocale(userId, await getLocale());
   // Signed in through an organization's entrance: work in that organization.
   const org = formData.get('org');
   if (typeof org === 'string' && org !== '') {

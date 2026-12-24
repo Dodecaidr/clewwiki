@@ -21,6 +21,8 @@ export async function register(): Promise<void> {
   // Half-written mail settings stop the start: a reset message that never leaves is found out too late.
   const { readMailSettings } = await import('./lib/mail/settings');
   readMailSettings();
+  const { readDigestHour } = await import('./lib/mail/digest-hour');
+  readDigestHour();
 
   if (process.env.RUN_MIGRATIONS_ON_START !== 'false') {
     const { runMigrations } = await import('@clewwiki/db');
@@ -32,6 +34,32 @@ export async function register(): Promise<void> {
   startDiscussionSweep();
   startImageSweep();
   startFileSweep();
+  startMailDigest();
+}
+
+/**
+ * The daily message about unread mentions and answers. Asked every ten minutes,
+ * sent once a day: a server that was down at the hour sends it when it is back.
+ */
+function startMailDigest(): void {
+  const timer = setInterval(
+    () => {
+      void (async () => {
+        // Compared inline so the Edge build drops the import, as below.
+        if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+        try {
+          const { sendDueDigests } = await import('./lib/mail/digest');
+          const { sent } = await sendDueDigests();
+          if (sent > 0) console.log(`[mail] sent ${sent} daily message(s)`);
+        } catch (error) {
+          console.error('[mail] the daily messages failed', error);
+        }
+      })();
+    },
+    10 * 60 * 1000,
+  );
+
+  timer.unref?.();
 }
 
 /**

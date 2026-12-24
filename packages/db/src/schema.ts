@@ -1893,6 +1893,23 @@ export const inboxMarks = pgTable(
 );
 
 /**
+ * The daily message about what waits for a person, where the instance sends mail.
+ * No row means nothing was sent or decided yet, and the message is on.
+ */
+export const mailDigests = pgTable('mail_digests', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  /** The language the person last read the interface in: there is no browser to ask when the message goes out. */
+  locale: text('locale'),
+  /** When this day's message was taken on, by whichever replica got there first. */
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  /** Everything up to here has been told, or there was nothing to tell. A failed message leaves it where it was. */
+  coveredUntil: timestamp('covered_until', { withTimezone: true }),
+});
+
+/**
  * Who may see a restricted space.
  *
  * Membership is about visibility and nothing more: a member of a restricted

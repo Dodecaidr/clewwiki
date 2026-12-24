@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { getLocale } from 'next-intl/server';
 
+import { rememberMailLocale, setDigestEnabled } from '@/lib/mail/digest';
 import { changeOwnName, changeOwnPassword } from '@/lib/members/account';
 import { confirmTwoStep, renewBackupCodes, startTwoStep, stopTwoStep } from '@/lib/members/two-factor';
 import type { TwoStepSetup } from '@/lib/members/two-factor';
@@ -58,6 +60,19 @@ export async function changePasswordAction(_previous: AccountFormState, formData
   // on the *response*: a page re-rendered inside this request would still be
   // read with the old one and look signed out. A redirect is a new request.
   redirect('/settings/account?password=changed');
+}
+
+export async function setMailAction(_previous: AccountFormState, formData: FormData): Promise<AccountFormState> {
+  const session = await getAccountSession();
+  if (!session) return { error: 'forbidden' };
+  try {
+    await setDigestEnabled(session.userId, formData.get('enabled') === 'on');
+    await rememberMailLocale(session.userId, await getLocale());
+    revalidatePath('/settings/account');
+    return { saved: true };
+  } catch (error) {
+    return failure(error);
+  }
 }
 
 export interface TwoStepFormState extends AccountFormState {

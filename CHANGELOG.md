@@ -31,7 +31,7 @@ issue tracker of your own.
   Nothing changes on the day of the upgrade. Afterwards such a token stops when
   that person leaves and narrows when they are demoted; another administrator can
   take it over on **Agent tokens**. All other tokens work as before.
-- **Eleven more migrations.** `0025_search_languages` rebuilds the search index and
+- **Fourteen more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
   pages and files that belong to a space; `0028_people` lets mentions belong to
@@ -41,7 +41,12 @@ issue tracker of your own.
   four columns to releases; `0033_custom_roles` adds a table and columns for named
   roles, and changes nobody's rights; `0034_space_folders` adds a table of folders
   and fills it from the files there are; `0035_kept_texts` adds tables for the
-  history of skills, unsaved text and the names of people who left.
+  history of skills, unsaved text and the names of people who left;
+  `0036_page_links` adds an index over the text of pages, `0037_page_confirmed`
+  two columns, and `0038_mail_digests` a table for the daily message.
+- **Mail starts going out once a day** where `SMTP_HOST` is set: a message to
+  people with unread mentions, answers or decisions. `MAIL_DIGEST_HOUR=off` keeps
+  mail to password links only.
 - **Claude Code connected with the command from the wiki?** The old command wrote
   the token itself into Claude Code's settings file. The new one on **Connect an
   agent** writes the name of the variable. To switch, run `claude mcp remove
@@ -135,6 +140,9 @@ issue tracker of your own.
   authenticator app after the password, ten backup codes, and an option not to ask
   on the same device for 30 days. An administrator can turn it off for somebody
   who lost the phone; `clewwiki disable-2fa <email>` does it on the server.
+- **One message a day about what waits for you**, where the instance sends mail:
+  unread mentions, answers and decisions, with links. Each person can turn it off,
+  and `MAIL_DIGEST_HOUR` sets the hour.
 - **An organization can require the second step** from everybody who signs in with
   a password, on **Members**. Until it is set up, the wiki shows only that screen.
 - **Passwords can be switched off** where there is single sign-on:

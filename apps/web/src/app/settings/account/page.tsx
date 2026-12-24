@@ -8,11 +8,14 @@ import { Alert } from '@/components/ui/card';
 import { Section } from '@/components/ui/section';
 import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { loginHref } from '@/lib/login-href';
+import { digestEnabled } from '@/lib/mail/digest';
+import { readDigestHour } from '@/lib/mail/digest-hour';
+import { mailConfigured } from '@/lib/mail/settings';
 import { getSessionContext } from '@/lib/session';
 
 import { getTwoStepState } from '@/lib/members/two-factor';
 
-import { NameForm, PasswordForm } from './account-forms';
+import { MailForm, NameForm, PasswordForm } from './account-forms';
 import { TwoStepManage, TwoStepSetup } from './two-step';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +33,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const t = await getTranslations('account');
   const tm = await getTranslations('members');
   const twoStep = await getTwoStepState(session.userId);
+  const mail = mailConfigured() && readDigestHour() !== null;
   const { twostep } = await searchParams;
 
   return (
@@ -76,6 +80,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             ) : null}
           </Section>
         </>
+      ) : null}
+
+      {mail ? (
+        <Section id="mail" title={t('mailHeading')} note={<p>{t('mailIntro')}</p>}>
+          <MailForm enabled={await digestEnabled(session.userId)} email={session.email} />
+        </Section>
       ) : null}
     </div>
   );

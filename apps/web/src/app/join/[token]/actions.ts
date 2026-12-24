@@ -3,7 +3,9 @@
 import { randomBytes } from 'node:crypto';
 
 import { redirect } from 'next/navigation';
+import { getLocale } from 'next-intl/server';
 
+import { rememberMailLocale } from '@/lib/mail/digest';
 import { MemberError, acceptInvitation, acceptInvitationAsMember } from '@/lib/members/service';
 import { passwordSignInAllowed } from '@/lib/password-sign-in';
 import { rememberOrganization } from '@/lib/orgs/cookie';
@@ -28,7 +30,8 @@ export async function acceptInvitationAction(_previous: JoinFormState, formData:
   }
 
   try {
-    await acceptInvitation({ token, name, password });
+    const { userId } = await acceptInvitation({ token, name, password });
+    await rememberMailLocale(userId, await getLocale());
   } catch (error) {
     if (error instanceof MemberError) {
       const code = error.code;

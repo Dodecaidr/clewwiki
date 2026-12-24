@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
+import { getLocale } from 'next-intl/server';
 
 import { auth } from '@/lib/auth';
 import { auditSignIn } from '@/lib/login';
+import { rememberMailLocale } from '@/lib/mail/digest';
 import { ensureOidcMembership } from '@/lib/members/sso';
 
 /**
@@ -27,5 +29,6 @@ export default async function SsoLandingPage() {
     redirect('/login?sso=denied');
   }
   await auditSignIn(session.user.id, 'sso', new Headers(await headers()));
+  await rememberMailLocale(session.user.id, await getLocale());
   redirect('/');
 }

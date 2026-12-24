@@ -84,6 +84,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      MAIL_DIGEST_HOUR: ${MAIL_DIGEST_HOUR:-8}
       # Images uploaded into pages live in the database. 0 switches uploads off.
       IMAGE_MAX_UPLOAD_MB: ${IMAGE_MAX_UPLOAD_MB:-5}
       IMAGE_STORE_MAX_MB: ${IMAGE_STORE_MAX_MB:-2048}
