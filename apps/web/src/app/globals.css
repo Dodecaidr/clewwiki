@@ -621,7 +621,11 @@
     .thread {
       --thread: -25px;
     }
+    .seg {
+      flex-wrap: wrap;
+    }
     .seg > * {
+      flex: 1 0 auto;
       min-height: 2.75rem;
       padding-inline: 0.5rem;
     }

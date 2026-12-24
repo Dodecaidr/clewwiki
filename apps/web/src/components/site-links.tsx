@@ -91,6 +91,9 @@ export async function SiteLinks({ showOrgs, pendingRequests, isAdmin }: { showOr
       <Link href="/presence" className={menuItem}>
         {t('presence')}
       </Link>
+      <Link href="/changes" className={menuItem}>
+        {t('changes')}
+      </Link>
       <div className={menuDivider} />
       <p className={menuHeading}>{t('manage')}</p>
       <ManageLinks showOrgs={showOrgs} pendingRequests={pendingRequests} isAdmin={isAdmin} />

@@ -58,6 +58,8 @@ export interface PageResource {
    */
   /** Since when the page is in the archive, where it can be read and not written. */
   archived_at: string | null;
+  /** When a person said this version was still right; null once it has been written since. */
+  confirmed_at: string | null;
   anchors: AnchorResource[];
   /**
    * The lease currently held on this page, when there is one. A reader sees it
@@ -110,6 +112,11 @@ export interface SerializePageOptions {
   unreviewed?: boolean;
 }
 
+/** The confirmation, if nothing was written after it. */
+export function confirmedSinceWritten(page: Pick<PageRecord, 'confirmedAt' | 'updatedAt'>): Date | null {
+  return page.confirmedAt !== null && page.confirmedAt >= page.updatedAt ? page.confirmedAt : null;
+}
+
 /**
  * `space` is the page's own space. A linked page is serialised with the same
  * one: a pair never spans two spaces.
@@ -134,6 +141,7 @@ export function toPageResource(
     updated_at: page.updatedAt.toISOString(),
     updated_by: { type: page.updatedByType, id: page.updatedById },
     archived_at: page.archivedAt?.toISOString() ?? null,
+    confirmed_at: confirmedSinceWritten(page)?.toISOString() ?? null,
     anchors: (options.anchors ?? []).map(toAnchorResource),
   };
 

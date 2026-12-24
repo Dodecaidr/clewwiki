@@ -86,8 +86,8 @@ export function spaceImportRunHref(spaceKey: string, importId: string): string {
   return `${spaceImportHref(spaceKey)}/${importId}`;
 }
 
-/** What changed in a space: the review queue, or with `view=all` every revision. */
-export function spaceChangesHref(spaceKey: string, view?: 'all'): string {
+/** What changed in a space: the review queue, with `view=all` every revision, with `view=old` what nobody has touched for long. */
+export function spaceChangesHref(spaceKey: string, view?: 'all' | 'old'): string {
   const base = `${spaceHref(spaceKey)}/changes`;
   return view ? `${base}?view=${view}` : base;
 }

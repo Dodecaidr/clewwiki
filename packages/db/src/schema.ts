@@ -653,6 +653,9 @@ export const pages = pgTable(
      * read and is left out of the tree, of lists and of search.
      */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** When a person last said the page was still right, and who. It holds until the next version. */
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    confirmedById: text('confirmed_by_id'),
     /**
      * Its place among the pages with the same parent, once somebody arranged
      * them by hand. Pages without one come after, by path.

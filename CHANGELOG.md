@@ -158,6 +158,12 @@ issue tracker of your own.
   goes to the trash, and the reason to the agent's inbox. Over REST:
   `decision: "decline"`.
 - **Changes** lists the pages agents archived in the last two weeks.
+- **What changed**, on the front page and in the menu: the pages written in the
+  last 7 or 30 days in every space you can see, one row per page, with a link
+  that compares the page with how it was before.
+- **Unchanged for long**, under a space's Changes: pages nobody has written for
+  3, 6 or 12 months. **Up to date** says a page is still right without writing a
+  version. The REST API gives the date as `confirmed_at`.
 - **An audit log screen** for administrators, under **Manage**: filters by kind of
   event, person or agent, and dates, with a CSV of what they match. Over REST
   `GET /api/v1/audit` takes the same filters, `before` and `format=csv`.

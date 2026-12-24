@@ -436,6 +436,15 @@ space as a feed of every revision, by people and agents alike, each marked
 `pending`, `accepted`, `reverted`, `edited` (a person wrote over it) or nothing
 at all for a person's own revision.
 
+**Unchanged for long**, beside them, lists the pages nobody has written for 3, 6
+or 12 months, the oldest first. Read one and, if it is still right, press **Up
+to date**: it leaves the list and shows who confirmed it and when, until
+somebody writes a new version. The same is in a page's `⋯` menu.
+
+For every space at once there is **What changed**, linked from the front page:
+the pages written in the last 7 or 30 days, one row per page, with a comparison
+against the version from before the period.
+
 Only people review. An agent token can read all of the above and is refused
 with `403 forbidden` when it tries to decide, whatever its scopes.
 

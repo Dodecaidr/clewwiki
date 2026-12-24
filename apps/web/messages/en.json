@@ -48,7 +48,8 @@
     "language": "Language",
     "view": "Theme and width",
     "myWork": "My work",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "changes": "What changed"
   },
   "home": {
     "title": "clewwiki",
@@ -93,7 +94,8 @@
     "reviewLink": "Check the changes",
     "workNote": "The last things you and your agents did",
     "changedNote": "In every space open to you",
-    "stepsDone": "{done} of {total} steps done"
+    "stepsDone": "{done} of {total} steps done",
+    "changedAll": "The last 7 or 30 days"
   },
   "pages": {
     "treeHeading": "Pages",
@@ -1790,7 +1792,8 @@
     "noteHintDecline": "Needed to decline: the agent reads it and learns what was wrong.",
     "decisionHintDecline": "An agent created this page. Accepting leaves it as it is. Declining moves it to the trash and sends your note to the agent.",
     "archivedHeading": "Archived by agents: {count}",
-    "archivedNote": "In the last {days} days. A page can be taken out of the archive on its own screen."
+    "archivedNote": "In the last {days} days. A page can be taken out of the archive on its own screen.",
+    "tabOld": "Unchanged for long"
   },
   "comments": {
     "empty": "No open comments.",
@@ -2519,7 +2522,41 @@
       "workspace_created": "Organization created",
       "workspace_initialized": "Wiki set up",
       "workspace_registration_changed": "Sign-up by request changed",
-      "page_review_declined": "Page by an agent declined"
+      "page_review_declined": "Page by an agent declined",
+      "page_confirmed": "Page confirmed as up to date"
     }
+  },
+  "whatChanged": {
+    "title": "What changed",
+    "intro": "Pages written in the spaces open to you, one row per page.",
+    "periodLabel": "Period",
+    "period": "{days} days",
+    "space": "Space",
+    "everySpace": "Every space",
+    "author": "Changed by",
+    "show": "Show",
+    "empty": "No page changed in the last {days} days.",
+    "created": "new page",
+    "versions": "{count, plural, one {# version} other {# versions}}",
+    "compare": "Compare",
+    "compareOf": "Compare the versions of “{title}”",
+    "andOthers": "and {count} more,",
+    "newer": "Newer"
+  },
+  "oldPages": {
+    "intro": "Read the page. If it is still right, press “Up to date”, and it leaves this list until the period passes again.",
+    "periodLabel": "Unchanged for",
+    "period_90": "3 months",
+    "period_180": "6 months",
+    "period_365": "A year",
+    "empty": "Every page was changed or confirmed within this period.",
+    "confirmedBefore": "Last confirmed:",
+    "confirmed": "Up to date, according to {name}:",
+    "confirm": "Mark as up to date",
+    "confirmShort": "Up to date",
+    "confirmOf": "“{title}” is up to date",
+    "more": "The {count} oldest are shown.",
+    "error": "Could not save that. Try again.",
+    "errorChanged": "The page has just been changed. Reload and read the new version."
   }
 }

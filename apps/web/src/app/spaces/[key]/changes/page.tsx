@@ -3,12 +3,14 @@ import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { OldPages } from './old-pages';
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { PageHead } from '@/components/page-head';
 import { buttonVariants } from '@/components/ui/button';
 import { Section } from '@/components/ui/section';
 import { When } from '@/components/when';
 import { Who } from '@/components/who';
+import { canWriteSpace } from '@/lib/roles';
 import { loginHref } from '@/lib/login-href';
 import { isPageServiceError } from '@/lib/pages/errors';
 import { countPendingPages, listArchivedByAgents, listChanges, listPendingPages } from '@/lib/reviews/service';
@@ -26,7 +28,7 @@ const ARCHIVED_DAYS = 14;
 
 type Props = {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ view?: string; author?: string; before?: string }>;
+  searchParams: Promise<{ days?: string; view?: string; author?: string; before?: string }>;
 };
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -55,6 +57,7 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
   const ts = await getTranslations('spaces');
   const query = await searchParams;
   const showAll = query.view === 'all';
+  const showOld = query.view === 'old';
   const author = query.author === 'agent' || query.author === 'user' ? query.author : undefined;
 
   let feed: ChangeEntry[] = [];
@@ -71,14 +74,15 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
       redirect(spaceChangesHref(space.key, 'all'));
     }
   }
-  const pending = showAll ? [] : await listPendingPages(session.workspace.id, space.id, 100);
-  const waiting = showAll ? await countPendingPages(session.workspace.id, space.id) : pending.length;
-  const archived = showAll
+  const pending = showAll || showOld ? [] : await listPendingPages(session.workspace.id, space.id, 100);
+  const waiting = showAll || showOld ? await countPendingPages(session.workspace.id, space.id) : pending.length;
+  const archived = showAll || showOld
     ? []
     : await listArchivedByAgents(session.workspace.id, space.id, ARCHIVED_DAYS);
   const tabs = [
-    { label: t('tabPendingCount', { count: waiting }), href: spaceChangesHref(space.key), active: !showAll },
+    { label: t('tabPendingCount', { count: waiting }), href: spaceChangesHref(space.key), active: !showAll && !showOld },
     { label: t('tabAll'), href: spaceChangesHref(space.key, 'all'), active: showAll },
+    { label: t('tabOld'), href: spaceChangesHref(space.key, 'old'), active: showOld },
   ];
 
   const last = feed[feed.length - 1];
@@ -125,7 +129,14 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
         </div>
       </PageHead>
 
-      {showAll ? (
+      {showOld ? (
+        <OldPages
+          workspaceId={session.workspace.id}
+          space={space}
+          days={query.days}
+          mayWrite={!space.archivedAt && canWriteSpace(session, space.id)}
+        />
+      ) : showAll ? (
         <div className="border-t-2 border-foreground pt-3">
           {feed.length === 0 ? <p className="text-lg">{t('emptyAll')}</p> : null}
           <ul className="rows">

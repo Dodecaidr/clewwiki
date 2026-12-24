@@ -60,6 +60,8 @@ import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
 import { getIssueSummaries } from '@/lib/trackers/service';
 import { findIssueKeys, issueLinker, issueUrl, readTrackers, trackerForKey } from '@/lib/trackers/settings';
+import { ConfirmPageButton } from '@/components/confirm-page-button';
+import { confirmedSinceWritten } from '@/lib/pages/serialize';
 import { PresenceHeartbeat } from '@/components/presence-heartbeat';
 import {
   newSpaceDiscussionHref,
@@ -174,6 +176,7 @@ export default async function PageView({ params, searchParams }: Props) {
   }
   const t = await getTranslations('pages');
   const ts = await getTranslations('spaces');
+  const told = await getTranslations('oldPages');
   const taway = await getTranslations('putAway');
   const format = await getFormatter();
 
@@ -217,6 +220,11 @@ export default async function PageView({ params, searchParams }: Props) {
       countPagesBelow(page),
       listBacklinks(page, { spaceIds: session.spaceIds }),
     ]);
+  const confirmedAt = confirmedSinceWritten(page);
+  const confirmedBy =
+    confirmedAt && page.confirmedById
+      ? (await resolveActors(session.workspace.id, [{ type: 'user', id: page.confirmedById }]))({ type: 'user', id: page.confirmedById })
+      : null;
   const editedBy = nameOf({ type: page.updatedByType, id: page.updatedById });
 
   // The body is rendered once the comments are known, so that a paragraph with
@@ -458,6 +466,7 @@ export default async function PageView({ params, searchParams }: Props) {
                         <Link href={spacePageMoveHref(space.key, page.id)} className={menuItem}>
                           {t('move')}
                         </Link>
+                        <ConfirmPageButton pageId={page.id} version={page.version} title={page.title} menuClass={menuItem} />
                         <ArchivePageButton pageId={page.id} title={page.title} below={below} />
                       </>
                     ) : null}
@@ -486,6 +495,11 @@ export default async function PageView({ params, searchParams }: Props) {
             <Who type={page.updatedByType} id={page.updatedById} name={editedBy.label}>
               <When at={page.updatedAt} />
             </Who>
+            {confirmedAt && confirmedBy ? (
+              <p>
+                {told('confirmed', { name: confirmedBy.label })} <When at={confirmedAt} />
+              </p>
+            ) : null}
             <p className="flex flex-wrap gap-x-4">
               <Link href={spacePageHistoryHref(space.key, page.id)} className="tlink py-1 text-foreground max-sm:py-2.5">
                 {t('versionHistory', { version: page.version })}

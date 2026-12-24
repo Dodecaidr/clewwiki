@@ -76,6 +76,8 @@ export interface PageRecord {
   updatedAt: Date;
   deletedAt: Date | null;
   archivedAt: Date | null;
+  confirmedAt: Date | null;
+  confirmedById: string | null;
 }
 
 /**
@@ -103,6 +105,8 @@ export const pageColumns = {
   updatedAt: pages.updatedAt,
   deletedAt: pages.deletedAt,
   archivedAt: pages.archivedAt,
+  confirmedAt: pages.confirmedAt,
+  confirmedById: pages.confirmedById,
 } as const;
 
 const UNIQUE_VIOLATION = '23505';

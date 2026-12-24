@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { isPageServiceError } from '@/lib/pages/errors';
+import { confirmPage } from '@/lib/pages/freshness';
 import {
   MAX_REVIEW_NOTE_LENGTH,
   acceptPageChanges,
@@ -146,4 +147,30 @@ export async function restoreVersionAction(
 
   revalidatePath('/', 'layout');
   redirect(`${spacePageHref(space.key, page.id)}?restored=${parsed.data.version}`);
+}
+
+const confirmSchema = z.object({ pageId: z.uuid(), version: z.coerce.number().int().min(1) });
+
+/** The signed-in person read the page and it is still right. */
+export async function confirmPageAction(_previous: ReviewFormState, formData: FormData): Promise<ReviewFormState> {
+  const session = await getWriterSession();
+  if (!session) return { error: 'forbidden' };
+  const parsed = confirmSchema.safeParse({ pageId: formText(formData, 'pageId'), version: formText(formData, 'version') });
+  if (!parsed.success) return { error: 'validation' };
+  const page = await findPage(session, parsed.data.pageId);
+  if (!page) return { error: 'not_found' };
+  try {
+    await confirmPage({
+      workspaceId: session.workspace.id,
+      pageId: page.id,
+      version: parsed.data.version,
+      person: { id: session.userId, label: session.name },
+    });
+  } catch (error) {
+    if (isPageServiceError(error)) return { error: error.code };
+    console.error('[pages] confirmation failed', error);
+    return { error: 'generic' };
+  }
+  revalidatePath('/', 'layout');
+  return {};
 }
