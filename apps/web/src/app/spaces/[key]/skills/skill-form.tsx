@@ -10,6 +10,7 @@ import type { SkillFormState } from '@/app/spaces/skill-actions';
 import { renderPreviewAction } from '@/app/pages/actions';
 import { BodyEditor } from '@/components/editor/body-editor';
 import type { BodyEditorHandle } from '@/components/editor/body-editor';
+import { NoticesProvider } from '@/components/editor/notices';
 import { LeaveDialog } from '@/components/editor/leave-dialog';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { Alert } from '@/components/ui/card';
@@ -154,6 +155,7 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
         <div className="grid gap-2">
           <p className="text-sm font-semibold">{t('body')}</p>
           <p className="text-sm text-muted-foreground">{t('bodyHint')}</p>
+          <NoticesProvider>
           <BodyEditor
             name="body"
             initialBody={initial.body}
@@ -162,6 +164,7 @@ export function SkillForm({ mode, spaceKey, initial, cancelHref }: SkillFormProp
             handleRef={bodyEditor}
             renderPreview={renderPreviewAction}
           />
+          </NoticesProvider>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

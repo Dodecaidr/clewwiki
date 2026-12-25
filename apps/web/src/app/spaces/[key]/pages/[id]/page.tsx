@@ -55,7 +55,8 @@ import { paragraphsOf } from '@/lib/pages/paragraphs';
 import { CommentableBody } from '@/components/commentable-body';
 import { CommentsPanel } from '@/components/comments-panel';
 import { readRepositorySettings } from '@/lib/repository/settings';
-import { hasUnsavedText } from '@/lib/collab/unsaved';
+import { roomParticipants } from '@/lib/collab/rooms';
+import { draftTypedAt, hasUnsavedText } from '@/lib/collab/unsaved';
 import { canCommentSpace, canDeleteInSpace, canManageSpace, canWriteSpace } from '@/lib/roles';
 import { getSessionContext } from '@/lib/session';
 import { getLivePresence } from '@/lib/presence/live';
@@ -369,6 +370,8 @@ export default async function PageView({ params, searchParams }: Props) {
   // request was about it.
   const live = await getLivePresence({ workspaceId: session.workspace.id, spaceIds: session.spaceIds });
   const tlive = await getTranslations('livePresence');
+  // Whoever has the editor open now; the claim outlives them by its term.
+  const editors = [...new Set(roomParticipants(page.id).flatMap((person) => (person.user_id === session.userId ? [] : [person.name])))];
   const here = [
     ...live.people
       .filter((person) => person.page?.id === page.id && person.userId !== session.userId)
@@ -383,7 +386,7 @@ export default async function PageView({ params, searchParams }: Props) {
   const mayWrite = !space.archivedAt && canWriteSpace(session, space.id);
   // An archived page is read; what can be done with it is taking it out.
   const canChange = mayWrite && page.archivedAt === null;
-  const unsavedHere = canChange && (await hasUnsavedText(page));
+  const [unsavedHere, draftAt] = canChange ? await Promise.all([hasUnsavedText(page), draftTypedAt(page)]) : [false, null];
   const canDelete = mayWrite && canDeleteInSpace(session, space.id);
   // What a deletion would break: with subpages, links to those count as well.
   const brokenByDelete = !canDelete ? [] : below === 0 ? backlinks : await listBacklinks(page, { spaceIds: session.spaceIds, subtree: true });
@@ -556,6 +559,14 @@ export default async function PageView({ params, searchParams }: Props) {
               </div>
             ) : null}
     
+            {draftAt ? (
+              <div className="band">
+                <p>{t('draftBanner', { date: formatDateTime(format, draftAt) ?? '' })}</p>
+                <Link href={spacePageEditHref(space.key, page.id)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  {t('draftBannerOpen')}
+                </Link>
+              </div>
+            ) : null}
             {unsavedHere ? (
               <p className="flex flex-wrap gap-x-3 gap-y-1">
                 {t('unsavedHere')}{' '}
@@ -586,10 +597,12 @@ export default async function PageView({ params, searchParams }: Props) {
               </div>
             ) : null}
     
-            {claim ? (
+            {claim && isLiveSession(claim.holderLabel) && editors.length > 0 ? (
+              <p className="band block font-semibold">{t('claimEditedBy', { count: editors.length, name: format.list(editors) })}</p>
+            ) : claim && !isLiveSession(claim.holderLabel) ? (
               <p className="band block">
                 <span className="font-semibold">
-                  {t(isLiveSession(claim.holderLabel) ? 'claimEditedBy' : 'claimHeldBy', {
+                  {t('claimHeldBy', {
                     name: holderName(claim.holderLabel),
                     since: formatDateTime(format, claim.createdAt) ?? '—',
                   })}

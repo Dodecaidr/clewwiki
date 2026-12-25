@@ -4,9 +4,11 @@ import { and, desc, eq } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { pageCollabStates, pageRevisions, pageUnsavedTexts } from '@clewwiki/db';
 
+import type { DraftField, DraftFieldEntry } from '@/components/editor/collab/initial-state';
 import { boundedText } from '../bounded';
 import { getDatabase } from '../db';
 import { PageServiceError } from '../pages/errors';
+import { lastSegment } from '../pages/paths';
 import type { PageRecord } from '../pages/service';
 
 /**
@@ -26,6 +28,10 @@ export interface UnsavedText {
   before: string;
   /** What it would have become. Null when the stored document cannot be read. */
   after: string | null;
+  /** The title and the properties that were changed as well, as they were to be. */
+  fields: Partial<Record<DraftField, string>>;
+  /** Deleted by hand, rather than left behind by another version. */
+  discarded: boolean;
 }
 
 /** Most texts kept aside, and shown, for one page. */
@@ -38,10 +44,12 @@ export async function setAside(input: {
   baseVersion: number;
   state: Uint8Array;
   typedAt: Date;
-}): Promise<void> {
-  await getDatabase().transaction(async (tx) => {
-    await tx.insert(pageUnsavedTexts).values(input);
+  discarded?: boolean;
+}): Promise<string> {
+  return getDatabase().transaction(async (tx) => {
+    const [row] = await tx.insert(pageUnsavedTexts).values(input).returning({ id: pageUnsavedTexts.id });
     await tx.delete(pageCollabStates).where(eq(pageCollabStates.pageId, input.pageId));
+    return row!.id;
   });
 }
 
@@ -50,7 +58,7 @@ export async function setAside(input: {
  * alone. Not a second time: most of it may have been set aside with the session
  * it was typed in.
  */
-export async function keepAside(input: Parameters<typeof setAside>[0]): Promise<void> {
+export async function keepAside(input: Parameters<typeof setAside>[0]): Promise<string> {
   const [version] = await getDatabase()
     .select({ version: pageRevisions.version })
     .from(pageRevisions)
@@ -65,7 +73,7 @@ export async function keepAside(input: Parameters<typeof setAside>[0]): Promise<
     own.destroy();
   }
   const rows = await getDatabase()
-    .select({ state: pageUnsavedTexts.state })
+    .select({ id: pageUnsavedTexts.id, state: pageUnsavedTexts.state })
     .from(pageUnsavedTexts)
     .where(and(eq(pageUnsavedTexts.workspaceId, input.workspaceId), eq(pageUnsavedTexts.pageId, input.pageId)))
     .orderBy(desc(pageUnsavedTexts.typedAt))
@@ -77,14 +85,30 @@ export async function keepAside(input: Parameters<typeof setAside>[0]): Promise<
     const doc = new Y.Doc();
     try {
       Y.applyUpdate(doc, row.state);
-      if (Y.snapshotContainsUpdate(Y.snapshot(doc), input.state)) return;
+      if (Y.snapshotContainsUpdate(Y.snapshot(doc), input.state)) return row.id;
     } catch {
       // Unreadable: it cannot stand in for this one.
     } finally {
       doc.destroy();
     }
   }
-  await getDatabase().insert(pageUnsavedTexts).values(input);
+  const [row] = await getDatabase().insert(pageUnsavedTexts).values(input).returning({ id: pageUnsavedTexts.id });
+  return row!.id;
+}
+
+/** When the draft over the page's current version was last typed in; null when there is none. */
+export async function draftTypedAt(page: Pick<PageRecord, 'id' | 'workspaceId' | 'contentHash'>): Promise<Date | null> {
+  const [state] = await getDatabase()
+    .select({ updatedAt: pageCollabStates.updatedAt })
+    .from(pageCollabStates)
+    .where(
+      and(
+        eq(pageCollabStates.workspaceId, page.workspaceId),
+        eq(pageCollabStates.pageId, page.id),
+        eq(pageCollabStates.baseContentHash, page.contentHash),
+      ),
+    );
+  return state?.updatedAt ?? null;
 }
 
 /** Whether anything is set aside for a page. */
@@ -140,6 +164,7 @@ export async function listUnsavedTexts(page: PageRecord): Promise<UnsavedText[]>
       id: pageUnsavedTexts.id,
       baseVersion: pageUnsavedTexts.baseVersion,
       typedAt: pageUnsavedTexts.typedAt,
+      discarded: pageUnsavedTexts.discarded,
       state: pageUnsavedTexts.state,
       before: pageRevisions.body,
     })
@@ -154,22 +179,31 @@ export async function listUnsavedTexts(page: PageRecord): Promise<UnsavedText[]>
   if (rows.length === 0) return [];
 
   // The editor's schema, needed only here and only when there is something to read.
-  const { bindBase, serializeShared } = await import('@/components/editor/collab/initial-state');
+  const { bindBase, readDraftFields, serializeShared } = await import('@/components/editor/collab/initial-state');
+  const now: Record<DraftField, string> = {
+    title: page.title,
+    segment: lastSegment(page.path),
+    parentId: page.parentId ?? '',
+    kind: page.kind,
+    summary: page.summary ?? '',
+  };
   const texts = rows.map(({ state, ...row }): UnsavedText => {
     const doc = new Y.Doc();
     try {
       Y.applyUpdate(doc, state);
       const parsed = boundedText('base', row.before, () => bindBase(row.before));
-      return { ...row, after: parsed ? serializeShared(doc, parsed) : null };
+      const typed = Object.entries(readDraftFields(doc)) as [DraftField, DraftFieldEntry][];
+      const fields = Object.fromEntries(typed.filter(([name, entry]) => entry.value !== now[name] && entry.value !== entry.was).map(([name, entry]) => [name, entry.value]));
+      return { ...row, fields, after: parsed ? serializeShared(doc, parsed) : null };
     } catch (error) {
       console.error('[collab] an unsaved text could not be read', error);
-      return { ...row, after: null };
+      return { ...row, fields: {}, after: null };
     } finally {
       doc.destroy();
     }
   });
   // Somebody else in the session saved it meanwhile: there is nothing to offer.
-  const kept = texts.filter((text) => text.after === null || text.after.trim() !== page.body.trim());
+  const kept = texts.filter((text) => text.after === null || Object.keys(text.fields).length > 0 || text.after.trim() !== page.body.trim());
   for (const text of texts) if (!kept.includes(text)) await deleteUnsavedText(page, text.id);
   return kept;
 }

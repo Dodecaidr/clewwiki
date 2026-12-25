@@ -60,12 +60,25 @@ function ChartDialogBody({
   onSave: (source: string) => void;
 }) {
   const t = useTranslations('editor');
-  const startingDraft = initialSource === null ? draftFromType('bar') : draftFromSource(initialSource);
-  const [draft, setDraft] = useState<ChartDraft>(startingDraft ?? draftFromType('bar'));
+  const sample = (): ChartDraft => {
+    const bar = draftFromType('bar');
+    const names = [t('chartSampleBefore'), t('chartSampleAfter')];
+    return {
+      ...bar,
+      title: t('chartSampleTitle'),
+      unit: t('chartSampleUnit'),
+      yLabel: t('chartSampleAxis'),
+      x: [t('chartSampleFirst'), t('chartSampleSecond'), t('chartSampleThird')],
+      series: bar.series.map((entry, index) => ({ ...entry, name: names[index] ?? entry.name })),
+    };
+  };
+  const startingDraft = initialSource === null ? sample() : draftFromSource(initialSource);
+  const [draft, setDraft] = useState<ChartDraft>(startingDraft ?? sample);
   const [tab, setTab] = useState<'form' | 'json'>(startingDraft ? 'form' : 'json');
   const [json, setJson] = useState<string>(initialSource ?? draftToSource(draft));
 
   const source = tab === 'form' ? draftToSource(draft) : json;
+  const [opened] = useState(source);
   const result = parseChartSource(source);
   const scatter = isScatter(draft.type);
   const partToWhole = isPartToWhole(draft.type);
@@ -99,6 +112,7 @@ function ChartDialogBody({
     <EditorDialog
       open
       onClose={onCancel}
+      changed={source !== opened}
       size="lg"
       title={mode === 'insert' ? t('chartInsertTitle') : t('chartEditTitle')}
       description={t('chartLimits', {
@@ -108,11 +122,11 @@ function ChartDialogBody({
       })}
       footer={
         <>
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            {t('dialogCancel')}
-          </Button>
           <Button size="sm" onClick={save} disabled={!result.ok}>
             {mode === 'insert' ? t('chartInsert') : t('chartSave')}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onCancel}>
+            {t('dialogCancel')}
           </Button>
         </>
       }

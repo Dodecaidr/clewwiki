@@ -5,10 +5,13 @@ import type { Editor, Range } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
 import Suggestion from '@tiptap/suggestion';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useRef } from 'react';
+import { Fragment, useEffect, useId, useRef } from 'react';
 
+import { BLOCK_GROUPS, BLOCK_ITEMS } from './block-items';
 import type { BlockItem } from './block-items';
-import { typingPanel } from '@/components/ui/menu';
+import { FloatingPanel } from './floating-panel';
+import type { Anchor } from './floating-panel';
+import { MenuGroup, MenuRow, RowText, rowClass } from './menu-row';
 import { usePopupAria } from './use-popup-aria';
 import { cn } from '@/lib/utils';
 
@@ -50,6 +53,8 @@ export interface SlashMenuBridge {
 export function createSlashCommand(bridge: SlashMenuBridge) {
   return Extension.create({
     name: 'slashCommand',
+    // An open menu has the keys before a table or a list does.
+    priority: 1100,
     addProseMirrorPlugins() {
       const editor = this.editor;
       return [
@@ -117,75 +122,84 @@ export function SlashMenu({
   state,
   onChoose,
   onHover,
+  onClose,
 }: {
   /** What is typed into while the list is open. */
   field: HTMLElement;
   state: SlashMenuState;
   onChoose: (item: BlockItem) => void;
   onHover: (index: number) => void;
+  onClose: () => void;
 }) {
   const t = useTranslations('editor');
   const listId = useId();
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   usePopupAria(field, listId, state.open && state.items.length > 0 ? `${listId}-${state.index}` : null);
 
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-index="${state.index}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${state.index}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [state.index]);
 
   if (!state.open || !state.rect) return null;
-
-  // Below the cursor when it fits, above it when it does not.
-  const menuHeight = 300;
-  const top =
-    state.rect.bottom + 6 + menuHeight > window.innerHeight
-      ? state.rect.top - 6 - menuHeight
-      : state.rect.bottom + 6;
-  const left = Math.min(state.rect.left, window.innerWidth - 272);
+  const { rect } = state;
 
   return (
-    <div
-      className={cn(typingPanel, 'fixed z-50 w-64')}
-      style={{ top: Math.max(8, top), left: Math.max(8, left) }}
-    >
-      <p id={`${listId}-label`} className="px-3 pb-1 pt-2 text-sm text-muted-foreground">
-        {t('slashMenuLabel')}
-      </p>
+    <FloatingPanel anchor={() => rect} label={t('insertLabel')} role="presentation" width={380} passive onClose={onClose}>
       {state.items.length === 0 ? (
-        <p className="px-3 py-1.5 text-muted-foreground">{t('slashNoResults', { query: state.query })}</p>
+        <p className="px-4 py-3 text-muted-foreground">{t('slashNoResults', { query: state.query })}</p>
       ) : (
-        <ul
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          aria-labelledby={`${listId}-label`}
-          className="max-h-64 overflow-y-auto"
-        >
+        <div ref={listRef} id={listId} role="listbox" aria-label={t('insertLabel')} className="pb-1.5">
           {state.items.map((item, index) => (
-            <li
-              key={item.id}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === state.index}
-              data-index={index}
-              className={cn(
-                'flex min-h-9 cursor-pointer items-center px-3 py-1 max-lg:min-h-11',
-                index === state.index ? 'bg-foreground text-background' : 'hover:bg-secondary',
-              )}
-              onMouseEnter={() => onHover(index)}
-              onMouseDown={(event) => {
-                // Keep the editor's selection where the slash was typed.
-                event.preventDefault();
-                onChoose(item);
-              }}
-            >
-              {t(item.labelKey)}
-            </li>
+            <Fragment key={item.id}>
+              {/* What was typed puts the closest first, so the groups no longer hold. */}
+              {state.query === '' && item.group !== state.items[index - 1]?.group ? (
+                <div role="presentation">
+                  <MenuGroup>{t(`insertGroup_${item.group}`)}</MenuGroup>
+                </div>
+              ) : null}
+              <div
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === state.index}
+                data-index={index}
+                className={cn(rowClass, 'min-h-10', index === state.index && 'bg-secondary shadow-[inset_3px_0_0_var(--color-foreground)]')}
+                onMouseMove={() => index === state.index || onHover(index)}
+                onMouseDown={(event) => {
+                  // Keep the editor's selection where the slash was typed.
+                  event.preventDefault();
+                  onChoose(item);
+                }}
+              >
+                <RowText icon={item.id} name={t(`insert_${item.id}`)} about={item.about ? t(`insertAbout_${item.id}`) : undefined} keys={item.typed} />
+              </div>
+            </Fragment>
           ))}
-        </ul>
+        </div>
       )}
-    </div>
+    </FloatingPanel>
+  );
+}
+
+/** The same list as a menu, for the button on the bar and the `+` beside a block. */
+export function InsertMenu({ anchor, onChoose, onClose }: { anchor: Anchor; onChoose: (item: BlockItem) => void; onClose: () => void }) {
+  const t = useTranslations('editor');
+  return (
+    <FloatingPanel anchor={anchor} label={t('insertLabel')} role="menu" width={380} onClose={onClose} className="pb-1.5">
+      {BLOCK_GROUPS.map((group) => (
+        <div key={group} role="group" aria-label={t(`insertGroup_${group}`)}>
+          <MenuGroup>{t(`insertGroup_${group}`)}</MenuGroup>
+          {BLOCK_ITEMS.filter((item) => item.group === group).map((item) => (
+            <MenuRow
+              key={item.id}
+              icon={item.id}
+              name={t(`insert_${item.id}`)}
+              about={item.about ? t(`insertAbout_${item.id}`) : undefined}
+              keys={item.typed}
+              onChoose={() => onChoose(item)}
+            />
+          ))}
+        </div>
+      ))}
+    </FloatingPanel>
   );
 }

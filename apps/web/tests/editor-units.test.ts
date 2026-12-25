@@ -80,17 +80,17 @@ describe('link and image addresses', () => {
 });
 
 describe('slash menu', () => {
-  const label = (item: { labelKey: string }) => item.labelKey;
+  const label = (item: { id: string }) => item.id;
 
   it('offers every block when nothing is typed', () => {
     const ids = filterBlockItems('', label).map((item) => item.id);
-    expect(ids).toEqual(expect.arrayContaining(['h1', 'h2', 'h3', 'table', 'mermaid', 'chart', 'callout-warning', 'task', 'image', 'code', 'rule']));
+    expect(ids).toEqual(expect.arrayContaining(['h2', 'h3', 'table', 'mermaid', 'chart', 'warning', 'task', 'image', 'file', 'page', 'person', 'code', 'rule']));
   });
 
   it('matches English and Russian keywords', () => {
     expect(filterBlockItems('diagram', label).map((item) => item.id)).toContain('mermaid');
     expect(filterBlockItems('cha', label).map((item) => item.id)[0]).toBe('chart');
     expect(filterBlockItems('таблица', label).map((item) => item.id)).toEqual(['table']);
-    expect(filterBlockItems('warning', label).map((item) => item.id)).toContain('callout-warning');
+    expect(filterBlockItems('warning', label).map((item) => item.id)).toContain('warning');
   });
 });

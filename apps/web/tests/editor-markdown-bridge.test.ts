@@ -285,3 +285,101 @@ describe('serialising new content', () => {
     expect(serializeNodes(normalize(parsed.doc).content ?? [], parsed.style)).toBe(markdown.trimEnd());
   });
 });
+
+describe('spaces and stars', () => {
+  const text = (value: string, ...marks: string[]) => ({ type: 'text', text: value, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
+  const write = (...content: JSONContent[]) => serializeNodes([{ type: 'paragraph', content }], parseMarkdown('').style);
+
+  it('takes a space at the edge of bold text out of it', () => {
+    expect(write(text('a'), text(' b ', 'bold'), text('c'))).toBe('a **b** c');
+    expect(write(text('a ', 'bold'), text('b', 'bold', 'italic'))).toBe('**a *b***');
+    expect(write(text(' ', 'bold'), text('x'))).toBe('x');
+  });
+
+  it('writes a star between spaces as a star', () => {
+    expect(write(text('2 * 3 * 4'))).toBe('2 * 3 * 4');
+    expect(write(text('* not a list'))).toBe('\\* not a list');
+    expect(write(text('a*b*c'))).toBe('a\\*b\\*c');
+    expect(parseMarkdown('2 * 3 * 4').doc.content?.[0]?.content).toEqual([{ type: 'text', text: '2 * 3 * 4' }]);
+  });
+
+  it('draws a line break in a cell and no other tag', async () => {
+    const html = await renderMarkdown('| a |\n| --- |\n| one<br>two<b>x</b> |\n\nout<br>side');
+    expect(html).toContain('one<br>');
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('outside');
+  });
+});
+
+describe('items with nothing in them yet', () => {
+  it.each([
+    ['bulletList', '- \n-\n'],
+    ['orderedList', '1.\n2. two\n'],
+    ['taskList', '- [ ]\n- [x] done\n'],
+  ])('opens a %s as a list and leaves it as it was', (type, markdown) => {
+    const result = roundTrip(markdown, normalize);
+    expect(result.doc.content?.[0]?.type).toBe(type);
+    expect(result.output).toBe(markdown);
+  });
+
+  it('writes an empty task as a task, and reads it back', () => {
+    const doc: JSONContent[] = [
+      {
+        type: 'taskList',
+        content: [false, true].map((checked) => ({ type: 'taskItem', attrs: { checked }, content: [{ type: 'paragraph' }] })),
+      },
+    ];
+    const written = serializeNodes(doc, parseMarkdown('').style);
+    expect(written).toBe('- [ ]\n- [x]');
+    const [list] = parseMarkdown(written).doc.content!;
+    expect(list!.type).toBe('taskList');
+    expect(list!.content!.map((item) => item.attrs!.checked)).toEqual([false, true]);
+  });
+
+  it('leaves the box alone where it is not a task', () => {
+    expect(parseMarkdown('1. [ ]\n').doc.content![0]!.type).toBe('orderedList');
+    expect(roundTrip('1. [ ]\n', normalize).output).toBe('1. [ ]\n');
+  });
+});
+
+describe('what is written reads back as what was on the screen', () => {
+  const words = (value: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text: value }] });
+  const table: JSONContent = {
+    type: 'table',
+    content: [
+      { type: 'tableRow', content: ['a', 'b'].map((value) => ({ type: 'tableHeader', content: [words(value)] })) },
+      { type: 'tableRow', content: ['1', '2'].map((value) => ({ type: 'tableCell', content: [words(value)] })) },
+    ],
+  };
+  const blocks: Record<string, JSONContent> = {
+    paragraph: words('words'),
+    table,
+    quote: { type: 'blockquote', content: [words('quoted')] },
+    note: { type: 'callout', attrs: { kind: 'NOTE' }, content: [words('noted')] },
+    list: { type: 'bulletList', content: [{ type: 'listItem', content: [words('inner')] }] },
+    numbered: { type: 'orderedList', attrs: { start: 3 }, content: [{ type: 'listItem', content: [words('third')] }] },
+    code: { type: 'codeBlock', attrs: { language: 'sh' }, content: [{ type: 'text', text: 'ls' }] },
+    heading: { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] },
+    rule: { type: 'horizontalRule' },
+  };
+  const shape = (node: JSONContent): unknown => (node.type === 'text' ? node.text : [node.type, ...(node.content ?? []).map(shape)]);
+  const pairs = Object.keys(blocks).flatMap((left) => Object.keys(blocks).map((right) => [left, right] as const));
+
+  it.each(pairs)('%s and %s inside one item of a list', (left, right) => {
+    const item = [words('first'), blocks[left]!, blocks[right]!];
+    for (const type of ['bulletList', 'orderedList', 'taskList']) {
+      const list = { type, attrs: { spread: false }, content: [{ type: type === 'taskList' ? 'taskItem' : 'listItem', content: item }] };
+      const written = serializeNodes([normalize({ type: 'doc', content: [list] }).content![0]!], parseMarkdown('').style);
+      expect(shape(parseMarkdown(written).doc)).toEqual(shape({ type: 'doc', content: [list] }));
+    }
+  });
+
+  it('leaves out line breaks at the ends of a paragraph', () => {
+    const line = { type: 'hardBreak' };
+    expect(serializeNodes([{ type: 'paragraph', content: [line, { type: 'text', text: ' a ' }, line] }, { type: 'paragraph', content: [line] }, words('b')], parseMarkdown('').style)).toBe('a\n\nb');
+  });
+
+  it('writes a word with an underscore in it as it is', () => {
+    expect(serializeNodes([words('snake_case and __init__ and _x')], parseMarkdown('').style)).toBe('snake_case and \\_\\_init\\_\\_ and \\_x');
+  });
+});

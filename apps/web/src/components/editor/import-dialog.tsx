@@ -115,11 +115,11 @@ function ImportDialogBody({ onCancel, onInsert }: { onCancel: () => void; onInse
       description={t('description')}
       footer={
         <>
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            {t('cancel')}
-          </Button>
           <Button size="sm" disabled={!result} onClick={() => result && onInsert(result.markdown)}>
             {t('insert')}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onCancel}>
+            {t('cancel')}
           </Button>
         </>
       }

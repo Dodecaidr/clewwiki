@@ -1,427 +1,390 @@
 'use client';
 
-import { EDITOR_CALLOUTS } from '@clewwiki/content/callouts';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
-import type { BlockItemActions } from './block-items';
-import { CODE_LANGUAGES, insertTable, removeCallout, setCallout, setColumnAlign } from './commands';
-import type { ColumnAlign } from './commands';
+import { BLOCK_ITEMS } from './block-items';
+import type { BlockItem } from './block-items';
+import { CODE_LANGUAGES, currentKind, moveBlock, selectionProblemNow, tablePlace, blockAt, copyBlock, deleteBlock, turnSelection } from './commands';
+import type { TurnTarget } from './commands';
+import { EditorIcon } from './editor-icons';
+import { anchorTo, FloatingPanel } from './floating-panel';
+import type { Anchor } from './floating-panel';
+import { keys } from './keys';
+import { MenuLine, MenuRow } from './menu-row';
+import { addColumnAtEnd, addRowAtEnd, TableMenu, TurnMenu } from './overlay';
+import { InsertMenu } from './slash-menu';
+import { useKeyboardInset, useNarrow } from './use-narrow';
 import { Icon } from '@/components/icons';
-import { DetailsMenu } from '@/components/ui/details-menu';
-import { menuDivider, menuHeading, menuItem, menuPanel } from '@/components/ui/menu';
 import { cn } from '@/lib/utils';
 
 /**
- * The formatting toolbar. Every control has a visible or accessible name and,
- * where there is one, its keyboard shortcut in the tooltip; toggles report
- * their state with `aria-pressed`. Controls that only make sense in a table or
- * a code block appear when the cursor is in one.
+ * The tools over the text: one line that never changes its height. What only a
+ * table, a picture or a link needs stands at the thing itself.
+ *
+ * The bar is one stop of the Tab key; the arrows go along it. On a phone it
+ * stands at the bottom, over the keyboard.
  */
 
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD = IS_MAC ? '⌘' : 'Ctrl';
-const ALT = IS_MAC ? '⌥' : 'Alt';
+export interface ToolbarProps {
+  editor: Editor;
+  onInsert: (item: BlockItem, below?: number) => void;
+  onLink: () => void;
+  onImport: () => void;
+  onFind: () => void;
+  onHelp: () => void;
+  onUndoable: (text: string) => void;
+}
 
-const tool = 'inline-flex h-10 cursor-pointer items-center gap-1 px-1.5 hover:bg-secondary max-sm:h-11';
+type OpenMenu = { kind: 'insert' | 'turn' | 'list' | 'more' | 'block' | 'row' | 'column'; anchor: Anchor };
 
-function ToolButton({
+const tool =
+  'inline-flex h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap px-2.5 text-[0.9375rem] hover:bg-secondary disabled:pointer-events-none disabled:opacity-45 ' +
+  'aria-expanded:bg-secondary aria-expanded:shadow-[inset_0_-3px_0_var(--color-foreground)] aria-pressed:bg-secondary aria-pressed:shadow-[inset_0_-3px_0_var(--color-foreground)] max-sm:h-12 max-sm:min-w-11 max-sm:text-base';
+
+function Tool({
   label,
-  shortcut,
+  combination,
   pressed,
+  open,
   disabled,
+  className,
   onClick,
   children,
-  className,
 }: {
   label: string;
-  shortcut?: string;
+  combination?: string;
   pressed?: boolean;
+  open?: boolean;
   disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
   className?: string;
+  onClick: (anchor: Anchor) => void;
+  children: ReactNode;
 }) {
   return (
     <button
       type="button"
+      data-tool
+      tabIndex={-1}
       aria-label={label}
-      title={shortcut ? `${label} (${shortcut})` : label}
+      title={combination ? `${label}, ${keys(combination)}` : label}
       aria-pressed={pressed}
+      aria-expanded={open}
+      aria-haspopup={open === undefined ? undefined : 'menu'}
       disabled={disabled}
       // Keep the editor's selection: a toolbar click must act on it.
       onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      className={cn(
-        tool,
-        'min-w-9 justify-center disabled:pointer-events-none disabled:opacity-40 max-sm:min-w-11',
-        pressed && 'bg-secondary shadow-[inset_0_-3px_0_var(--color-foreground)]',
-        className,
-      )}
+      onClick={(event) => onClick(anchorTo(event.currentTarget))}
+      className={cn(tool, className)}
     >
       {children}
     </button>
   );
 }
 
-function Menu({
-  label,
-  className,
-  children,
-}: {
-  label: string;
-  className?: string;
-  children: (close: () => void) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <DetailsMenu
-      className={cn('relative', className)}
-      open={open}
-      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary className={cn(tool, 'list-none')} onMouseDown={(event) => event.preventDefault()}>
-        {label}
-        <Icon name="down" />
-      </summary>
-      {open ? (
-        <div className={cn(menuPanel, 'left-0 max-sm:left-auto max-sm:right-0')}>{children(() => setOpen(false))}</div>
-      ) : null}
-    </DetailsMenu>
-  );
+const Divider = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border max-sm:hidden @max-[43rem]:hidden" />;
+
+/** Moves along the bar with the arrows, and back to the text with Escape. */
+function useAlongTheBar(editor: Editor) {
+  const ref = useRef<HTMLDivElement>(null);
+  const tools = (): HTMLElement[] => [...(ref.current?.querySelectorAll<HTMLElement>('[data-tool]:not(:disabled)') ?? [])].filter((entry) => entry.offsetParent !== null);
+  useEffect(() => {
+    // Whatever becomes hidden or unavailable, one tool can always be reached.
+    const all = tools();
+    if (all.length > 0 && !all.some((entry) => entry.tabIndex === 0)) all[0]!.tabIndex = 0;
+  });
+  return {
+    ref,
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        editor.commands.focus();
+        return;
+      }
+      if (!(event.target as HTMLElement).matches('[data-tool]')) return;
+      const all = tools();
+      const at = all.indexOf(event.target as HTMLElement);
+      const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const chosen = all[(next + all.length) % all.length]!;
+      for (const entry of ref.current?.querySelectorAll<HTMLElement>('[data-tool]') ?? []) entry.tabIndex = entry === chosen ? 0 : -1;
+      chosen.focus();
+    },
+  };
 }
 
-function MenuItem({
-  onClick,
-  shortcut,
-  pressed,
-  className,
-  children,
-}: {
-  onClick: () => void;
-  shortcut?: string;
-  pressed?: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      className={cn(menuItem, pressed && 'font-semibold', className)}
-    >
-      {children}
-      {shortcut ? <span className="ml-auto pl-3 text-sm font-normal text-muted-foreground max-sm:hidden">{shortcut}</span> : null}
-    </button>
-  );
-}
+const LISTS: TurnTarget[] = ['bullet', 'ordered', 'task'];
+const LIST_KEYS: Partial<Record<TurnTarget, string>> = { bullet: 'Mod+Shift+8', ordered: 'Mod+Shift+7', task: 'Mod+Shift+9' };
 
-const TABLE_PICKER_SIZE = 8;
-
-function TablePicker({ onPick }: { onPick: (rows: number, columns: number) => void }) {
+export function Toolbar({ editor, onInsert, onLink, onImport, onFind, onHelp, onUndoable }: ToolbarProps) {
   const t = useTranslations('editor');
-  const [hover, setHover] = useState({ rows: 3, columns: 3 });
-  return (
-    <div className="grid gap-2 p-3">
-      <div
-        role="group"
-        aria-label={t('tableSize')}
-        className="grid gap-0.5"
-        onKeyDown={(event) => {
-          const [down = 0, right = 0] = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[event.key] ?? [0, 0];
-          if (down === 0 && right === 0) return;
-          event.preventDefault();
-          const within = (value: number) => Math.min(TABLE_PICKER_SIZE, Math.max(1, value));
-          const cell = (within(hover.rows + down) - 1) * TABLE_PICKER_SIZE + within(hover.columns + right) - 1;
-          event.currentTarget.querySelectorAll('button')[cell]?.focus();
-        }}
-        style={{ gridTemplateColumns: `repeat(${TABLE_PICKER_SIZE}, 1.5rem)` }}
-      >
-        {Array.from({ length: TABLE_PICKER_SIZE * TABLE_PICKER_SIZE }, (_, index) => {
-          const rows = Math.floor(index / TABLE_PICKER_SIZE) + 1;
-          const columns = (index % TABLE_PICKER_SIZE) + 1;
-          const active = rows <= hover.rows && columns <= hover.columns;
-          return (
-            <button
-              key={index}
-              type="button"
-              // One stop of the Tab key; the arrows go between the sizes.
-              tabIndex={rows === hover.rows && columns === hover.columns ? 0 : -1}
-              aria-label={t('tableInsert', { rows, columns })}
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setHover({ rows, columns })}
-              onFocus={() => setHover({ rows, columns })}
-              onClick={() => onPick(rows, columns)}
-              className={cn('size-6 border', active ? 'border-foreground bg-foreground' : 'border-muted-foreground')}
-            />
-          );
-        })}
-      </div>
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        {t('tableInsert', { rows: hover.rows, columns: hover.columns })}
-      </p>
-    </div>
-  );
-}
-
-export function Toolbar({
-  editor,
-  actions,
-  onLink,
-  onImport,
-}: {
-  editor: Editor;
-  actions: BlockItemActions;
-  onLink: () => void;
-  /** Brings in a table or a document from a file. */
-  onImport: () => void;
-}) {
-  const t = useTranslations('editor');
+  const narrow = useNarrow();
+  const inset = useKeyboardInset();
+  const along = useAlongTheBar(editor);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const state = useEditorState({
     editor,
-    selector: ({ editor: current }) => ({
-      paragraph: current.isActive('paragraph'),
-      h1: current.isActive('heading', { level: 1 }),
-      h2: current.isActive('heading', { level: 2 }),
-      h3: current.isActive('heading', { level: 3 }),
-      bold: current.isActive('bold'),
-      italic: current.isActive('italic'),
-      strike: current.isActive('strike'),
-      code: current.isActive('code'),
-      link: current.isActive('link'),
-      bullet: current.isActive('bulletList'),
-      ordered: current.isActive('orderedList'),
-      task: current.isActive('taskList'),
-      quote: current.isActive('blockquote'),
-      callout: current.isActive('callout'),
-      codeBlock: current.isActive('codeBlock'),
-      language: String(current.getAttributes('codeBlock').language ?? ''),
-      table: current.isActive('table'),
-      canUndo: current.can().undo(),
-      canRedo: current.can().redo(),
+    selector: ({ editor: now }) => ({
+      kind: currentKind(now.state),
+      editable: now.isEditable,
+      bold: now.isActive('bold'),
+      italic: now.isActive('italic'),
+      strike: now.isActive('strike'),
+      code: now.isActive('code'),
+      link: now.isActive('link'),
+      list: now.isActive('bulletList') || now.isActive('orderedList') || now.isActive('taskList'),
+      codeBlock: now.isActive('codeBlock'),
+      language: String(now.getAttributes('codeBlock').language ?? ''),
+      table: tablePlace(now.state),
+      canUndo: now.can().undo(),
+      canRedo: now.can().redo(),
+      block: blockAt(now.state.doc, now.state.selection.from)?.pos ?? null,
     }),
   });
 
+  const locked = state.editable ? undefined : '*:opacity-45';
   const chain = () => editor.chain().focus();
-  const blockType = state.h1 ? 'h1' : state.h2 ? 'h2' : state.h3 ? 'h3' : 'paragraph';
-  const lists = (close: () => void, className?: string) => (
+  const open = (kind: OpenMenu['kind']) => (anchor: Anchor) => setMenu(menu?.kind === kind ? null : { kind, anchor });
+  const close = () => {
+    setMenu(null);
+    editor.commands.focus(undefined, { scrollIntoView: false });
+  };
+  const act = (run: () => void) => () => {
+    setMenu(null);
+    run();
+  };
+  const itemNamed = (id: string): BlockItem => BLOCK_ITEMS.find((item) => item.id === id)!;
+
+  const undo = (
+    <Tool label={t('undo')} combination="Mod+Z" disabled={!state.canUndo} onClick={() => chain().undo().run()}>
+      <Icon name="undo" className="size-5" />
+    </Tool>
+  );
+  const insert = (
+    <Tool label={t('insertLabel')} open={menu?.kind === 'insert'} onClick={open('insert')} className="mx-2 border border-foreground px-3.5 font-semibold max-sm:mx-0 max-sm:mr-1 max-sm:h-10">
+      <Icon name="plus" />
+      {t('insert')}
+    </Tool>
+  );
+  const kind = (
+    <Tool label={t('kindOfBlock', { kind: t(`kind_${state.kind}`) })} open={menu?.kind === 'turn'} onClick={open('turn')} className={narrow ? undefined : 'min-w-30 justify-between'}>
+      {t(`kind_${state.kind}`)}
+      <Icon name="down" />
+    </Tool>
+  );
+  const marks = (
     <>
-      <MenuItem className={className} pressed={state.bullet} shortcut={`${MOD}+Shift+8`} onClick={() => {
-          chain().toggleBulletList().run();
-          close();
-        }}>
-        {t('bulletList')}
-      </MenuItem>
-      <MenuItem className={className} pressed={state.ordered} shortcut={`${MOD}+Shift+7`} onClick={() => {
-          chain().toggleOrderedList().run();
-          close();
-        }}>
-        {t('orderedList')}
-      </MenuItem>
-      <MenuItem className={className} pressed={state.task} shortcut={`${MOD}+Shift+9`} onClick={() => {
-          chain().toggleTaskList().run();
-          close();
-        }}>
-        {t('taskList')}
-      </MenuItem>
+      <Tool label={t('bold')} combination="Mod+B" pressed={state.bold} onClick={() => chain().toggleBold().run()}>
+        <strong>{t('boldMark')}</strong>
+      </Tool>
+      <Tool label={t('italic')} combination="Mod+I" pressed={state.italic} onClick={() => chain().toggleItalic().run()}>
+        <em>{t('italicMark')}</em>
+      </Tool>
+      <Tool label={t('link')} combination="Mod+K" pressed={state.link} onClick={onLink} className="@max-[32.5rem]:hidden">
+        {narrow ? <EditorIcon name="link" /> : t('link')}
+      </Tool>
+    </>
+  );
+  const list = (
+    <Tool label={t('list')} open={menu?.kind === 'list'} pressed={state.list || undefined} onClick={open('list')}>
+      {t('list')}
+      <Icon name="down" />
+    </Tool>
+  );
+  const language = state.codeBlock ? (
+    <label className="ml-2 inline-flex shrink-0 items-center gap-2 text-sm">
+      {t('codeLanguage')}
+      <input
+        list="editor-code-languages"
+        value={state.language}
+        placeholder={t('codeLanguageNone')}
+        onChange={(event) => {
+          const value = event.target.value.trim();
+          editor.chain().updateAttributes('codeBlock', { language: value === '' ? null : value }).run();
+        }}
+        onKeyDown={(event) => {
+          // The editor sits inside the page form; Enter here must not save the page.
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          editor.commands.focus();
+        }}
+        className="field h-10 w-32 px-2 font-mono text-sm"
+      />
+      <datalist id="editor-code-languages">
+        {CODE_LANGUAGES.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+    </label>
+  ) : null;
+
+  const { block, table } = state;
+  const menus = (
+    <>
+      {menu?.kind === 'insert' ? <InsertMenu anchor={menu.anchor} onClose={close} onChoose={(item) => act(() => onInsert(item))()} /> : null}
+      {menu?.kind === 'turn' ? (
+        <TurnMenu
+          anchor={menu.anchor}
+          current={state.kind}
+          problem={(target) => selectionProblemNow(editor, target)}
+          onChoose={(target) => act(() => turnSelection(editor, target))()}
+          onClose={close}
+        />
+      ) : null}
+      {menu?.kind === 'list' ? (
+        <FloatingPanel anchor={menu.anchor} label={t('list')} role="menu" width={300} onClose={close} className="py-1.5">
+          {LISTS.map((target) => {
+            const why = state.kind === target ? null : selectionProblemNow(editor, target);
+            return (
+              <MenuRow
+                key={target}
+                icon={target as 'bullet'}
+                name={t(`turn_${target}`)}
+                keys={keys(LIST_KEYS[target]!)}
+                checked={state.kind === target}
+                disabled={why !== null}
+                about={why ? t(`turnProblem_${why}`) : undefined}
+                // The same line again gives the paragraphs back.
+                onChoose={act(() => turnSelection(editor, state.kind === target ? 'paragraph' : target))}
+              />
+            );
+          })}
+        </FloatingPanel>
+      ) : null}
+      {menu?.kind === 'more' ? (
+        <FloatingPanel anchor={menu.anchor} label={t('toolsMore')} role="menu" width={340} onClose={close} className="py-1.5">
+          {table ? (
+            <>
+              <MenuRow icon="rowDown" name={t('tableRowMenu', { number: table.row + 1 })} onChoose={() => setMenu({ ...menu, kind: 'row' })} />
+              <MenuRow icon="columnRight" name={t('tableColumnMenu', { name: table.name || String(table.column + 1) })} onChoose={() => setMenu({ ...menu, kind: 'column' })} />
+              <MenuLine />
+            </>
+          ) : null}
+          <MenuRow icon="strike" name={t('strike')} keys={keys('Mod+Shift+S')} checked={state.strike} onChoose={act(() => chain().toggleStrike().run())} />
+          <MenuRow icon="code" name={t('inlineCode')} keys={keys('Mod+E')} checked={state.code} onChoose={act(() => chain().toggleCode().run())} />
+          <MenuLine />
+          <MenuRow icon="table" name={t('importTable')} about={t('importAbout')} onChoose={act(onImport)} />
+          <MenuRow icon="keys" name={t('keysTitle')} keys={keys('Mod+/')} onChoose={act(onHelp)} />
+        </FloatingPanel>
+      ) : null}
+      {menu?.kind === 'block' && block !== null ? (
+        <FloatingPanel anchor={menu.anchor} label={t('blockMenu')} role="menu" width={320} onClose={close} className="py-1.5">
+          <MenuRow icon="up" name={t('moveUp')} disabled={block === 0} onChoose={act(() => moveBlock(editor, block, -1))} />
+          <MenuRow
+            icon="down"
+            name={t('moveDown')}
+            disabled={block + (editor.state.doc.nodeAt(block)?.nodeSize ?? 0) >= editor.state.doc.content.size}
+            onChoose={act(() => moveBlock(editor, block, 1))}
+          />
+          <MenuRow icon="copy" name={t('copyBlock')} onChoose={act(() => copyBlock(editor, block))} />
+          <MenuLine />
+          <MenuRow
+            icon="delete"
+            danger
+            name={t('blockDeleteWhole')}
+            onChoose={act(() => {
+              if (deleteBlock(editor, block)) onUndoable(t('blockDeleted'));
+            })}
+          />
+        </FloatingPanel>
+      ) : null}
+      {(menu?.kind === 'row' || menu?.kind === 'column') && table ? (
+        <TableMenu editor={editor} what={menu.kind} anchor={menu.anchor} place={table} act={act} onDoom={() => undefined} onUndoable={onUndoable} onClose={close} />
+      ) : null}
     </>
   );
 
-  return (
-    <div className="grid gap-2">
-      <div role="toolbar" aria-label={t('toolbarLabel')} className="-ml-2 flex flex-wrap items-center">
-        <ToolButton label={t('undo')} shortcut={`${MOD}+Z`} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
-          <Icon name="undo" className="size-5" />
-        </ToolButton>
-        <ToolButton label={t('redo')} shortcut={`${MOD}+Shift+Z`} disabled={!state.canRedo} onClick={() => chain().redo().run()} className="max-sm:hidden sm:mr-2">
-          <Icon name="redo" className="size-5" />
-        </ToolButton>
-
-        <label className="sr-only" htmlFor="editor-block-type">
-          {t('blockType')}
-        </label>
-        <span className="relative inline-flex">
-          <select
-            id="editor-block-type"
-            value={blockType}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value === 'paragraph') chain().setParagraph().run();
-              else chain().setHeading({ level: Number(value.slice(1)) as 1 | 2 | 3 }).run();
-            }}
-            className={cn(tool, 'field-sizing-content appearance-none bg-transparent pr-6')}
-          >
-            <option value="paragraph">{t('paragraph')}</option>
-            <option value="h1">{t('heading1')}</option>
-            <option value="h2">{t('heading2')}</option>
-            <option value="h3">{t('heading3')}</option>
-          </select>
-          <Icon name="down" className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" />
-        </span>
-
-        <ToolButton label={t('bold')} shortcut={`${MOD}+B`} pressed={state.bold} onClick={() => chain().toggleBold().run()}>
-          <strong>{t('boldMark')}</strong>
-        </ToolButton>
-        <ToolButton label={t('italic')} shortcut={`${MOD}+I`} pressed={state.italic} onClick={() => chain().toggleItalic().run()}>
-          <em>{t('italicMark')}</em>
-        </ToolButton>
-        <ToolButton label={t('link')} shortcut={`${MOD}+K`} pressed={state.link} onClick={onLink} className="max-sm:hidden">
-          {t('linkShort')}
-        </ToolButton>
-
-        <Menu label={t('list')} className="max-sm:hidden">
-          {(close) => lists(close)}
-        </Menu>
-        <Menu label={t('table')} className="max-sm:hidden">
-          {(close) => (
-            <TablePicker
-              onPick={(rows, columns) => {
-                insertTable(editor, rows, columns);
-                close();
-              }}
-            />
+  if (narrow) {
+    return (
+      <>
+        <div
+          {...along}
+          role="toolbar"
+          aria-label={t('toolbarLabel')}
+          data-docked
+          inert={!state.editable}
+          className={cn('fixed inset-x-0 z-40 flex h-13 items-center overflow-x-auto border-t-2 border-foreground bg-background px-2 [scrollbar-width:none]', locked)}
+          style={{ bottom: inset }}
+        >
+          {table ? (
+            <>
+              <Tool label={t('tableAddRow')} onClick={() => addRowAtEnd(editor)}>
+                + {t('tableAddRow')}
+              </Tool>
+              <Tool label={t('tableAddColumn')} onClick={() => addColumnAtEnd(editor)}>
+                + {t('tableAddColumn')}
+              </Tool>
+              <Tool label={t('tableRowMenu', { number: table.row + 1 })} open={menu?.kind === 'row'} onClick={open('row')}>
+                {t('tableAddRow')}
+                <Icon name="down" />
+              </Tool>
+              <Tool label={t('tableColumnMenu', { name: table.name || String(table.column + 1) })} open={menu?.kind === 'column'} onClick={open('column')}>
+                {t('tableAddColumn')}
+                <Icon name="down" />
+              </Tool>
+              {undo}
+              {marks}
+              <Tool
+                label={t('tableDelete')}
+                className="text-destructive"
+                onClick={() => {
+                  if (chain().deleteTable().run()) onUndoable(t('tableDeleted'));
+                }}
+              >
+                {t('blockDelete')}
+              </Tool>
+            </>
+          ) : (
+            <>
+              {insert}
+              {undo}
+              <Tool label={t('blockMenu')} open={menu?.kind === 'block'} onClick={open('block')}>
+                {t('block')}
+              </Tool>
+              {kind}
+              {marks}
+              {list}
+              {language}
+            </>
           )}
-        </Menu>
-        <ToolButton label={t('image')} onClick={actions.openImage} className="max-[74rem]:hidden">
-          {t('image')}
-        </ToolButton>
-
-        <Menu label={t('toolsMore')}>
-          {(close) => {
-            const act = (run: () => void) => () => {
-              run();
-              close();
-            };
-            return (
-              <>
-                {/* On a phone the row holds the few that are used all the time. */}
-                <MenuItem className="sm:hidden" pressed={state.link} onClick={act(onLink)}>
-                  {t('link')}
-                </MenuItem>
-                {lists(close, 'sm:hidden')}
-                <MenuItem className="sm:hidden" onClick={act(() => insertTable(editor, 3, 3))}>
-                  {t('table')}
-                </MenuItem>
-                <MenuItem className="min-[74rem]:hidden" onClick={act(actions.openImage)}>
-                  {t('image')}
-                </MenuItem>
-                {state.canRedo ? (
-                  <MenuItem className="sm:hidden" onClick={act(() => chain().redo().run())}>
-                    {t('redo')}
-                  </MenuItem>
-                ) : null}
-                <MenuItem pressed={state.strike} shortcut={`${MOD}+Shift+S`} onClick={act(() => chain().toggleStrike().run())}>
-                  {t('strike')}
-                </MenuItem>
-                <MenuItem pressed={state.code} shortcut={`${MOD}+E`} onClick={act(() => chain().toggleCode().run())}>
-                  {t('inlineCode')}
-                </MenuItem>
-                <MenuItem pressed={state.quote} shortcut={`${MOD}+Shift+B`} onClick={act(() => chain().toggleBlockquote().run())}>
-                  {t('blockquote')}
-                </MenuItem>
-                <MenuItem pressed={state.codeBlock} shortcut={`${MOD}+${ALT}+C`} onClick={act(() => chain().toggleCodeBlock().run())}>
-                  {t('codeBlock')}
-                </MenuItem>
-                <MenuItem onClick={act(actions.openMermaid)}>{t('mermaid')}</MenuItem>
-                <MenuItem onClick={act(actions.openChart)}>{t('chart')}</MenuItem>
-                <MenuItem onClick={act(() => chain().setHorizontalRule().run())}>{t('horizontalRule')}</MenuItem>
-                <MenuItem onClick={act(onImport)}>{t('importTable')}</MenuItem>
-                <div className={menuDivider} />
-                <p className={menuHeading}>{t('callout')}</p>
-                {EDITOR_CALLOUTS.map(({ tone, kind }) => (
-                  <MenuItem key={kind} onClick={act(() => setCallout(editor, kind))}>
-                    <span className={cn('size-2.5', `callout-dot-${tone}`)} aria-hidden="true" />
-                    {t(`callout_${tone}`)}
-                  </MenuItem>
-                ))}
-                {state.callout ? (
-                  <MenuItem onClick={act(() => removeCallout(editor))}>{t('calloutRemove')}</MenuItem>
-                ) : null}
-              </>
-            );
-          }}
-        </Menu>
-      </div>
-
-      {state.codeBlock ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label htmlFor="editor-code-language" className="text-sm text-muted-foreground">
-            {t('codeLanguage')}
-          </label>
-          <input
-            id="editor-code-language"
-            list="editor-code-languages"
-            value={state.language}
-            placeholder={t('codeLanguageNone')}
-            onChange={(event) =>
-              editor
-                .chain()
-                .updateAttributes('codeBlock', { language: event.target.value.trim() === '' ? null : event.target.value.trim() })
-                .run()
-            }
-            onKeyDown={(event) => {
-              // The editor sits inside the page form; Enter here must not save the page.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                editor.commands.focus();
-              }
-            }}
-            className="field h-10 w-44 px-2 font-mono text-sm"
-          />
-          <datalist id="editor-code-languages">
-            {CODE_LANGUAGES.map((language) => (
-              <option key={language} value={language} />
-            ))}
-          </datalist>
         </div>
-      ) : null}
+        {menus}
+      </>
+    );
+  }
 
-      {state.table ? (
-        <div role="toolbar" aria-label={t('tableToolbar')} className="-ml-2 flex flex-wrap items-center border-t border-border pt-2 text-sm">
-          <ToolButton label={t('tableRowBefore')} onClick={() => chain().addRowBefore().run()}>
-            {t('tableRowBefore')}
-          </ToolButton>
-          <ToolButton label={t('tableRowAfter')} onClick={() => chain().addRowAfter().run()}>
-            {t('tableRowAfter')}
-          </ToolButton>
-          <ToolButton label={t('tableRowDelete')} onClick={() => chain().deleteRow().run()}>
-            {t('tableRowDelete')}
-          </ToolButton>
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          <ToolButton label={t('tableColumnBefore')} onClick={() => chain().addColumnBefore().run()}>
-            {t('tableColumnBefore')}
-          </ToolButton>
-          <ToolButton label={t('tableColumnAfter')} onClick={() => chain().addColumnAfter().run()}>
-            {t('tableColumnAfter')}
-          </ToolButton>
-          <ToolButton label={t('tableColumnDelete')} onClick={() => chain().deleteColumn().run()}>
-            {t('tableColumnDelete')}
-          </ToolButton>
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          {(
-            [
-              ['left', t('tableAlignLeft'), '⇤'],
-              ['center', t('tableAlignCenter'), '↔'],
-              ['right', t('tableAlignRight'), '⇥'],
-              [null, t('tableAlignNone'), '∅'],
-            ] as Array<[ColumnAlign, string, string]>
-          ).map(([align, label, glyph]) => (
-            <ToolButton key={String(align)} label={label} onClick={() => setColumnAlign(editor, align)}>
-              {glyph}
-            </ToolButton>
-          ))}
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          <ToolButton label={t('tableDelete')} onClick={() => chain().deleteTable().run()}>
-            {t('tableDelete')}
-          </ToolButton>
-          <span className="text-sm text-muted-foreground">{t('tableHeaderNote')}</span>
-        </div>
-      ) : null}
+  return (
+    <div {...along} role="toolbar" aria-label={t('toolbarLabel')} inert={!state.editable} className={cn('-ml-2.5 flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]', locked)}>
+      {undo}
+      <Tool label={t('redo')} combination="Mod+Shift+Z" disabled={!state.canRedo} onClick={() => chain().redo().run()} className="@max-[34rem]:hidden">
+        <Icon name="redo" className="size-5" />
+      </Tool>
+      {insert}
+      {kind}
+      <Divider />
+      {marks}
+      <Divider />
+      {/* What does not fit is left to "Insert", which has all of it. */}
+      <span className="contents @max-[43rem]:hidden">{list}</span>
+      <Tool label={t('insert_table')} disabled={table !== null} onClick={() => onInsert(itemNamed('table'))} className="@max-[53rem]:hidden">
+        {t('insert_table')}
+      </Tool>
+      <Tool label={t('insert_image')} onClick={() => onInsert(itemNamed('image'))} className="@max-[53rem]:hidden">
+        {t('insert_image')}
+      </Tool>
+      <Tool label={t('toolsMore')} open={menu?.kind === 'more'} onClick={open('more')}>
+        {t('toolsMore')}
+        <Icon name="down" />
+      </Tool>
+      {language}
+      <Tool label={t('find')} combination="Mod+F" onClick={onFind} className="sticky right-0 ml-auto bg-background">
+        <Icon name="search" className="size-5" />
+      </Tool>
+      {menus}
     </div>
   );
 }

@@ -58,10 +58,12 @@ describe('joining a session whose document is still being built', () => {
     stale = 0;
     online = true;
     vi.stubGlobal('EventSource', FakeSource);
+    vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
       if (!online) throw new TypeError('Failed to fetch');
-      sent.push(JSON.parse(init.body) as { kind: string });
-      return new Response('{}', { status: 200 });
+      const message = JSON.parse(init.body) as { kind: string };
+      sent.push(message);
+      return new Response(message.kind === 'resume' ? '{"status":"paused"}' : '{}', { status: 200 });
     });
     provider = new SessionProvider({
       pageId: 'p',
@@ -136,6 +138,23 @@ describe('joining a session whose document is still being built', () => {
     expect(sent.filter((message) => message.kind !== 'awareness')).toEqual([]);
   });
 
+  it('waits for a page somebody else holds, and leaves alone one given back by a tab nobody types in', async () => {
+    const asked = () => sent.filter((message) => message.kind === 'resume').length;
+    FakeSource.last.emit('hello', { ...hello, seeded: true, state: base64(documentWith('page')), status: 'paused', held_by: 'an agent' });
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(asked()).toBe(1);
+    FakeSource.last.emit('status', { status: 'paused', held_by: null });
+    expect(asked()).toBe(2);
+    FakeSource.last.emit('status', { status: 'live', held_by: null });
+
+    FakeSource.last.emit('status', { status: 'paused', held_by: null });
+    FakeSource.last.emit('status', { status: 'paused', held_by: 'an agent' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    FakeSource.last.emit('status', { status: 'paused', held_by: null });
+    expect(asked()).toBe(2);
+    expect(snapshot).toMatchObject({ status: 'paused', heldBy: null });
+  });
+
   it('hands over what was typed in it before it goes', async () => {
     FakeSource.last.emit('hello', { ...hello, seed: true });
     await vi.advanceTimersByTimeAsync(10);
@@ -186,6 +205,30 @@ describe('joining a session whose document is still being built', () => {
     await vi.advanceTimersByTimeAsync(3_100);
     expect(sent.map((message) => message.kind)).toContain('update');
     expect(snapshot?.status).toBe('live');
+  });
+
+  it('sends what has not left yet when the tab goes, and says so when the server refuses it for good', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    sent = [];
+    provider.doc.getText('body').insert(0, 'mine, ');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sent.map((message) => message.kind)).toEqual(['update']);
+
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 400 }));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(snapshot).toMatchObject({ refused: true, sent: false, status: 'live' });
+  });
+
+  it('goes on with its own text when the server will not keep a copy', async () => {
+    FakeSource.last.emit('hello', { ...hello, seed: true });
+    await vi.advanceTimersByTimeAsync(10);
+    provider.doc.getText('body').insert(0, 'mine, ');
+    await vi.advanceTimersByTimeAsync(200);
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 409 }));
+    FakeSource.last.emit('hello', written);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(snapshot).toMatchObject({ status: 'reset', ended: { reason: 'page_changed', textId: null } });
   });
 
   it('asks again when a proxy refused the stream', async () => {

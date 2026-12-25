@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useId, useRef, useState } from 'react';
+import { useId, useImperativeHandle, useRef, useState } from 'react';
 import type { ComponentProps, KeyboardEvent } from 'react';
 
 import { loadMentionable, spaceOfPath } from './mentionable';
@@ -20,6 +20,7 @@ interface Offer {
 
 /** A text area that offers names after `@`. In every other way the text area it was given. */
 export function MentionTextarea({
+  ref,
   onKeyDown,
   onInput,
   onBlur,
@@ -29,6 +30,7 @@ export function MentionTextarea({
   const listId = useId();
   const space = spaceOfPath(usePathname());
   const field = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => field.current!);
   const [offer, setOffer] = useState<Offer | null>(null);
   // Answers can come back out of order; only the newest keystroke's counts.
   const asked = useRef(0);

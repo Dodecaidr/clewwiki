@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { eq } from 'drizzle-orm';
-import { pageCollabStates } from '@clewwiki/db';
+import { pageCollabStates, pages } from '@clewwiki/db';
 import * as decoding from 'lib0/decoding';
 import {
   Awareness,
@@ -13,13 +13,13 @@ import * as Y from 'yjs';
 
 import { LIVE_SESSION } from './label';
 import { recordAudit } from '../audit';
-import { acquireClaim, releaseClaim } from '../claims/service';
+import { acquireClaim, getActiveClaimsForPage, releaseClaim } from '../claims/service';
 import type { ClaimRecord } from '../claims/service';
 import { getDatabase } from '../db';
 import { PageServiceError, isPageServiceError } from '../pages/errors';
 import { computeContentHash } from '../pages/content';
 import { lastSegment } from '../pages/paths';
-import { requirePage, updatePage } from '../pages/service';
+import { getPageById, requirePage, updatePage } from '../pages/service';
 import type { PageRecord } from '../pages/service';
 import { keepAside, setAside, setAsideOutdated } from './unsaved';
 
@@ -41,9 +41,11 @@ import { keepAside, setAside, setAsideOutdated } from './unsaved';
  *   Markdown — the browser that saves does, with the same bridge that keeps an
  *   agent's page byte for byte — so the server needs no editor schema and
  *   treats the document as opaque bytes.
- * - A room that nobody has typed in stops renewing its claim. The claim lapses
- *   by its own TTL, the room becomes `paused`, and agents get the page back; a
- *   forgotten tab cannot hold a page hostage.
+ * - A room that nobody has typed in gives its claim back and becomes `paused`,
+ *   whether or not it holds a draft: a version is written only when a person
+ *   publishes one, so waiting for that would let a forgotten tab hold a page
+ *   hostage. The draft is stored first. If the page is written meanwhile, the
+ *   draft is set aside and whoever comes back is shown both.
  *
  * The claim's holder is an identity of the room's own (`collab:<pageId>`), not
  * a person, so nothing has to change hands when whoever opened the session
@@ -55,8 +57,8 @@ import { keepAside, setAside, setAsideOutdated } from './unsaved';
  * not anybody's text.
  */
 
-/** Largest single update accepted from a browser, in bytes. */
-export const MAX_UPDATE_BYTES = 1024 * 1024;
+/** Largest single update accepted from a browser, in bytes: a page of the greatest length, as the document it becomes. */
+export const MAX_UPDATE_BYTES = 8 * 1024 * 1024;
 /** Largest shared document kept, as an encoded state, in bytes. */
 export const MAX_STATE_BYTES = 16 * 1024 * 1024;
 /** Most connections one room takes. */
@@ -68,6 +70,8 @@ export const MAX_ROOMS = 200;
 const IDLE_MS = 5 * 60 * 1000;
 /** How often an active room renews its claim; well inside the shortest TTL. */
 const RENEW_EVERY_MS = 60 * 1000;
+/** How often a paused room looks at what has become of its page. */
+const WATCH_EVERY_MS = 15 * 1000;
 /** How long after the last update the unsaved state is written to the database. */
 const PERSIST_AFTER_MS = 2_000;
 
@@ -123,7 +127,35 @@ interface RoomBase {
    */
   body: string;
   title: string;
+  /** The rest of what a draft can change, as that version has it. */
+  segment: string;
+  parentId: string | null;
+  kind: PageRecord['kind'];
+  summary: string | null;
 }
+
+const baseOf = (page: PageRecord): RoomBase => ({
+  version: page.version,
+  contentHash: page.contentHash,
+  body: page.body,
+  title: page.title,
+  segment: lastSegment(page.path),
+  parentId: page.parentId,
+  kind: page.kind,
+  summary: page.summary,
+});
+
+/** A base as browsers are told of it. */
+const baseData = (base: RoomBase) => ({
+  version: base.version,
+  content_hash: base.contentHash,
+  body: base.body,
+  title: base.title,
+  segment: base.segment,
+  parent_id: base.parentId,
+  kind: base.kind,
+  summary: base.summary,
+});
 
 interface Room {
   pageId: string;
@@ -150,6 +182,8 @@ interface Room {
   colourCursor: number;
   renewTimer: ReturnType<typeof setInterval> | null;
   persistTimer: ReturnType<typeof setTimeout> | null;
+  /** Settled once nobody is publishing: one at a time, or the second would be over an old version. */
+  saving: Promise<void>;
 }
 
 declare global {
@@ -201,6 +235,14 @@ function broadcast(room: Room, event: RoomEvent, except?: string): void {
   }
 }
 
+/** What the page now is, and whether the session holds more than that. */
+function savedEvent(room: Room, by: RoomUser | null): RoomEvent {
+  return {
+    event: 'saved',
+    data: { ...baseData(room.base), unsaved: room.dirty, by: by && { user_id: by.id, name: by.name } },
+  };
+}
+
 function statusEvent(room: Room): RoomEvent {
   return { event: 'status', data: { status: room.status, held_by: room.heldBy } };
 }
@@ -236,6 +278,7 @@ async function holdClaim(room: Room): Promise<boolean> {
     room.claim = claim;
     room.status = 'live';
     room.heldBy = null;
+    await followProperties(room);
     return true;
   } catch (error) {
     if (!isPageServiceError(error)) throw error;
@@ -245,6 +288,19 @@ async function holdClaim(room: Room): Promise<boolean> {
     room.heldBy = typeof holder === 'string' ? holder : null;
     return false;
   }
+}
+
+/**
+ * The text is the one being edited; the title, the summary or the place may not
+ * be any more. The draft goes on, over the page as it now is.
+ */
+async function followProperties(room: Room): Promise<void> {
+  const page = await getPageById(room.workspaceId, room.pageId);
+  if (!page || page.contentHash !== room.base.contentHash) return;
+  const next = baseOf(page);
+  if (JSON.stringify(next) === JSON.stringify(room.base)) return;
+  room.base = next;
+  broadcast(room, savedEvent(room, null));
 }
 
 async function dropClaim(room: Room): Promise<void> {
@@ -259,12 +315,37 @@ async function dropClaim(room: Room): Promise<void> {
 }
 
 /**
- * One turn of the room's clock: give the page back if nobody is typing and
- * nothing is unsaved, otherwise extend the claim.
+ * While the room does not hold the page: whether somebody else does, and
+ * whether the page still is the one being edited. Without this, whoever comes
+ * back to a paused tab finds out only after typing in it.
+ */
+async function watchPage(room: Room): Promise<void> {
+  const [[page], claims] = await Promise.all([
+    getDatabase().select({ contentHash: pages.contentHash }).from(pages).where(eq(pages.id, room.pageId)),
+    getActiveClaimsForPage(room.workspaceId, room.pageId),
+  ]);
+  // It may have been taken again, or have ended, in the meantime.
+  if (!page || room.status !== 'paused' || rooms().get(room.pageId) !== room) return;
+  if (page.contentHash !== room.base.contentHash) {
+    await resetRoom(room, 'page_changed');
+    return;
+  }
+  const holder = claims.find((claim) => claim.holderId !== sessionActor(room).id);
+  const heldBy = holder?.holderLabel ?? null;
+  if (heldBy === room.heldBy) return;
+  room.heldBy = heldBy;
+  broadcast(room, statusEvent(room));
+}
+
+/**
+ * One turn of the room's clock: give the page back if nobody is typing,
+ * otherwise extend the claim. A draft that cannot be stored keeps the page:
+ * this process is then the only place it exists.
  */
 async function renewRoom(room: Room): Promise<void> {
-  if (room.status !== 'live') return;
-  if (Date.now() - room.lastEditAt > IDLE_MS && !room.dirty) {
+  if (room.status !== 'live') return watchPage(room);
+  const typedAt = room.lastEditAt;
+  if (Date.now() - typedAt > IDLE_MS && (await persist(room)) && room.lastEditAt === typedAt) {
     await dropClaim(room);
     room.status = 'paused';
     room.heldBy = null;
@@ -278,9 +359,12 @@ async function renewRoom(room: Room): Promise<void> {
 
 function startRenewing(room: Room): void {
   if (room.renewTimer) return;
+  let turnedAt = Date.now();
   room.renewTimer = setInterval(() => {
+    if (room.status === 'live' && Date.now() - turnedAt < RENEW_EVERY_MS) return;
+    turnedAt = Date.now();
     void renewRoom(room).catch((error: unknown) => console.error('[collab] claim renewal failed', error));
-  }, RENEW_EVERY_MS);
+  }, WATCH_EVERY_MS);
   // A timer must not keep a process alive that is otherwise done.
   room.renewTimer.unref?.();
 }
@@ -289,10 +373,11 @@ function startRenewing(room: Room): void {
 /* Persistence                                                         */
 /* ------------------------------------------------------------------ */
 
-async function persist(room: Room): Promise<void> {
-  if (!room.seeded || !room.dirty) return;
+/** Stores the room's draft, if it has one. False when there is one and it is too large to store. */
+async function persist(room: Room): Promise<boolean> {
+  if (!room.seeded || !room.dirty) return true;
   const state = Y.encodeStateAsUpdate(room.doc);
-  if (state.byteLength > MAX_STATE_BYTES) return;
+  if (state.byteLength > MAX_STATE_BYTES) return false;
   const values = {
     pageId: room.pageId,
     workspaceId: room.workspaceId,
@@ -305,6 +390,7 @@ async function persist(room: Room): Promise<void> {
     .insert(pageCollabStates)
     .values(values)
     .onConflictDoUpdate({ target: pageCollabStates.pageId, set: values });
+  return true;
 }
 
 function schedulePersist(room: Room): void {
@@ -336,7 +422,7 @@ function newRoom(page: PageRecord): Room {
     doc,
     awareness,
     clients: new Map(),
-    base: { version: page.version, contentHash: page.contentHash, body: page.body, title: page.title },
+    base: baseOf(page),
     seeded: false,
     seeder: null,
     claim: null,
@@ -349,6 +435,7 @@ function newRoom(page: PageRecord): Room {
     colourCursor: 0,
     renewTimer: null,
     persistTimer: null,
+    saving: Promise.resolve(),
   };
 }
 
@@ -359,8 +446,18 @@ function destroyRoom(room: Room): void {
   room.persistTimer = null;
   room.awareness.destroy();
   room.doc.destroy();
-  rooms().delete(room.pageId);
+  // Its page may have another room by now.
+  if (rooms().get(room.pageId) === room) rooms().delete(room.pageId);
 }
+
+/** The room's document, as it is set aside. */
+const asideOf = (room: Room) => ({
+  pageId: room.pageId,
+  workspaceId: room.workspaceId,
+  baseVersion: room.base.version,
+  state: Y.encodeStateAsUpdate(room.doc),
+  typedAt: new Date(room.lastEditAt),
+});
 
 /**
  * Ends a room whose document no longer describes the page — the page was
@@ -368,26 +465,41 @@ function destroyRoom(room: Room): void {
  * load the page again; there is nothing to merge a CRDT of the old text into.
  * What they had typed is set aside first, so that it is there when they do.
  */
-async function resetRoom(room: Room, reason: string): Promise<void> {
-  const unsaved =
-    room.dirty && room.seeded
-      ? {
-          pageId: room.pageId,
-          workspaceId: room.workspaceId,
-          baseVersion: room.base.version,
-          state: Y.encodeStateAsUpdate(room.doc),
-          typedAt: new Date(room.lastEditAt),
-        }
-      : null;
+async function resetRoom(room: Room, reason: string, kept: string | null = null): Promise<string | null> {
+  const unsaved = room.dirty && room.seeded ? asideOf(room) : null;
   destroyRoom(room);
+  let textId = kept;
   try {
-    if (unsaved) await setAside(unsaved);
+    if (unsaved) textId = await setAside(unsaved);
     else await forgetPersisted(room.pageId);
   } catch (error) {
     // The stored state, if there is one, is still there for the next reader.
     console.error('[collab] unsaved text could not be set aside', error);
   }
-  broadcast(room, { event: 'reset', data: { reason } });
+  broadcast(room, { event: 'reset', data: { reason, text_id: textId } });
+  return textId;
+}
+
+/**
+ * Puts the draft away: the page is edited from its published version again, and
+ * what was typed is kept with the other unsaved texts. Refused while somebody
+ * else is in the session, whose text it is as well.
+ */
+export async function discardRoom(pageId: string, clientId: string, userId: string): Promise<string | null> {
+  const { room } = requireClient(pageId, clientId, userId);
+  if ([...room.clients.values()].some((client) => client.user.id !== userId)) {
+    throw new PageServiceError('conflict', 'Somebody else is editing this page, and the draft is theirs as well', {
+      reason: 'not_alone',
+    });
+  }
+  // Kept first: if that fails, the draft stays where it is.
+  let textId: string | null = null;
+  if (room.dirty && room.seeded) {
+    textId = await setAside({ ...asideOf(room), discarded: true });
+    room.dirty = false;
+  }
+  await dropClaim(room);
+  return resetRoom(room, 'discarded', textId);
 }
 
 async function openRoom(page: PageRecord): Promise<Room> {
@@ -456,7 +568,9 @@ export interface JoinInput {
 /** Connects a browser to the room of a page, opening the room if it is the first. */
 export async function joinRoom(input: JoinInput): Promise<void> {
   const page = await requirePage(input.workspaceId, input.pageId);
-  const room = await openRoom(page);
+  let room = await openRoom(page);
+  // The last person out may have closed it a moment ago.
+  while (rooms().get(page.id) !== room) room = await openRoom(page);
 
   if (room.clients.size >= MAX_CLIENTS_PER_ROOM && !room.clients.has(input.clientId)) {
     throw new PageServiceError('conflict', 'This editing session is full', { reason: 'room_full' });
@@ -476,7 +590,7 @@ export async function joinRoom(input: JoinInput): Promise<void> {
   // Joining is interest in editing: take the claim if the room has none, and
   // refresh its label with the new name either way.
   await holdClaim(room);
-  if (!rooms().has(room.pageId)) return; // reset by holdClaim: the page had changed
+  if (rooms().get(room.pageId) !== room) return; // reset by holdClaim: the page had changed
   startRenewing(room);
 
   if (!room.seeded && room.seeder === null) room.seeder = client.id;
@@ -485,12 +599,7 @@ export async function joinRoom(input: JoinInput): Promise<void> {
     event: 'hello',
     data: {
       client_id: client.id,
-      base: {
-        version: room.base.version,
-        content_hash: room.base.contentHash,
-        body: room.base.body,
-        title: room.base.title,
-      },
+      base: baseData(room.base),
       seeded: room.seeded,
       seed: room.seeder === client.id,
       state: room.seeded ? toBase64(Y.encodeStateAsUpdate(room.doc)) : null,
@@ -515,6 +624,7 @@ export async function leaveRoom(pageId: string, clientId: string, send?: RoomCli
   // closing afterwards must not take the new one with it.
   if (send && client.send !== send) return;
 
+  const { label } = sessionActor(room);
   room.clients.delete(clientId);
   removeAwarenessStates(room.awareness, [client.yClientId], 'server');
 
@@ -533,13 +643,23 @@ export async function leaveRoom(pageId: string, clientId: string, send?: RoomCli
     return;
   }
 
-  // Nobody left. Unsaved text is written down and the claim is left to lapse by
-  // its TTL, so whoever comes back within it finds the page still theirs; a
-  // clean room gives the page back at once.
+  // Nobody left. Unsaved text is written down and the claim is left to lapse,
+  // so whoever comes back soon finds the page still theirs; it lasts as long as
+  // an open tab nobody types in would keep it. A clean room gives the page back
+  // at once.
   if (room.dirty) {
     await persist(room).catch((error: unknown) => console.error('[collab] persist failed', error));
+    if (room.claim && room.clients.size === 0) {
+      const left = Math.max(1, Math.ceil((room.lastEditAt + IDLE_MS - Date.now()) / 1000));
+      await acquireClaim({ workspaceId: room.workspaceId, pageId: room.pageId, actor: { ...sessionActor(room), label }, ttlSeconds: left }).catch(() => undefined);
+    }
   } else {
     await dropClaim(room);
+  }
+  if (room.clients.size > 0) {
+    // Somebody came in while that was being written, and has the page now.
+    if (room.status === 'live') await holdClaim(room);
+    return;
   }
   destroyRoom(room);
 }
@@ -625,9 +745,9 @@ export async function applyRoomUpdate(input: UpdateInput): Promise<void> {
  * it came back to a page that was written, or to a session begun again, while
  * it was away. Shown above the editor like any other unsaved text.
  */
-export async function asideFromClient(input: Omit<UpdateInput, 'seed'> & { version: number }): Promise<void> {
+export async function asideFromClient(input: Omit<UpdateInput, 'seed'> & { version: number }): Promise<string> {
   const { room } = requireClient(input.pageId, input.clientId, input.userId);
-  await keepAside({
+  return keepAside({
     pageId: room.pageId,
     workspaceId: room.workspaceId,
     baseVersion: input.version,
@@ -696,11 +816,6 @@ export interface SaveInput {
   title?: string;
   summary?: string | null;
   note?: string | null;
-  /**
-   * Saved by a timer rather than by a person. Whichever browser's timer fired,
-   * the version belongs to whoever typed last.
-   */
-  autosave?: boolean;
   /** The rest of the page form, passed through to the write unchanged. */
   kind?: PageRecord['kind'];
   parentId?: string | null;
@@ -716,11 +831,21 @@ export interface SaveResult {
 /**
  * Writes the session's text to the page, as a revision by whoever saved.
  *
- * Several browsers autosave on the same idle timer, so the same text arrives
- * more than once; a save that would change nothing writes nothing, or the
- * history would fill with identical revisions.
+ * Two people can publish the same text at the same moment; a save that would
+ * change nothing writes nothing, or the history would fill with identical
+ * revisions.
  */
 export async function saveRoom(input: SaveInput): Promise<SaveResult> {
+  const { room } = requireClient(input.pageId, input.clientId, input.user.id);
+  const saved = room.saving.then(() => saveNow(input));
+  room.saving = saved.then(
+    () => undefined,
+    () => undefined,
+  );
+  return saved;
+}
+
+async function saveNow(input: SaveInput): Promise<SaveResult> {
   const { room } = requireClient(input.pageId, input.clientId, input.user.id);
   if (room.status !== 'live' || !room.claim) {
     if (!(await resumeRoom(input.pageId, input.clientId, input.user.id)) || !room.claim) {
@@ -754,15 +879,16 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
       room.dirty = false;
       await forgetPersisted(room.pageId).catch(() => undefined);
     }
+    broadcast(room, savedEvent(room, input.user));
     return { page: current, written: false };
   }
 
-  const author = (input.autosave ? [...room.writers.values()].at(-1) : undefined) ?? input.user;
+  const author = input.user;
   const write = (claimId: string) => updatePage({
     workspaceId: input.workspaceId,
     pageId: input.pageId,
     actor: { type: 'user', id: author.id },
-    origin: input.autosave ? 'autosave' : 'editor',
+    origin: 'editor',
     note: input.note,
     contributors: [...room.writers.keys()].filter((id) => id !== author.id),
     claimActor: { type: 'user', id: sessionActor(room).id },
@@ -770,7 +896,8 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     title: input.title,
     summary: input.summary,
     kind: input.kind,
-    parentId: input.parentId,
+    // An address alone would be read as a whole path, at the top of the space.
+    parentId: input.parentId === undefined && input.path ? current.parentId : input.parentId,
     path: input.path === '' ? undefined : input.path,
     claimId,
     baseContentHash: room.base.contentHash,
@@ -790,7 +917,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     });
   });
 
-  room.base = { version: page.version, contentHash: page.contentHash, body: page.body, title: page.title };
+  room.base = baseOf(page);
   room.claim = { ...room.claim, baseContentHash: page.contentHash };
   room.lastEditAt = Date.now();
   if (covered) {
@@ -815,17 +942,7 @@ export async function saveRoom(input: SaveInput): Promise<SaveResult> {
     },
   }).catch(() => undefined);
 
-  broadcast(room, {
-    event: 'saved',
-    data: {
-      version: page.version,
-      content_hash: page.contentHash,
-      title: page.title,
-      body: page.body,
-      unsaved: room.dirty,
-      by: { user_id: author.id, name: author.name },
-    },
-  });
+  broadcast(room, savedEvent(room, author));
   return { page, written: true };
 }
 

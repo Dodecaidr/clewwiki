@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { isDarkNow } from '@/lib/view/prefs';
+import { mermaidConfig } from '@/lib/mermaid-look';
 
 /**
  * A rendered page body.
@@ -29,16 +29,7 @@ export function PageBody({ html }: { html: string }) {
       const { default: mermaid } = await import('mermaid');
       if (cancelled) return;
 
-      const prefersDark = isDarkNow();
-
-      mermaid.initialize({
-        startOnLoad: false,
-        // Diagram text is page content written by people and agents. `strict`
-        // keeps the renderer from treating any of it as markup.
-        securityLevel: 'strict',
-        theme: prefersDark ? 'dark' : 'default',
-        fontFamily: 'inherit',
-      });
+      mermaid.initialize(mermaidConfig());
 
       try {
         await mermaid.run({ nodes });

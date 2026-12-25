@@ -7,8 +7,11 @@ import {
   applyRoomAwareness,
   applyRoomUpdate,
   asideFromClient,
+  discardRoom,
   joinRoom,
   leaveRoom,
+  MAX_STATE_BYTES,
+  MAX_UPDATE_BYTES,
   resumeRoom,
   saveRoom,
 } from '@/lib/collab/rooms';
@@ -28,6 +31,13 @@ const paramsSchema = z.object({ id: z.uuid() });
 
 /** How often a comment line is sent so that proxies keep an idle stream open. */
 const HEARTBEAT_MS = 20_000;
+
+/**
+ * How long a browser whose stream has ended is still in the room. A tab that is
+ * closed sends what was typed last as it goes, and the stream ends before that
+ * request arrives.
+ */
+const LAST_WORDS_MS = 1_000;
 /** Chunks a browser may fall behind by before its stream is closed for it to reconnect. */
 const MAX_BACKLOG = 512;
 
@@ -40,14 +50,17 @@ const joinQuerySchema = z.object({
   y: z.coerce.number().int().min(0).max(4_294_967_295),
 });
 
-const b64 = z.string().min(1).max(1_500_000);
+const base64 = (bytes: number) => z.string().min(1).max(Math.ceil(bytes / 3) * 4 + 4);
+const b64 = base64(1024 * 1024);
+const update64 = base64(MAX_UPDATE_BYTES);
 
 const messageSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('update'), client: z.uuid(), update: b64 }).strict(),
-  z.object({ kind: z.literal('seed'), client: z.uuid(), update: b64, unsaved: z.boolean().optional() }).strict(),
-  z.object({ kind: z.literal('aside'), client: z.uuid(), update: b64, version: z.number().int().min(1).max(2_147_483_647) }).strict(),
+  z.object({ kind: z.literal('update'), client: z.uuid(), update: update64 }).strict(),
+  z.object({ kind: z.literal('seed'), client: z.uuid(), update: update64, unsaved: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal('aside'), client: z.uuid(), update: base64(MAX_STATE_BYTES), version: z.number().int().min(1).max(2_147_483_647) }).strict(),
   z.object({ kind: z.literal('awareness'), client: z.uuid(), update: b64 }).strict(),
   z.object({ kind: z.literal('resume'), client: z.uuid() }).strict(),
+  z.object({ kind: z.literal('discard'), client: z.uuid() }).strict(),
   z
     .object({
       kind: z.literal('save'),
@@ -56,7 +69,12 @@ const messageSchema = z.discriminatedUnion('kind', [
       state_vector: b64,
       title: z.string().trim().min(1).max(300).optional(),
       summary: z.string().max(2_000).nullish(),
-      autosave: z.boolean().optional(),
+      page_kind: z.enum(['technical', 'human']).optional(),
+      parent_id: z.uuid().nullish(),
+      segment: z.string().trim().max(80).optional(),
+      note: z.string().max(1_000).optional(),
+      // A tab opened before versions stopped being written by a timer still asks for it.
+      autosave: z.literal(false).optional(),
     })
     .strict(),
 ]);
@@ -113,13 +131,16 @@ export async function GET(request: Request, context: RouteContext) {
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let closed = false;
 
-  const close = (): void => {
+  const close = (stayMs = 0): void => {
     if (closed) return;
     closed = true;
     if (heartbeat) clearInterval(heartbeat);
-    void leaveRoom(allowed.pageId, query.data.client, send).catch((error: unknown) =>
-      console.error('[collab] leave failed', error),
-    );
+    const leave = () =>
+      void leaveRoom(allowed.pageId, query.data.client, send).catch((error: unknown) =>
+        console.error('[collab] leave failed', error),
+      );
+    if (stayMs > 0) setTimeout(leave, stayMs);
+    else leave();
     try {
       controller?.close();
     } catch {
@@ -165,7 +186,7 @@ export async function GET(request: Request, context: RouteContext) {
     return serviceErrorResponse(error);
   }
 
-  request.signal.addEventListener('abort', close);
+  request.signal.addEventListener('abort', () => close(LAST_WORDS_MS));
 
   const stream = new ReadableStream<Uint8Array>({
     start(streamController) {
@@ -175,7 +196,7 @@ export async function GET(request: Request, context: RouteContext) {
       heartbeat.unref?.();
     },
     cancel() {
-      close();
+      close(LAST_WORDS_MS);
     },
   });
 
@@ -193,7 +214,8 @@ export async function GET(request: Request, context: RouteContext) {
  * What a browser in the session sends: a document update, the update that
  * builds the document from the page (`seed`), a document that is out of date and
  * holds unsaved text (`aside`), its cursor (`awareness`), a
- * request to take the page back after a pause (`resume`), or a save.
+ * request to take the page back after a pause (`resume`), the end of the draft
+ * (`discard`), or a save.
  */
 export async function POST(request: Request, context: RouteContext) {
   const allowed = await gate(request, context);
@@ -224,14 +246,16 @@ export async function POST(request: Request, context: RouteContext) {
         });
         return apiJson({ ok: true });
       case 'aside':
-        await asideFromClient({
-          pageId: allowed.pageId,
-          clientId: message.client,
-          userId,
-          update: message.update,
-          version: message.version,
+        return apiJson({
+          ok: true,
+          text_id: await asideFromClient({
+            pageId: allowed.pageId,
+            clientId: message.client,
+            userId,
+            update: message.update,
+            version: message.version,
+          }),
         });
-        return apiJson({ ok: true });
       case 'awareness':
         applyRoomAwareness({
           pageId: allowed.pageId,
@@ -244,6 +268,8 @@ export async function POST(request: Request, context: RouteContext) {
         const live = await resumeRoom(allowed.pageId, message.client, userId);
         return apiJson({ status: live ? 'live' : 'paused' });
       }
+      case 'discard':
+        return apiJson({ text_id: await discardRoom(allowed.pageId, message.client, userId) });
       case 'save': {
         const result = await saveRoom({
           workspaceId: allowed.workspaceId,
@@ -254,7 +280,10 @@ export async function POST(request: Request, context: RouteContext) {
           stateVector: message.state_vector,
           title: message.title,
           summary: message.summary,
-          autosave: message.autosave,
+          kind: message.page_kind,
+          parentId: message.parent_id,
+          path: message.segment,
+          note: message.note,
         });
         const space = await getSpaceById(allowed.workspaceId, result.page.spaceId);
         if (!space) return apiError(404, 'not_found', 'Page not found');

@@ -17,6 +17,7 @@ import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import type { Element, ElementContent, Nodes, Properties, Root } from 'hast';
+import type { Root as MdastRoot } from 'mdast';
 
 import { boundedText } from '../bounded';
 import { splitMentions } from '../mentions/parse';
@@ -331,6 +332,23 @@ const element = (tagName: string, className: string[], children: ElementContent[
   children,
 });
 
+/** A picture alone in its paragraph shows its title under it, instead of in a tooltip nobody finds. */
+function rehypeFigures() {
+  return (tree: Root): void => {
+    for (const node of tree.children) {
+      if (node.type !== 'element' || node.tagName !== 'p') continue;
+      const inside = node.children.filter((child) => child.type !== 'text' || child.value.trim() !== '');
+      const [image] = inside;
+      if (inside.length !== 1 || image?.type !== 'element' || image.tagName !== 'img') continue;
+      const { title, ...rest } = image.properties;
+      if (typeof title !== 'string' || title.trim() === '') continue;
+      image.properties = rest;
+      node.tagName = 'figure';
+      node.children = [image, { type: 'element', tagName: 'figcaption', properties: {}, children: [{ type: 'text', value: title }] }];
+    }
+  };
+}
+
 /**
  * Cuts the body into sections: the heading and who changed it last on one
  * side, the text on the other. Runs last, on what is already sanitised and
@@ -476,6 +494,17 @@ export const sanitizeSchema: SanitizeSchema = {
   },
 };
 
+/** `<br>` inside a table cell: the only way Markdown has to start a line there, and the only tag that is drawn. */
+function remarkCellBreaks() {
+  return (tree: MdastRoot): void => {
+    visit(tree, 'tableCell', (cell) => {
+      visit(cell, 'html', (node, index, parent) => {
+        if (parent && index !== undefined && /^<br\s*\/?>$/i.test(node.value)) parent.children[index] = { type: 'break' };
+      });
+    });
+  };
+}
+
 function createProcessor(labels: RenderLabels) {
   return (
     unified()
@@ -483,12 +512,15 @@ function createProcessor(labels: RenderLabels) {
       .use(remarkGfm)
       // `allowDangerousHtml` is deliberately absent: raw HTML written into a page
       // body is content, not markup, and never becomes part of the output tree.
+      // A line break in a table cell is the one exception.
+      .use(remarkCellBreaks)
       .use(remarkRehype)
       .use(rehypeCharts, labels)
       .use(rehypeSanitize, sanitizeSchema)
       .use(rehypeMermaid)
       .use(rehypeCallouts, labels)
       .use(rehypeBlockMarks)
+      .use(rehypeFigures)
       .use(rehypeIssueLinks)
       .use(rehypeMentionLinks)
       .use(rehypeOutline)

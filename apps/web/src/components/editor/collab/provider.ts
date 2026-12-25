@@ -46,10 +46,40 @@ export interface SessionBase {
   contentHash: string;
   body: string;
   title: string;
+  segment: string;
+  /** Empty for a page at the top of its space. */
+  parentId: string;
+  kind: 'technical' | 'human';
+  summary: string;
+}
+
+function readBase(data: Record<string, unknown>): SessionBase {
+  return {
+    version: Number(data.version),
+    contentHash: String(data.content_hash),
+    body: String(data.body),
+    title: String(data.title),
+    segment: String(data.segment ?? ''),
+    parentId: String(data.parent_id ?? ''),
+    kind: data.kind === 'human' ? 'human' : 'technical',
+    summary: String(data.summary ?? ''),
+  };
+}
+
+/** What is saved with the text. A field left out stays as the page has it. */
+export interface SavedFields {
+  title?: string;
+  summary?: string | null;
+  segment?: string;
+  parent_id?: string | null;
+  page_kind?: 'technical' | 'human';
+  note?: string;
 }
 
 export interface SessionSnapshot {
   status: SessionStatus;
+  /** Who published last, by id; null when only the page around the text changed. */
+  lastSavedById: string | null;
   /** Who holds the page instead, while paused because somebody else does. */
   heldBy: string | null;
   participants: Participant[];
@@ -58,6 +88,12 @@ export interface SessionSnapshot {
   ready: boolean;
   /** True while the session holds text that no revision has. */
   unsaved: boolean;
+  /** True while the server has everything typed here. */
+  sent: boolean;
+  /** True once the server would not take what was typed here, however often it is sent. */
+  refused: boolean;
+  /** Why the session ended and under which id its text was set aside, once it has. */
+  ended: { reason: string; textId: string | null } | null;
   /** Set when a save by anybody lands; the editor rebinds to the new base. */
   lastSavedBy: string | null;
 }
@@ -77,6 +113,14 @@ const AWARENESS_AFTER_MS = 120;
 const RETRY_AFTER_MS = 3_000;
 /** How long after the server refused the stream it is asked for again. */
 const RECONNECT_AFTER_MS = 5_000;
+/** How often a page held by somebody else is asked for again. */
+const ASK_AGAIN_MS = 15_000;
+
+/** The most a browser sends for a page that is being closed is 64 KiB. */
+const KEEPALIVE_MAX = 60_000;
+
+/** True for an answer that will be the same however often it is asked for. */
+const refusedForGood = (status: number): boolean => status === 400 || status === 413 || status === 422;
 
 /** True when `doc` already holds everything in `update`, deletions included. */
 function holds(state: Uint8Array, update: Uint8Array): boolean {
@@ -117,23 +161,34 @@ export class SessionProvider {
     base: null,
     ready: false,
     unsaved: false,
+    sent: true,
+    refused: false,
+    ended: null,
     lastSavedBy: null,
+    lastSavedById: null,
   };
   private outgoing: Uint8Array[] = [];
   private sending = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private awarenessTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly askTimer: ReturnType<typeof setInterval>;
   private destroyed = false;
   /** The version this document was built from or last saved as. */
   private own: { version: number; contentHash: string } | null = null;
   /** True while this document may hold text that no revision has. */
   private typed = false;
+  /** Whether this person waits for the page, rather than has left the tab open. */
+  private wanted = true;
 
   constructor(private readonly options: SessionProviderOptions) {
     this.url = `/api/v1/pages/${options.pageId}/collab`;
     this.doc.on('update', this.onDocUpdate);
     this.awareness.on('update', this.onAwarenessUpdate);
+    this.askTimer = setInterval(() => {
+      if (this.wanted && this.snapshot.status === 'paused' && this.snapshot.heldBy !== null) void this.ask();
+    }, ASK_AGAIN_MS);
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
     this.connect();
   }
 
@@ -177,26 +232,31 @@ export class SessionProvider {
     on('participants', (data) => this.set({ participants: data.participants as Participant[] }));
     on('seed', () => this.seed());
     on('status', (data) => {
+      const waited = this.snapshot.status === 'paused' && this.snapshot.heldBy !== null && this.wanted;
+      const free = data.status === 'paused' && typeof data.held_by !== 'string';
       this.set({ status: data.status as SessionStatus, heldBy: (data.held_by as string | null) ?? null });
       if (data.status === 'live') this.scheduleFlush();
+      else if (free && waited) void this.ask();
+      // Given back because nobody typed: a tab left open does not take it again by itself.
+      else if (free) this.wanted = false;
     });
     on('saved', (data) => {
       this.own = { version: Number(data.version), contentHash: String(data.content_hash) };
       // The server speaks of the document it has: what has not reached it yet was not saved.
       this.typed = Boolean(data.unsaved) || this.outgoing.length > 0 || this.sending;
       this.set({
-        base: {
-          version: Number(data.version),
-          contentHash: String(data.content_hash),
-          body: String(data.body),
-          title: String(data.title),
-        },
+        base: readBase(data),
         unsaved: this.typed,
         lastSavedBy: String((data.by as { name?: string } | undefined)?.name ?? ''),
+        lastSavedById: (data.by as { user_id?: string } | null | undefined)?.user_id ?? null,
       });
     });
-    on('reset', () => {
-      this.set({ status: 'reset', ready: false });
+    on('reset', (data) => {
+      this.set({
+        status: 'reset',
+        ready: false,
+        ended: { reason: String(data.reason ?? ''), textId: typeof data.text_id === 'string' ? data.text_id : null },
+      });
       this.close();
     });
 
@@ -241,27 +301,29 @@ export class SessionProvider {
       update: toBase64(Y.encodeStateAsUpdate(this.doc)),
     });
     if (this.destroyed) return;
-    if (!response?.ok) {
+    if (!response || response.status >= 500 || response.status === 404) {
       // Still only here: greeted again, it is offered again.
       this.reconnect();
       return;
     }
+    // Refused for good, it goes on without a copy there: the editor has it.
+    const kept = response.ok ? ((await response.json().catch(() => null)) as { text_id?: string } | null) : null;
     this.close();
-    this.set({ status: 'reset', ready: false });
+    this.set({ status: 'reset', ready: false, ended: { reason: 'page_changed', textId: kept?.text_id ?? null } });
   }
 
   private onHello(data: Record<string, unknown>): void {
-    const base = data.base as { version: number; content_hash: string; body: string; title: string };
+    const base = readBase(data.base as Record<string, unknown>);
     const state = typeof data.state === 'string' ? fromBase64(data.state) : null;
     const empty = Y.encodeStateVector(this.doc).byteLength <= 1;
     // With a document on the server, only another document is out of date: one
     // that grew from the same is brought up to date below. With none there, this
     // one may stand in for it only while the page is what it was built from.
-    if (!empty && (state ? this.foreign(state) : this.own?.contentHash !== base.content_hash)) {
+    if (!empty && (state ? this.foreign(state) : this.own?.contentHash !== base.contentHash)) {
       void this.leaveStale();
       return;
     }
-    this.own = { version: base.version, contentHash: base.content_hash };
+    this.own = { version: base.version, contentHash: base.contentHash };
     // With a document on the server, what it lacks of this one is found below.
     this.typed = Boolean(data.unsaved) || (this.typed && !state);
     if (state) Y.applyUpdate(this.doc, state, this);
@@ -273,7 +335,7 @@ export class SessionProvider {
       status: data.status as SessionStatus,
       heldBy: (data.held_by as string | null) ?? null,
       participants: data.participants as Participant[],
-      base: { version: base.version, contentHash: base.content_hash, body: base.body, title: base.title },
+      base,
       ready: Boolean(data.seeded),
       unsaved: this.typed,
     });
@@ -319,7 +381,10 @@ export class SessionProvider {
     const update = local.byteLength > 2 ? local : this.options.buildInitialState(base.body);
     if (local.byteLength <= 2) Y.applyUpdate(this.doc, update, this);
     void this.post({ kind: 'seed', update: toBase64(update), unsaved: this.typed }).then((response) => {
-      if (!response?.ok) return;
+      if (!response?.ok) {
+        if (response && refusedForGood(response.status)) this.set({ refused: true });
+        return;
+      }
       this.set({ ready: true });
       // Typed while the seed was on its way.
       if (this.outgoing.length > 0) this.scheduleFlush();
@@ -337,6 +402,7 @@ export class SessionProvider {
 
   private enqueue(update: Uint8Array): void {
     this.outgoing.push(update);
+    if (this.snapshot.sent) this.set({ sent: false });
     this.scheduleFlush();
   }
 
@@ -363,6 +429,7 @@ export class SessionProvider {
         const details = (await response.json().catch(() => null)) as {
           error?: { details?: { held_by?: string | null } };
         } | null;
+        this.wanted = true;
         this.set({ status: 'paused', heldBy: details?.error?.details?.held_by ?? null });
       } else if (response?.status === 404) {
         // The server no longer knows this connection; the stream's reconnect
@@ -373,11 +440,14 @@ export class SessionProvider {
         // keep trying rather than wait to be greeted.
         this.set({ status: 'offline' });
         this.scheduleFlush(RETRY_AFTER_MS);
+      } else if (refusedForGood(response.status)) {
+        this.set({ refused: true });
       }
       return;
     }
     if (this.snapshot.status === 'offline' && this.source?.readyState === 1) this.set({ status: 'live' });
     if (this.outgoing.length > 0) this.scheduleFlush();
+    else this.set({ sent: true, refused: false });
   }
 
   private onAwarenessUpdate = (_changes: unknown, origin: unknown): void => {
@@ -395,15 +465,21 @@ export class SessionProvider {
     }, AWARENESS_AFTER_MS);
   }
 
-  private async post(message: Record<string, unknown>): Promise<Response | null> {
+  /** The tab is going: what has not left yet goes now, as far as a browser lets a request outlive its page. */
+  private onPageHide = (): void => {
+    if (this.outgoing.length === 0 || !this.snapshot.ready) return;
+    const update = toBase64(Y.mergeUpdates(this.outgoing));
+    if (update.length < KEEPALIVE_MAX) void this.post({ kind: 'update', update }, true);
+  };
+
+  private async post(message: Record<string, unknown>, keepalive = false): Promise<Response | null> {
     if (this.destroyed) return null;
     try {
       return await fetch(this.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client: this.clientId, ...message }),
-        // A cursor or an edit is not worth keeping a closing tab alive for.
-        keepalive: false,
+        keepalive,
       });
     } catch {
       return null;
@@ -412,6 +488,11 @@ export class SessionProvider {
 
   /** Asks for the page back after a pause. */
   async resume(): Promise<boolean> {
+    this.wanted = true;
+    return this.ask();
+  }
+
+  private async ask(): Promise<boolean> {
     const response = await this.post({ kind: 'resume' });
     if (!response?.ok) return false;
     const body = (await response.json()) as { status: SessionStatus };
@@ -426,7 +507,7 @@ export class SessionProvider {
    * says exactly which document that was, so that what somebody else typed a
    * moment later is not reported as saved.
    */
-  async save(body: string, fields: { title?: string; summary?: string | null; autosave?: boolean } = {}): Promise<Response | null> {
+  async save(body: string, fields: SavedFields = {}): Promise<Response | null> {
     // What is still queued is part of the text being saved: send it first.
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
@@ -439,6 +520,18 @@ export class SessionProvider {
       state_vector: this.stateVector(),
       ...fields,
     });
+  }
+
+  /**
+   * Puts the draft away and ends the session. Under which id it was kept, if
+   * there was anything to keep; null when it was not put away: somebody else is
+   * in the session, or there is no answer.
+   */
+  async discard(): Promise<{ textId: string | null } | null> {
+    if (!(await this.drain())) return null;
+    const response = await this.post({ kind: 'discard' });
+    if (!response?.ok) return null;
+    return { textId: ((await response.json()) as { text_id: string | null }).text_id };
   }
 
   /** Which document this is, deletions included, for a save made through the page form. */
@@ -462,7 +555,11 @@ export class SessionProvider {
   }
 
   destroy(): void {
+    // The last words of an editor that is closed inside the application.
+    this.onPageHide();
     this.destroyed = true;
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.onPageHide);
+    clearInterval(this.askTimer);
     if (this.flushTimer) clearTimeout(this.flushTimer);
     if (this.awarenessTimer) clearTimeout(this.awarenessTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
