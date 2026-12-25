@@ -484,7 +484,9 @@ session, and the session holds one claim for all of them. To an agent that is
 indistinguishable from any other holder: `wiki.claim` answers `CONFLICT`, and
 `details.held_by` reads `Live session: Dana, Lee`. Do what a conflict always
 calls for — pick other work, or wait and try again. A session nobody types in
-gives the page back by itself within minutes. An agent cannot join a session,
+gives the page back by itself after five minutes, even when it holds a draft
+nobody has published. If you write the page then, the draft is set aside and
+shown to the person beside your version, so nothing of either is lost. An agent cannot join a session,
 and there is no tool that reaches into one.
 
 ### wiki.renew_claim

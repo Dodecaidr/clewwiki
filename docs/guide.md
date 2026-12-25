@@ -382,7 +382,7 @@ as they type; if nobody is, you are simply editing. There is nothing to turn on
 and nobody is ever told the page is locked by a colleague.
 
 What is stored is still Markdown, and still the page's own bytes. The shared
-document is a CRDT bound to the visual editor; when somebody saves, their
+document is a CRDT bound to the visual editor; when somebody publishes, their
 browser writes it out with the same bridge that opens an agent's page and saves
 it unchanged, so a table or a list nobody touched comes back exactly as it was,
 whoever was in the session and whenever they joined.
@@ -394,30 +394,30 @@ session — and an agent never joins one. So the rule the product is built on
 holds: at any moment a page is being written by people *or* by an agent, never
 both, and nobody's write is lost to the other's.
 
-- **Saving** is an ordinary write by whoever pressed the button: a revision
-  under their name, validated, audited and reviewable like any other. Text is
-  also saved for its author after a minute of quiet, and unsaved text survives a
-  restart or the last person closing the tab — the next person in finds it.
-  So leaving the editor does not undo what has been saved: once it has, a link
-  to the version from before appears above the text, and **Restore** there
-  brings it back.
-- **Closing with unsaved text** asks first, and says what happens to it: save and
-  close, leave it in the draft, or go on editing. A new title and page properties
-  are not part of the draft, and the question says so.
-- **Text nobody saved is not thrown away.** When a session is reset because an
-  agent wrote the page, or the page changed while nobody was in it, what was
-  typed is set aside. The editor shows it above the text to everybody who can
-  edit the page, to copy from or delete.
+- **What you type is a draft until you publish it.** The draft is kept on the
+  server: closing the tab or restarting the server loses nothing, and the next
+  person to open the editor finds it. Readers see the published version. The page
+  tells whoever can edit it that there is a draft.
+- **Publish** is an ordinary write by whoever pressed the button: a version under
+  their name, validated, audited and reviewable like any other. It takes everything
+  in the shared draft, the title, address, section and summary included. If
+  somebody else is editing, the editor asks first. The field beside the button is
+  for what changed; the history shows it.
+- **Delete the draft** sets it aside, and it can be brought back. It is offered
+  only while nobody else is editing.
+- **If the page changes while you edit**, for example an agent wrote it while your
+  tab was idle, the editor shows your text and the new version side by side.
+  Choose what to keep in each place that differs, then publish or go on editing.
+- **Text nobody published is not thrown away.** What was typed over an older
+  version is shown above the text to everybody who can edit the page. Compare it
+  with the page as it is now, bring it back, or delete it.
 - **A new page keeps its draft** in the browser it was started in until it is
   created, up to ten per space. Nobody else sees it.
-- **A forgotten tab cannot hold a page.** A session nobody has typed in for five
-  minutes, with nothing unsaved, gives the page back and pauses; typing takes it
-  back. If an agent wrote the page in the meantime, the session is reset and
-  asks everybody to load the page again, rather than merging edits to a text
-  that no longer exists.
+- **A forgotten tab cannot hold a page.** After five minutes without typing the
+  session keeps the draft, gives the page back and pauses; typing takes it back.
 - **The Markdown tab** is yours while you are alone in the session. With
-  somebody else in it, it shows the page and is not typed in — two people cannot
-  type into one text box — and the Visual tab is where you work together.
+  somebody else in it, it can only be read, because two people cannot type into
+  one text box. Write together on the **Text** tab.
 - A page the visual editor cannot keep byte for byte is edited as Markdown by
   one person at a time, under an exclusive lease, as before.
 
@@ -697,9 +697,9 @@ written for, and the text; **Subpage** on any page does the same with that page
 already chosen as the place. **Save** stays on screen while you write, and
 `Ctrl S` or `⌘S` does the same:
 
-- **Where** is picked from the space's tree, so a subsection is made by
-  choosing its section rather than by typing a path. Leave it empty for a
-  top-level section. Moving a page to another parent later moves everything
+- **Inside**, above the title, shows the section the page is in; **Change** picks
+  another from the space's tree, so a subsection is made without typing a path.
+  **No section** puts it at the top of the space. Moving a page to another parent later moves everything
   below it: drag it in the tree onto another page, or between two pages to
   change the order. **Move** in a page's `⋯` menu does the same with two lists,
   and also takes the page, with everything below it, to another space: history, comments and pending reviews go along, anchors are checked
@@ -709,18 +709,20 @@ already chosen as the place. **Save** stays on screen while you write, and
   page starts with the kind of the page above it. A page of each kind can be
   paired so that a reader of either lands on the other.
 - **Page properties**, folded below the text, hold the kind, the summary and the
-  URL segment, and on a page that exists a link to move it.
-- **URL segment** is optional and built from the title — a page called "Auth
+  address, which is the last part of the page's path.
+- **Page address** is optional and built from the title — a page called "Auth
   service" under `/backend` becomes `/backend/auth-service`, and the form shows
-  the resulting path before you save. Russian, Ukrainian and Belarusian letters
-  are written in Latin ones; a title in an alphabet without such a table gets a
-  segment like `page-1a2b3c4d`, so type one in.
-- **Body** is edited on the **Visual** tab, like a word processor, or on the
+  the resulting path. Russian, Ukrainian and Belarusian letters
+  are written in Latin ones; a title in an alphabet without such a table gets an
+  address like `page-1a2b3c4d`, so type one in.
+- **Body** is edited on the **Text** tab, like a word processor, or on the
   **Markdown** tab as source — the page is stored as Markdown either way.
-  Type `/` for a block: headings, lists and task lists, tables, callouts,
-  code blocks, images — uploaded from the **Image** dialog, pasted as a
-  screenshot, dropped as a file, or given by address — Mermaid diagrams from
-  a template, and charts drawn from a table of data. A page opened and saved
+  **Insert**, or `/` in the text, adds a heading, list, table, callout, code,
+  file, chart or Mermaid diagram, and an image: from the **Image** dialog, pasted as
+  a screenshot, dropped as a file, or given by address. `[[` finds a page to link
+  to, `@` mentions a person, and `Ctrl /` or `⌘/` lists the keys. An empty
+  page offers templates for a how-to, a decision, meeting notes and an incident
+  review. A page opened and published
   without edits is stored byte for byte as it was, and an edit rewrites only
   the blocks it touched; a page the editor cannot promise that for opens on the
   Markdown tab and says so. **Link** finds a page by its title, or takes an
@@ -750,13 +752,13 @@ already chosen as the place. **Save** stays on screen while you write, and
   each problem with its block, line and field, the answer an agent gets as
   `VALIDATION`.
 
-**Show preview** on the Markdown tab renders the body through the same pipeline
+**Preview beside** on the Markdown tab renders the body through the same pipeline
 the stored page and the HTML export use, so the preview cannot show you
 something the page will not.
 
 Opening the editor takes a claim on the page and holds it — the editor
-heartbeats while the form is open and gives the claim back when you save or
-leave. If somebody else, or an agent, is already holding the page, the editor
+keeps it while you type and gives it back when you leave or stop typing for five
+minutes. If somebody else, or an agent, is already holding the page, the editor
 says who and since when and offers the page read-only instead. It is the same
 lease an agent takes over REST, through the same service: a person and an agent
 contend for a page the same way rather than through two mechanisms that have to
