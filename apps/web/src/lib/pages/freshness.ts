@@ -103,14 +103,14 @@ export interface StalePage {
   id: string;
   title: string;
   version: number;
-  /** When its text was last written, by whom. */
+  /** When its text was last written, by whom. For an imported one, when it was last changed where it came from. */
   at: Date;
   by: ActorRef;
   /** When somebody last said it was still right, if ever. */
   confirmedAt: Date | null;
 }
 
-const lastWritten = sql<string>`(select max(r.created_at) from page_revisions r where r.page_id = "pages"."id")`;
+const lastWritten = sql<string>`(select max(coalesce(r.written_at, r.created_at)) from page_revisions r where r.page_id = "pages"."id")`;
 
 /** Pages of a space neither written nor confirmed in the last `days`, the oldest first. */
 export async function listStalePages(input: {

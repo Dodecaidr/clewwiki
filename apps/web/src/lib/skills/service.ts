@@ -2,8 +2,8 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { skillBlobs, skillFiles, skillRevisions, skills } from '@clewwiki/db';
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { skillBlobs, skillFiles, skillRevisions, skills, spaces } from '@clewwiki/db';
 import type { ActorKind, SkillRevisionRow } from '@clewwiki/db';
 
 import { recordAudit } from '../audit';
@@ -252,6 +252,73 @@ export async function listSkillRevisions(skillId: string, limit = 100): Promise<
     .where(eq(skillRevisions.skillId, skillId))
     .orderBy(desc(skillRevisions.number))
     .limit(Math.min(Math.max(limit, 1), 500));
+}
+
+export interface ChangedSkill {
+  slug: string;
+  name: string;
+  space: { key: string; name: string };
+  /** Versions in the period, and the latest of them. */
+  versions: number;
+  number: number;
+  at: Date;
+  by: { type: 'user' | 'agent'; id: string };
+}
+
+/** Skills somebody wrote in the last `days`, one row each, the latest first. With `authorType`, only what they wrote. */
+export async function listChangedSkills(input: {
+  workspaceId: string;
+  spaceIds: readonly string[];
+  days: number;
+  authorType?: 'user' | 'agent' | undefined;
+  /** Leaves out a skill a person has written since the agent did: somebody has had it open. */
+  untouchedByPeople?: boolean;
+  limit?: number;
+}): Promise<ChangedSkill[]> {
+  if (input.spaceIds.length === 0) return [];
+  const since = new Date(Date.now() - input.days * 86_400_000);
+  const rows = await getDatabase()
+    .select({
+      skillId: skills.id,
+      slug: skills.slug,
+      name: skills.name,
+      key: spaces.key,
+      spaceName: spaces.name,
+      number: skillRevisions.number,
+      at: skillRevisions.createdAt,
+      type: skillRevisions.authorType,
+      id: skillRevisions.authorId,
+      versions: sql<number>`count(*) over (partition by ${skills.id})`.mapWith(Number),
+      nth: sql<number>`row_number() over (partition by ${skills.id} order by ${skillRevisions.number} desc)`.mapWith(Number).as('nth'),
+    })
+    .from(skillRevisions)
+    .innerJoin(skills, eq(skills.id, skillRevisions.skillId))
+    .innerJoin(spaces, eq(spaces.id, skills.spaceId))
+    .where(
+      and(
+        eq(skills.workspaceId, input.workspaceId),
+        inArray(skills.spaceId, [...input.spaceIds]),
+        isNull(skills.deletedAt),
+        gt(skillRevisions.createdAt, since),
+        input.authorType ? eq(skillRevisions.authorType, input.authorType) : undefined,
+        input.untouchedByPeople
+          ? sql`not exists (select 1 from skill_revisions later where later.skill_id = ${skills.id} and later.author_type = 'user' and later.number > ${skillRevisions.number})`
+          : undefined,
+      ),
+    )
+    .orderBy(sql`nth`, desc(skillRevisions.createdAt))
+    .limit(input.limit ?? 50);
+  return rows
+    .filter((row) => row.nth === 1)
+    .map(({ key, spaceName, type, id, slug, name, versions, number, at }) => ({
+      slug,
+      name,
+      space: { key, name: spaceName },
+      versions,
+      number,
+      at,
+      by: { type, id },
+    }));
 }
 
 export async function getSkillRevision(

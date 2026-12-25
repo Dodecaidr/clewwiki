@@ -3,12 +3,14 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
+import { ChangedSkills } from '@/components/changed-skills';
 import { PageHead } from '@/components/page-head';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/field';
 import { When } from '@/components/when';
 import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
+import { listChangedSkills } from '@/lib/skills/service';
 import { listOpenSpaces, listPagesChangedSince } from '@/lib/pages/freshness';
 import { getSessionContext } from '@/lib/session';
 import { spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
@@ -48,6 +50,15 @@ export default async function WhatChangedPage({ searchParams }: { searchParams: 
     offset: (page - 1) * ROWS,
   });
   const rows = found.slice(0, ROWS);
+  const skills =
+    page > 1
+      ? []
+      : await listChangedSkills({
+          workspaceId: session.workspace.id,
+          spaceIds: space ? [space.id] : spaces.map((entry) => entry.id),
+          days,
+          authorType: author,
+        });
 
   const href = (change: Partial<Record<keyof Query, string>>): string => {
     const next = new URLSearchParams();
@@ -144,6 +155,8 @@ export default async function WhatChangedPage({ searchParams }: { searchParams: 
           ) : null}
         </div>
       </div>
+
+      <ChangedSkills workspaceId={session.workspace.id} skills={skills} note={t('skillsNote')} withSpace />
     </div>
   );
 }

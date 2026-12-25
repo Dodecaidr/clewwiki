@@ -13,6 +13,7 @@ import { When } from '@/components/when';
 import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
+import { goneLinks } from '@/lib/pages/gone-links';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { sectionDepth } from '@/lib/pages/sections';
@@ -94,6 +95,7 @@ export default async function SpaceRulesPage({ params }: Props) {
     await mentionLinker(session.workspace.id),
     undefined,
     { depth: sectionDepth(page.body), bylines: new Map() },
+    await goneLinks(session.workspace.id, session.spaceIds, page.body),
   );
   const by = (await resolveActors(session.workspace.id, [{ type: page.updatedByType, id: page.updatedById }]))({
     type: page.updatedByType,

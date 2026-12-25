@@ -3,7 +3,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 
 import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { agentTokens, customRoles, formerMembers, invitations, memberships, spaceMembers, users } from '@clewwiki/db';
+import { agentTokens, customRoles, formerMembers, invitations, memberships, presenceHeartbeats, spaceMembers, users } from '@clewwiki/db';
 import type { MembershipRole } from '@clewwiki/db';
 
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
@@ -597,9 +597,9 @@ export async function changeMemberRole(input: {
 }
 
 /** Imported on demand, for the reason `endLiveSessions` in `lib/spaces/visibility` gives. */
-async function endSessionsOf(workspaceId: string, userId: string): Promise<void> {
+async function endSessionsOf(workspaceId: string, userId: string, forGood = false): Promise<void> {
   const { disconnectUser } = await import('../collab/rooms');
-  await disconnectUser(workspaceId, userId);
+  await disconnectUser(workspaceId, userId, forGood);
 }
 
 export async function removeMember(input: { workspaceId: string; admin: Admin; userId: string }): Promise<void> {
@@ -640,6 +640,9 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
       await tx
         .delete(spaceMembers)
         .where(and(eq(spaceMembers.workspaceId, input.workspaceId), eq(spaceMembers.userId, input.userId)));
+      await tx
+        .delete(presenceHeartbeats)
+        .where(and(eq(presenceHeartbeats.workspaceId, input.workspaceId), eq(presenceHeartbeats.userId, input.userId)));
     } else {
       // Deleting the account would leave the server with nobody to run it.
       if (await isInstanceAdmin(input.userId)) throw new MemberError('runsServer');
@@ -657,5 +660,5 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
       tx,
     );
   });
-  await endSessionsOf(input.workspaceId, input.userId);
+  await endSessionsOf(input.workspaceId, input.userId, true);
 }

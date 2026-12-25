@@ -112,6 +112,25 @@ describe.skipIf(!probe.reachable)('live presence', () => {
     expect((await live.getLivePresence({ workspaceId, spaceIds: null, now: later })).people).toEqual([]);
   });
 
+  it('does not show somebody who has been removed, though their tab still reports', async () => {
+    const [other] = await db.insert(schema.workspaces).values({ name: `Else ${tag}`, slug: `else-${tag}` }).returning();
+    const gone = await createTestAccount({ db, schema, workspaceId, role: 'editor', tag: `${tag}-g` });
+    const boss = await createTestAccount({ db, schema, workspaceId, role: 'admin', tag: `${tag}-b` });
+    // Still in another organization, so the account itself stays.
+    await db.insert(schema.memberships).values({ workspaceId: other!.id, userId: gone.userId, role: 'editor' });
+    const beat = () => live.recordHeartbeat({ workspaceId, userId: gone.userId, pageId: openPageId, mode: 'editing', automated: false });
+    const here = async () => (await live.getLivePresence({ workspaceId, spaceIds: null })).people.some((one) => one.userId === gone.userId);
+    await beat();
+    expect(await here()).toBe(true);
+    const { removeMember } = await import('@/lib/members/service');
+    await removeMember({ workspaceId, admin: { id: boss.userId }, userId: gone.userId });
+    expect(await here()).toBe(false);
+    await beat();
+    expect(await here()).toBe(false);
+    await db.delete(schema.workspaces).where(drizzle.eq(schema.workspaces.id, other!.id));
+    await db.delete(schema.users).where(drizzle.inArray(schema.users.id, [gone.userId, boss.userId]));
+  });
+
   it('shows an agent from its requests, naming only pages the viewer can see', async () => {
     const at = (offset: number) => new Date(Date.now() - offset);
     await db.insert(schema.auditLog).values([

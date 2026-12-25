@@ -459,14 +459,16 @@ Take a lease on a page or a named section before writing.
 ```
 input:  { page_id: string, section_id?: string, ttl_seconds?: number }
 output: { claim_id, expires_at, base_content_hash, extended: boolean }
-errors: CONFLICT { held_by, actor_type, since, expires_at, section_id? }
+errors: CONFLICT { held_by, actor_type, since, expires_at, section_id? }, NOT_FOUND (the page has no such section; the names it has are in the details)
 ```
 
 The default TTL is a workspace setting (initially 10 minutes) and is
 extended by `wiki.renew_claim`. Claims are rows in PostgreSQL taken under a
 row lock; two concurrent claims on the same target resolve to exactly one
 success and one `CONFLICT`. A page-level claim conflicts with any section
-claim on that page and vice versa.
+claim on that page and vice versa. A section reaches to the next heading of its
+level, so a claim on a chapter covers the parts inside it, and conflicts with a
+claim on any of them.
 
 Claiming a target you already hold is a heartbeat rather than a conflict:
 it extends the lease and returns the same `claim_id`. Without that, an

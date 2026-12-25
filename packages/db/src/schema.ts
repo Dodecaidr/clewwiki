@@ -714,6 +714,8 @@ export const pageRevisions = pgTable(
     contributors: jsonb('contributors').$type<string[]>(),
     linesAdded: integer('lines_added'),
     linesRemoved: integer('lines_removed'),
+    /** When the text was last changed where it was brought from. Null for what was written here. */
+    writtenAt: timestamp('written_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -1120,6 +1122,8 @@ export const importItems = pgTable(
     /** What the converter could not carry across, as `{code, detail}` objects. */
     warnings: jsonb('warnings').$type<Array<Record<string, unknown>>>().notNull().default([]),
     decision: importDecision('decision').notNull().default('create'),
+    /** When the source says the page was last changed. */
+    writtenAt: timestamp('written_at', { withTimezone: true }),
     createdPageId: uuid('created_page_id').references((): AnyPgColumn => pages.id, {
       onDelete: 'set null',
     }),

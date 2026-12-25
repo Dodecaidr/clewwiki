@@ -62,6 +62,12 @@ export async function ManageLinks({ showOrgs, showStatus, pendingRequests, isAdm
           {t('audit')}
         </Link>
       ) : null}
+      {isAdmin ? (
+        // eslint-disable-next-line @next/next/no-html-link-for-pages -- a download: the endpoint answers with a file
+        <a href="/api/v1/export?format=md&files=latest" className={menuItem} title={t('exportAllHint')}>
+          {t('exportAll')}
+        </a>
+      ) : null}
       {showOrgs ? (
         <Link href="/orgs" className={menuItem}>
           {t('organizations')}

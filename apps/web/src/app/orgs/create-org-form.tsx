@@ -8,6 +8,7 @@ import type { CreateOrgState } from './actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { fieldErrors } from '@/components/ui/field-errors';
 
 const initialState: CreateOrgState = {};
 
@@ -25,13 +26,14 @@ export function CreateOrgForm() {
   const t = useTranslations('orgs');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(createOrganizationAction, initialState);
+  const errors = fieldErrors(state.error, { name: 'name', slug: 'slug', slugTaken: 'slug' }, (code) => t(`error_${code}`));
   const [slug, setSlug] = useState('');
   const [edited, setEdited] = useState(false);
 
   return (
     <form action={action} className="grid gap-4">
-      {state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null}
-      <Field label={t('name')} htmlFor="org-name">
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      <Field label={t('name')} htmlFor="org-name" error={errors.at('name')}>
         <Input
           id="org-name"
           name="name"
@@ -42,7 +44,7 @@ export function CreateOrgForm() {
           }}
         />
       </Field>
-      <Field label={t('slug')} htmlFor="org-slug" hint={t('slugHint')}>
+      <Field label={t('slug')} htmlFor="org-slug" error={errors.at('slug')} hint={t('slugHint')}>
         <Input
           id="org-slug"
           name="slug"

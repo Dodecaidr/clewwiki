@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 
 import { OldPages } from './old-pages';
+import { ChangedSkills } from '@/components/changed-skills';
 import { ReviewStatusBadge } from '@/components/review-status-badge';
 import { PageHead } from '@/components/page-head';
 import { buttonVariants } from '@/components/ui/button';
@@ -16,6 +17,7 @@ import { isPageServiceError } from '@/lib/pages/errors';
 import { countPendingPages, listArchivedByAgents, listChanges, listPendingPages } from '@/lib/reviews/service';
 import type { ChangeEntry } from '@/lib/reviews/service';
 import { getSessionContext } from '@/lib/session';
+import { listChangedSkills } from '@/lib/skills/service';
 import { spaceChangesHref, spaceHref, spacePageChangesHref, spacePageHref } from '@/lib/spaces/urls';
 import { cn } from '@/lib/utils';
 import { findSpaceByKey } from '@/lib/spaces/visibility';
@@ -23,7 +25,7 @@ import { findSpaceByKey } from '@/lib/spaces/visibility';
 export const dynamic = 'force-dynamic';
 
 const FEED_PAGE_SIZE = 50;
-/** How long a page archived by an agent is listed. */
+/** How long a page archived by an agent, and a skill somebody wrote, are listed. */
 const ARCHIVED_DAYS = 14;
 
 type Props = {
@@ -79,6 +81,15 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
   const archived = showAll || showOld
     ? []
     : await listArchivedByAgents(session.workspace.id, space.id, ARCHIVED_DAYS);
+  const skills = showOld
+    ? []
+    : await listChangedSkills({
+        workspaceId: session.workspace.id,
+        spaceIds: [space.id],
+        days: ARCHIVED_DAYS,
+        authorType: showAll ? author : 'agent',
+        untouchedByPeople: !showAll,
+      });
   const tabs = [
     { label: t('tabPendingCount', { count: waiting }), href: spaceChangesHref(space.key), active: !showAll && !showOld },
     { label: t('tabAll'), href: spaceChangesHref(space.key, 'all'), active: showAll },
@@ -230,6 +241,11 @@ export default async function SpaceChangesPage({ params, searchParams }: Props) 
           })}
         </div>
       )}
+      <ChangedSkills
+        workspaceId={session.workspace.id}
+        skills={skills}
+        note={t(showAll ? 'skillsNote' : 'skillsNoteAgents', { days: ARCHIVED_DAYS })}
+      />
       {archived.length > 0 ? (
         <Section title={t('archivedHeading', { count: archived.length })} note={<p>{t('archivedNote', { days: ARCHIVED_DAYS })}</p>}>
           <ul className="rows">

@@ -81,6 +81,7 @@ export default async function HomePage({
       spaceIds: session.spaceIds,
       limit: INBOX_MAX_LIMIT,
       unreadOnly: true,
+      personal: true,
     }),
     // Only where they could accept or revert it.
     countPendingBySpace(session.workspace.id, inUseIds.filter((id) => canWriteSpace(session, id))),
@@ -96,7 +97,6 @@ export default async function HomePage({
   const unread = inbox.items.filter((item) => item.unread);
   const toReview = inUse.filter((space) => pending.has(space.id));
   const reviewCount = toReview.reduce((sum, space) => sum + (pending.get(space.id) ?? 0), 0);
-  const waiting = unread.length + reviewCount;
   const steppable = steps !== null && Object.values(steps).some((done) => !done) ? steps : null;
   const firstSpace = inUse[0];
   const nameOfSpace = new Map(spaces.map((space) => [space.id, space.name]));
@@ -110,8 +110,8 @@ export default async function HomePage({
   return (
     <div>
       <h1 className="h1l mb-8 max-sm:mb-6">
-        {waiting > 0
-          ? t.rich('waitingHeading', { n: () => <span className="text-destructive">{waiting}</span> })
+        {unread.length > 0
+          ? t.rich('waitingHeading', { n: () => <span className="text-destructive">{unread.length}</span> })
           : t('heading')}
       </h1>
 

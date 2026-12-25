@@ -778,17 +778,17 @@ function EmptyPage({ editor, templates, onTemplate }: { editor: Editor; template
       {templates ? (
         <>
           <h2 className="mt-8 mb-2.5 text-sm font-semibold">{t('templatesTitle')}</h2>
-          <ul className="max-w-[44rem] border-t border-foreground">
+          <ul className="@container max-w-[44rem] border-t border-foreground">
             {TEMPLATES.map((id) => (
               <li key={id}>
                 <button
                   type="button"
                   onClick={() => onTemplate(id)}
-                  className="grid min-h-13 w-full cursor-pointer grid-cols-[11rem_minmax(0,1fr)_1.25rem] items-center gap-x-4 border-b border-border py-2 text-left text-base hover:bg-secondary max-sm:grid-cols-[minmax(0,1fr)_1.25rem]"
+                  className="grid min-h-13 w-full cursor-pointer grid-cols-[11rem_minmax(0,1fr)_1.25rem] items-center gap-x-4 border-b border-border py-2 text-left text-base hover:bg-secondary @max-[30rem]:grid-cols-[minmax(0,1fr)_1.25rem]"
                 >
                   <strong>{t(`template_${id}`)}</strong>
-                  <span className="text-muted-foreground max-sm:row-start-2">{t(`templateAbout_${id}`)}</span>
-                  <EditorIcon name="right" className="max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1" />
+                  <span className="text-muted-foreground @max-[30rem]:row-start-2">{t(`templateAbout_${id}`)}</span>
+                  <EditorIcon name="right" className="@max-[30rem]:col-start-2 @max-[30rem]:row-span-2 @max-[30rem]:row-start-1" />
                 </button>
               </li>
             ))}

@@ -8,6 +8,7 @@ import type { RoleFormState } from './actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { fieldErrors } from '@/components/ui/field-errors';
 
 const initialState: RoleFormState = {};
 
@@ -45,14 +46,15 @@ function Permissions({ base, values }: { base: RoleValues['base']; values?: Role
   );
 }
 
-function ErrorLine({ state }: { state: RoleFormState }) {
+function useErrors(state: RoleFormState) {
   const t = useTranslations('members');
-  return state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null;
+  return fieldErrors(state.error, { roleName: 'name', roleTaken: 'name', roleReplacement: 'replacement' }, (code) => t(`error_${code}`));
 }
 
 export function CreateRoleForm() {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(createRoleAction, initialState);
+  const errors = useErrors(state);
   const [base, setBase] = useState<RoleValues['base']>('viewer');
   // Kept in state: the browser clears an uncontrolled form after an action, and
   // a name that was refused should still be there to correct.
@@ -64,9 +66,9 @@ export function CreateRoleForm() {
   }
   return (
     <form action={action} className="grid gap-4">
-      <ErrorLine state={state} />
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('roleName')} htmlFor="role-name">
+        <Field label={t('roleName')} htmlFor="role-name" error={errors.at('name')}>
           <Input
             id="role-name"
             name="name"
@@ -97,13 +99,14 @@ export function CreateRoleForm() {
 export function EditRoleForm({ role }: { role: RoleValues }) {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(updateRoleAction, initialState);
+  const errors = useErrors(state);
   const [name, setName] = useState(role.name);
   return (
     <form action={action} className="grid gap-4">
-      <ErrorLine state={state} />
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       {state.savedAt ? <Alert tone="success">{t('roleSaved')}</Alert> : null}
       <input type="hidden" name="roleId" value={role.id} />
-      <Field label={t('roleName')} htmlFor={`role-name-${role.id}`}>
+      <Field label={t('roleName')} htmlFor={`role-name-${role.id}`} error={errors.at('name')}>
         <Input
           id={`role-name-${role.id}`}
           name="name"
@@ -133,6 +136,7 @@ export function EditRoleForm({ role }: { role: RoleValues }) {
 export function DeleteRoleForm({ role, others }: { role: RoleValues; others: Array<{ id: string; name: string }> }) {
   const t = useTranslations('members');
   const [state, action, pending] = useActionState(deleteRoleAction, initialState);
+  const errors = useErrors(state);
   const [armed, setArmed] = useState(false);
   if (!armed) {
     return (
@@ -145,9 +149,9 @@ export function DeleteRoleForm({ role, others }: { role: RoleValues; others: Arr
   }
   return (
     <form action={action} className="grid gap-3">
-      <ErrorLine state={state} />
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       <input type="hidden" name="roleId" value={role.id} />
-      <Field label={t('roleReplacement')} htmlFor={`role-replacement-${role.id}`}>
+      <Field label={t('roleReplacement')} htmlFor={`role-replacement-${role.id}`} error={errors.at('replacement')}>
         <Select id={`role-replacement-${role.id}`} name="replacement" defaultValue={role.base}>
           <option value="viewer">{t('role_viewer')}</option>
           <option value="editor">{t('role_editor')}</option>

@@ -875,9 +875,10 @@ it cannot be read:
 
 ## Outgoing mail
 
-Optional, and used for two things: a link to choose a new password, for somebody
-who pressed **Forgot your password?**, and one message a day to people with
-unread mentions, answers and decisions in their inbox. Add your mail server to
+Optional, and used for three things: a link to choose a new password, for somebody
+who pressed **Forgot your password?**; a link to confirm an address, for somebody
+whose request to join was accepted; and one message a day to people with unread
+mentions, answers and decisions in their inbox. Add your mail server to
 `.env` and restart:
 
 ```sh

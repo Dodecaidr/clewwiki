@@ -8,21 +8,19 @@ import { getDatabase } from '../db';
 /**
  * Marking an account's address as verified, and what that means here.
  *
- * There is no mail transport and no confirmation link, so "verified" cannot
- * mean what it means in a product people sign themselves up to. It means the
- * one thing this instance can actually assert: **an administrator said this
- * address is this person.** That is the only way an account comes into
- * existence — `/setup` for the first one, an invitation for every other, with
- * public sign-up switched off — so the assertion is as strong as the
- * administrator, which is the trust model of the whole workspace anyway.
+ * It means one of two things. **An administrator said this address is this
+ * person**: `/setup` for the first account, an invitation for most others. Or
+ * the person showed it, by opening a link sent to the address while signed in
+ * to the account (`confirm-address.ts`); that is how an account made by asking
+ * to join comes to it, when the instance sends mail.
  *
  * It matters because the authentication library will not link an identity from
  * an OpenID Connect provider into a local row whose address is unverified. That
  * rule exists to stop somebody registering an account at a victim's address and
- * waiting for the victim's first sign-on to land in it. Here nobody can
- * register anything, so what the rule would protect against cannot happen — and
- * without this, single sign-on would refuse every member the administrator
- * invited, which is everybody.
+ * waiting for the victim's first sign-on to land in it. An account made by
+ * asking to join is exactly such an account until its address is confirmed, and
+ * the rule holds for it. For one an administrator invited it does not: without
+ * this, single sign-on would refuse everybody who was invited.
  *
  * Besides that, the daily message goes to verified addresses only: somebody who
  * asked to join typed an address nobody has vouched for.

@@ -51,6 +51,8 @@ export interface SpaceExportInput {
   pages: readonly PageRecord[];
   /** The address of this instance: links written with it are its own too. */
   origin?: string;
+  /** Where pages are in the archive, when it holds more than this space. */
+  elsewhere?: ReadonlyMap<string, string>;
   /** The images these ids name, of those that belong to a page of this space. */
   images: (ids: string[]) => Promise<SpaceImage[]>;
   openImage: (id: string) => Promise<Uint8Array | null>;
@@ -80,12 +82,79 @@ export interface SpaceExportInput {
  * reason. An archive without files has it only when something was left out.
  */
 export async function exportSpace(input: SpaceExportInput): Promise<ExportedSpaceStream> {
+  const missing = new Set<string>();
+  const entries = await spaceEntries(input, new ZipBudget(), missing);
+  return {
+    filename: `${input.space.key}${input.files ? '-with-files' : ''}.zip`,
+    contentType: 'application/zip',
+    body: createZipStream(entries(), (name) => missing.add(name)),
+  };
+}
+
+export interface OrganizationExportInput {
+  slug: string;
+  origin?: string;
+  spaces: ReadonlyArray<{ id: string; key: string; name: string }>;
+  /** Where every page of every space is: a link from one space to another holds in the archive too. */
+  places: ReadonlyArray<{ id: string; spaceKey: string; path: string }>;
+  /** Read one space at a time, while the archive is being sent. */
+  load: (space: { id: string; key: string }) => Promise<Omit<SpaceExportInput, 'space' | 'origin' | 'elsewhere'>>;
+}
+
+/**
+ * Every space of an organization in one archive, each in the folder it would
+ * have in an archive of its own. A space that cannot be put in costs that space
+ * and not the archive: `_export.json`, the last entry, says which are in it and
+ * which are not, and why.
+ */
+export function exportOrganization(input: OrganizationExportInput): ExportedSpaceStream {
+  const missing = new Set<string>();
+  const budget = new ZipBudget();
+  const elsewhere = new Map(input.places.map((page) => [page.id, spaceExportEntryName(page.spaceKey, page.path)]));
+
+  async function* entries(): AsyncGenerator<StreamedZipEntry> {
+    const included: Array<Record<string, unknown>> = [];
+    const left: Array<Record<string, unknown>> = [];
+    for (const space of input.spaces) {
+      const named = { key: space.key, name: space.name };
+      let entriesOf: () => AsyncGenerator<StreamedZipEntry>;
+      try {
+        const loaded = await input.load(space);
+        entriesOf = await spaceEntries({ ...loaded, space, elsewhere, ...(input.origin ? { origin: input.origin } : {}) }, budget, missing);
+        included.push({ ...named, pages: loaded.pages.length });
+      } catch (error) {
+        const known = error instanceof PageServiceError;
+        if (!known) console.error('[export] a space could not be read', error);
+        left.push({ ...named, reason: known ? error.message : 'the space could not be read' });
+        continue;
+      }
+      yield* entriesOf();
+    }
+    const list = { organization: input.slug, exported_at: new Date().toISOString(), spaces: included, left_out: left };
+    yield {
+      name: '_export.json',
+      data: new TextEncoder().encode(`${JSON.stringify(list, null, 2)}\n`),
+      modifiedAt: new Date(),
+    };
+  }
+
+  return {
+    filename: `${input.slug}.zip`,
+    contentType: 'application/zip',
+    body: createZipStream(entries(), (name) => missing.add(name)),
+  };
+}
+
+/** What goes into the archive for one space. Refuses before the first entry or not at all. */
+async function spaceEntries(
+  input: SpaceExportInput,
+  budget: ZipBudget,
+  missing: Set<string>,
+): Promise<() => AsyncGenerator<StreamedZipEntry>> {
   const { space } = input;
   const encoder = new TextEncoder();
-  const budget = new ZipBudget();
   const included: Array<Record<string, unknown>> = [];
   const left: Array<Record<string, unknown>> = [];
-  const missing = new Set<string>();
 
   // The pages are rendered before anything is sent, so a space too large to
   // export is a refusal and not an archive that breaks off half-way.
@@ -100,7 +169,7 @@ export async function exportSpace(input: SpaceExportInput): Promise<ExportedSpac
   const wanted = [...new Set(sorted.flatMap((page) => referencedImageIds(page.body)))];
   const images = wanted.length === 0 ? [] : await input.images(wanted);
   const targets: ArchiveTargets = {
-    pages: new Map(sorted.map((page) => [page.id, spaceExportEntryName(space.key, page.path)])),
+    pages: input.elsewhere ?? new Map(sorted.map((page) => [page.id, spaceExportEntryName(space.key, page.path)])),
     images: new Map(images.map((image) => [image.id, imageEntryName(space.key, image)])),
     files: new Map(),
   };
@@ -135,6 +204,9 @@ export async function exportSpace(input: SpaceExportInput): Promise<ExportedSpac
     const name = spaceExportEntryName(space.key, page.path);
     const body = boundedText('links', page.body, () => linkWithinArchive(page.body, name, targets, input.origin)) ?? page.body;
     const data = encoder.encode(exportPageMarkdown({ ...page, body }, space).body);
+    if (!budget.fits(name, data.length, 1024 * 1024)) {
+      throw new PageServiceError('validation', 'This space does not fit into one archive');
+    }
     budget.take(name, data.length);
     return { name, data, modifiedAt: page.updatedAt };
   });
@@ -205,9 +277,5 @@ export async function exportSpace(input: SpaceExportInput): Promise<ExportedSpac
     };
   }
 
-  return {
-    filename: `${space.key}${input.files ? '-with-files' : ''}.zip`,
-    contentType: 'application/zip',
-    body: createZipStream(entries(), (name) => missing.add(name)),
-  };
+  return entries;
 }

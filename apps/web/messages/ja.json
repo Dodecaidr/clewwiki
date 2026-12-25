@@ -52,6 +52,8 @@
     "view": "テーマと幅",
     "myWork": "自分の作業",
     "audit": "監査ログ",
+    "exportAll": "ウィキ全体をダウンロード（.zip）",
+    "exportAllHint": "すべてのスペースのページ、画像、各ファイルの最新バージョンと、含まれなかったものの一覧。",
     "changes": "変更点",
     "status": "サーバーの状態"
   },
@@ -174,7 +176,8 @@
     "deleteLinkedMore": "{names}ほか{count}件",
     "quoted": "「{name}」",
     "draftBanner": "未公開の下書きがあります（最終編集：{date}）",
-    "draftBannerOpen": "続きを書く"
+    "draftBannerOpen": "続きを書く",
+    "originImportWritten": "インポート（元のページの最終更新：{date}）"
   },
   "spaces": {
     "settingsParts": "設定の項目",
@@ -302,6 +305,7 @@
     "errorStaleBase": "編集している間に、他の人がこのページを変更しました。開き直して、変更内容をもう一度反映してください。",
     "errorNotFound": "そのページはもうありません。",
     "errorGeneric": "ページは保存されませんでした。もう一度お試しください。繰り返す場合は管理者に連絡してください。",
+    "errorSaveTime": "ページは保存されませんでした。直前の保存でサーバーに大きな負荷がかかったためです。1分ほど待ってから、もう一度保存してください。入力した内容は残っています。",
     "claimAcquiring": "このページの編集中ロックを取得しています…",
     "claimHeldByOther": "{name}が{since}からこのページを編集中ロックしています。",
     "claimSomeoneElse": "他の人",
@@ -910,7 +914,8 @@
     "calloutImportant": "重要",
     "calloutWarning": "警告",
     "calloutCaution": "注意",
-    "chartInvalid": "このグラフブロックには誤りがあります"
+    "chartInvalid": "このグラフブロックには誤りがあります",
+    "goneLink": "削除されたページ"
   },
   "search": {
     "title": "検索",
@@ -1293,8 +1298,7 @@
     "mailOff": "毎日の通知は送られません。",
     "mailStop": "送信を停止",
     "mailStart": "1日1回送信",
-    "mailSaved": "保存しました。",
-    "mailUnverified": "{email}にはメールを送りません。このアドレスは管理者による確認が済んでいません。"
+    "mailSaved": "保存しました。"
   },
   "about": {
     "title": "clewwikiについて",
@@ -2138,6 +2142,8 @@
     "decisionHintDecline": "このページはエージェントが作成しました。承認するとそのままになります。却下するとゴミ箱に移動し、メモがエージェントに送られます。",
     "archivedHeading": "エージェントがアーカイブ：{count}件",
     "archivedNote": "過去{days}日間。ページの画面からアーカイブを解除できます。",
+    "skillsNote": "過去{days}日間。",
+    "skillsNoteAgents": "過去{days}日間にエージェントが変更し、その後は人が手を加えていないスキルです。エージェントはスキルの内容にそのまま従うため、変更箇所を確認してください。",
     "tabOld": "長期間変更なし"
   },
   "comments": {
@@ -2765,6 +2771,7 @@
       "access_requested": "参加を申請",
       "account_password_changed": "パスワードを変更",
       "account_renamed": "名前を変更",
+      "account_address_confirmed": "メールアドレスを確認",
       "anchor_checked": "コードとのリンクを確認",
       "anchor_confirmed": "コードとのリンクを確認済みに設定",
       "anchor_created": "コードとのリンクを追加",
@@ -2878,6 +2885,7 @@
       "instance_admin_removed": "サーバー管理を解除",
       "two_factor_removed": "管理者が2段階認証を解除",
       "workspace_created": "組織を作成",
+      "workspace_exported": "ウィキ全体をエクスポート",
       "workspace_initialized": "ウィキをセットアップ",
       "workspace_registration_changed": "参加申請の受付設定を変更",
       "page_review_declined": "エージェントのページを却下",
@@ -2905,7 +2913,8 @@
     "compare": "比較",
     "compareOf": "「{title}」のバージョンを比較",
     "andOthers": "ほか{count}人、",
-    "newer": "新しい方へ"
+    "newer": "新しい方へ",
+    "skillsNote": "同じ期間内。"
   },
   "oldPages": {
     "intro": "ページを読んでください。内容がまだ正しければ「最新」を押すと、同じ期間が経過するまでこの一覧から外れます。",
@@ -3018,5 +3027,26 @@
     "discussion_resolved": "ディスカッション「{title}」を解決しました",
     "release_shipped": "「{title}」をリリースしました",
     "noAnswer": "応答なし"
+  },
+  "changedSkills": {
+    "heading": "変更されたスキル：{count}件",
+    "created": "新規",
+    "versions": "新しいバージョン：{count}件"
+  },
+  "confirmAddress": {
+    "title": "メールアドレスの確認",
+    "intro": "{email}はあなたのメールアドレスですか？確認すると、このアドレスにウィキからのメールが届くようになります。",
+    "submit": "はい、私のアドレスです",
+    "invalid": "このリンクは使えません。有効期限が切れているか、別のアカウントに送られたものです。現在のアカウント：{email}",
+    "toSettings": "アカウント画面で新しいリンクを受け取る",
+    "needed": "{email}がご自身のアドレスであることを確認するまで、メールは届きません。",
+    "send": "リンクを送信",
+    "send_sent": "{email}にリンクを送信しました。3日以内に、ログイン中のブラウザーで開いてください。",
+    "send_off": "このウィキはメールを送信しません。",
+    "send_limited": "過去1時間に3回送信しました。迷惑メールフォルダーを確認するか、しばらくしてからもう一度お試しください。",
+    "send_failed": "メールを送信できませんでした。しばらくしてからもう一度試すか、管理者に連絡してください。",
+    "mailSubject": "clewwikiのメールアドレスを確認してください",
+    "mailBody": "{name}さん\n\nclewwikiからのメールを受け取るには、このアドレスがご自身のものであることを確認してください。3日以内に、ログイン中のブラウザーで次のリンクを開いてください。\n\n{url}\n\nアカウントをお持ちでない場合は、このメールを無視してください。",
+    "mailBodyJoined": "{name}さん\n\n参加リクエストが承認され、{org}のメンバーになりました。登録時に設定したパスワードでログインしてください。\n\nメンションや返信をメールで受け取るには、このアドレスがご自身のものであることを確認してください。3日以内に次のリンクを開いてください。\n\n{url}\n\n参加をリクエストしていない場合は、このメールを無視してください。"
   }
 }

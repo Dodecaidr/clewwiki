@@ -35,7 +35,7 @@ export function WebhookForm({
     <form action={action} className="grid gap-5">
       <input type="hidden" name="spaceKey" value={spaceKey} />
       <Outcome at={state === initialState ? null : state} className="grid gap-5">
-      {state.error ? <Alert tone="error">{t(`error_${state.error}`, { detail: why(state.detail ?? '') })}</Alert> : null}
+      {state.error && state.error !== 'url' ? <Alert tone="error">{t(`error_${state.error}`, { detail: why(state.detail ?? '') })}</Alert> : null}
       {state.done ? <Alert tone="success">{t(`done_${state.done}`)}</Alert> : null}
       {state.secret ? (
         <div className="grid gap-2">
@@ -52,7 +52,7 @@ export function WebhookForm({
         )
       ) : null}
 
-      <Field label={t('url')} htmlFor="webhook-url" hint={t(current ? 'urlKeep' : 'urlHint')}>
+      <Field label={t('url')} htmlFor="webhook-url" hint={t(current ? 'urlKeep' : 'urlHint')} error={state.error === 'url' ? t('error_url') : undefined}>
         <Input
           id="webhook-url"
           name="url"

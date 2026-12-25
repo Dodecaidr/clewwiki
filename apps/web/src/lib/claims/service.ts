@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { claimNotes, claims, pages, spaces } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import type { ActorKind, ClaimReleaseReason, WorkspaceSettings } from '@clewwiki/db';
@@ -10,6 +10,7 @@ import { recordAudit } from '../audit';
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
 import { PageServiceError, isPageServiceError } from '../pages/errors';
+import { locateSections, noSuchSection, sectionCovers } from '../pages/section-edit';
 
 /**
  * The claim service: take a lease, heartbeat it, write under it, give it back.
@@ -493,8 +494,13 @@ export async function acquireClaim(input: AcquireClaimInput): Promise<AcquireCla
         .where(and(eq(claims.pageId, page.id), isNull(claims.releasedAt)))
         .orderBy(asc(claims.createdAt));
 
-      const overlapping = active.filter((claim) => targetsOverlap(claim.sectionId, sectionId));
-      const held = overlapping[0];
+      // What a section holds is read from the page as it is under the lock.
+      const [text] = sectionId === null ? [] : await tx.select({ body: pages.body }).from(pages).where(eq(pages.id, page.id));
+      const sections = text ? locateSections(text.body) : [];
+      const covers = sectionCovers(sections);
+      const overlapping = active.filter((claim) => targetsOverlap(claim.sectionId, sectionId, covers));
+      // Its own target first: that one is a heartbeat, whatever else overlaps.
+      const held = overlapping.find((claim) => claim.sectionId === sectionId) ?? overlapping[0];
 
       if (held) {
         const sameHolder =
@@ -549,6 +555,8 @@ export async function acquireClaim(input: AcquireClaimInput): Promise<AcquireCla
           conflictDetails(held),
         );
       }
+
+      if (sectionId !== null && !sections.some((section) => section.id === sectionId)) throw noSuchSection(sections);
 
       const [created] = await tx
         .insert(claims)
@@ -1055,4 +1063,23 @@ export async function advanceClaimBaseHash(
   contentHash: string,
 ): Promise<void> {
   await tx.update(claims).set({ baseContentHash: contentHash }).where(eq(claims.id, claimId));
+}
+
+/** Keeps every section claim of a page on the section it was taken for, when a write has changed what it is called. */
+export async function renameClaimedSections(tx: DbExecutor, pageId: string, renamed: ReadonlyMap<string, string>): Promise<void> {
+  if (renamed.size === 0) return;
+  const held = await tx
+    .select({ id: claims.id, sectionId: claims.sectionId })
+    .from(claims)
+    .where(and(eq(claims.pageId, pageId), isNull(claims.releasedAt), isNotNull(claims.sectionId)));
+  const moves = held.flatMap(({ id, sectionId }) => {
+    const to = renamed.get(sectionId!);
+    return to === undefined ? [] : [{ id, from: sectionId!, to }];
+  });
+  // One claim per name: a name is free only once whoever has it has moved on.
+  while (moves.length > 0) {
+    const next = moves.findIndex((move) => !moves.some((other) => other !== move && other.from === move.to));
+    const [move] = moves.splice(Math.max(next, 0), 1);
+    await tx.update(claims).set({ sectionId: move!.to }).where(eq(claims.id, move!.id));
+  }
 }

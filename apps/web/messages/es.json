@@ -52,6 +52,8 @@
     "view": "Tema y ancho",
     "myWork": "Mi trabajo",
     "audit": "Registro de auditoría",
+    "exportAll": "Descargar toda la wiki (.zip)",
+    "exportAllHint": "Todos los espacios con sus páginas, imágenes y la última versión de cada archivo, y una lista de lo que quedó fuera.",
     "changes": "Qué cambió",
     "status": "Estado del servidor"
   },
@@ -174,7 +176,8 @@
     "deleteLinkedMore": "{names} y {count} más",
     "quoted": "«{name}»",
     "draftBanner": "Hay un borrador sin publicar, editado por última vez el {date}",
-    "draftBannerOpen": "Continuar"
+    "draftBannerOpen": "Continuar",
+    "originImportWritten": "Importación, último cambio en el origen: {date}"
   },
   "spaces": {
     "settingsParts": "Partes de los ajustes",
@@ -302,6 +305,7 @@
     "errorStaleBase": "Alguien cambió esta página mientras la editabas. Ábrela de nuevo y vuelve a aplicar tus cambios.",
     "errorNotFound": "Esa página ya no existe.",
     "errorGeneric": "La página no se guardó. Inténtalo de nuevo; si vuelve a pasar, avisa a quien administra.",
+    "errorSaveTime": "La página no se guardó: tus últimos guardados ocuparon demasiado tiempo al servidor. Espera un minuto y vuelve a guardar. Tu texto sigue aquí.",
     "claimAcquiring": "Reservando esta página…",
     "claimHeldByOther": "{name} tiene reservada esta página desde {since}.",
     "claimSomeoneElse": "Otra persona",
@@ -910,7 +914,8 @@
     "calloutImportant": "Importante",
     "calloutWarning": "Advertencia",
     "calloutCaution": "Precaución",
-    "chartInvalid": "Este bloque de gráfico no es válido"
+    "chartInvalid": "Este bloque de gráfico no es válido",
+    "goneLink": "página eliminada"
   },
   "search": {
     "title": "Buscar",
@@ -1293,8 +1298,7 @@
     "mailOff": "Sin mensaje diario.",
     "mailStop": "No enviar",
     "mailStart": "Enviar una vez al día",
-    "mailSaved": "Guardado.",
-    "mailUnverified": "No se envía correo a {email}: ningún administrador ha avalado esta dirección."
+    "mailSaved": "Guardado."
   },
   "about": {
     "title": "Acerca de clewwiki",
@@ -2138,6 +2142,8 @@
     "decisionHintDecline": "Un agente creó esta página. Aceptarla la deja como está. Rechazarla la mueve a la papelera y envía tu nota al agente.",
     "archivedHeading": "Archivadas por agentes: {count}",
     "archivedNote": "En los últimos {days} días. Una página se puede sacar del archivo desde su propia pantalla.",
+    "skillsNote": "En los últimos {days} días.",
+    "skillsNoteAgents": "Las escribieron agentes en los últimos {days} días y ninguna persona las ha cambiado desde entonces. Los agentes siguen una skill tal cual, así que lee qué cambió.",
     "tabOld": "Sin cambios hace tiempo"
   },
   "comments": {
@@ -2765,6 +2771,7 @@
       "access_requested": "Pidió ingresar",
       "account_password_changed": "Contraseña cambiada",
       "account_renamed": "Nombre cambiado",
+      "account_address_confirmed": "Dirección confirmada",
       "anchor_checked": "Enlaces al código comprobados",
       "anchor_confirmed": "Enlace al código confirmado",
       "anchor_created": "Enlace al código añadido",
@@ -2878,6 +2885,7 @@
       "instance_admin_removed": "Ya no gestiona el servidor",
       "two_factor_removed": "Verificación en dos pasos desactivada por quien administra",
       "workspace_created": "Organización creada",
+      "workspace_exported": "Wiki completa exportada",
       "workspace_initialized": "Wiki configurada",
       "workspace_registration_changed": "Registro por solicitud cambiado",
       "page_review_declined": "Página de un agente rechazada",
@@ -2905,7 +2913,8 @@
     "compare": "Comparar",
     "compareOf": "Comparar las versiones de «{title}»",
     "andOthers": "y {count} más,",
-    "newer": "Más recientes"
+    "newer": "Más recientes",
+    "skillsNote": "En el mismo periodo."
   },
   "oldPages": {
     "intro": "Lee la página. Si sigue siendo correcta, pulsa «Al día» y saldrá de esta lista hasta que vuelva a pasar el plazo.",
@@ -3018,5 +3027,26 @@
     "discussion_resolved": "resolvió la conversación «{title}»",
     "release_shipped": "publicó la release «{title}»",
     "noAnswer": "sin respuesta"
+  },
+  "changedSkills": {
+    "heading": "Skills modificadas: {count}",
+    "created": "Nueva",
+    "versions": "{count, plural, one {# versión nueva} many {# versiones nuevas} other {# versiones nuevas}}"
+  },
+  "confirmAddress": {
+    "title": "Confirma tu dirección",
+    "intro": "¿Es {email} tu dirección? Después de esto, la wiki podrá escribirte ahí.",
+    "submit": "Sí, es mía",
+    "invalid": "Este enlace no funciona: ha caducado o se envió a otra cuenta. Has iniciado sesión como {email}.",
+    "toSettings": "Pide un enlace nuevo en tu cuenta",
+    "needed": "No se envía correo a {email} hasta que confirmes que la dirección es tuya.",
+    "send": "Enviarme el enlace",
+    "send_sent": "El enlace va de camino a {email}. Ábrelo en un plazo de tres días, en el navegador donde tienes la sesión iniciada.",
+    "send_off": "Esta wiki no envía correo.",
+    "send_limited": "Se han enviado tres enlaces en la última hora. Mira en spam o pídelo más tarde.",
+    "send_failed": "No se pudo enviar el mensaje. Inténtalo más tarde o avisa a quien administra.",
+    "mailSubject": "Confirma tu dirección para clewwiki",
+    "mailBody": "Hola, {name}:\n\nPara recibir correo de clewwiki, confirma que esta dirección es tuya. Abre el enlace en un plazo de tres días, en el navegador donde tienes la sesión iniciada:\n\n{url}\n\nSi no tienes cuenta ahí, ignora este mensaje.",
+    "mailBodyJoined": "Hola, {name}:\n\nSe aceptó tu solicitud: ya formas parte de {org}. Inicia sesión con la contraseña que elegiste.\n\nPara recibir correo cuando alguien te mencione o te responda, confirma que esta dirección es tuya. Abre el enlace en un plazo de tres días:\n\n{url}\n\nSi no pediste unirte, ignora este mensaje."
   }
 }

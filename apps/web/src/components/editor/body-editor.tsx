@@ -347,7 +347,7 @@ export function BodyEditor({
     <>
       {narrow ? null : (
         <div className="editor-row flex min-h-12.5 items-center justify-between gap-4">
-          <div ref={setToolbarSlot} hidden={mode !== 'visual'} className="@container min-w-0 flex-1" />
+          <div ref={setToolbarSlot} data-tools hidden={mode !== 'visual'} className="@container min-w-0 flex-1" />
           {mode === 'markdown' ? (
             <div className="-ml-2.5 flex items-center *:first:pl-2.5">
               <button type="button" aria-pressed={beside} onClick={() => setBeside(!beside)} className="editor-tool">

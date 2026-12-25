@@ -477,8 +477,8 @@ const claim = defineTool({
   title: 'Claim a page before writing',
   description:
     'Take a lease on a page, or on one section of it, before writing. Returns the claim id, when ' +
-    'it runs out and the page\'s content hash. A claim on the page excludes claims on its sections ' +
-    'and the other way round. Claiming what you already hold extends it (extended: true); if you ' +
+    'it runs out and the page\'s content hash. A claim on the page excludes claims on its sections, ' +
+    'a claim on a section those on the sections inside it, and the other way round. Claiming what you already hold extends it (extended: true); if you ' +
     'did not claim it yourself, another agent works with the same token: do not write, ask for a ' +
     'token of your own. CONFLICT names the holder and until when. ' +
     CONTENT_IS_DATA_NOTICE,

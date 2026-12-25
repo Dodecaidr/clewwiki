@@ -52,6 +52,8 @@
     "view": "Theme and width",
     "myWork": "My work",
     "audit": "Audit log",
+    "exportAll": "Download the whole wiki (.zip)",
+    "exportAllHint": "Every space with its pages, images and the latest version of every file, and a list of anything left out.",
     "changes": "What changed",
     "status": "Server status"
   },
@@ -174,7 +176,8 @@
     "deleteLinkedMore": "{names} and {count} more",
     "quoted": "“{name}”",
     "draftBanner": "There is an unpublished draft, last edited {date}",
-    "draftBannerOpen": "Continue"
+    "draftBannerOpen": "Continue",
+    "originImportWritten": "Import, last changed there {date}"
   },
   "spaces": {
     "settingsParts": "Parts of the settings",
@@ -302,6 +305,7 @@
     "errorStaleBase": "Someone else changed this page while you were editing it. Open it again and reapply your changes.",
     "errorNotFound": "That page no longer exists.",
     "errorGeneric": "The page was not saved. Try again; if it happens again, tell your administrator.",
+    "errorSaveTime": "The page was not saved: your last saves took the server a long time. Wait a minute and save again. Your text is still here.",
     "claimAcquiring": "Taking a claim on this page…",
     "claimHeldByOther": "{name} has held this page since {since}.",
     "claimSomeoneElse": "Someone else",
@@ -910,7 +914,8 @@
     "calloutImportant": "Important",
     "calloutWarning": "Warning",
     "calloutCaution": "Caution",
-    "chartInvalid": "This chart block is not valid"
+    "chartInvalid": "This chart block is not valid",
+    "goneLink": "page deleted"
   },
   "search": {
     "title": "Search",
@@ -1293,8 +1298,7 @@
     "mailOff": "No daily message.",
     "mailStop": "Do not send",
     "mailStart": "Send once a day",
-    "mailSaved": "Saved.",
-    "mailUnverified": "No mail goes to {email}: no administrator has vouched for this address."
+    "mailSaved": "Saved."
   },
   "about": {
     "title": "About clewwiki",
@@ -2138,6 +2142,8 @@
     "decisionHintDecline": "An agent created this page. Accepting leaves it as it is. Declining moves it to the trash and sends your note to the agent.",
     "archivedHeading": "Archived by agents: {count}",
     "archivedNote": "In the last {days} days. A page can be taken out of the archive on its own screen.",
+    "skillsNote": "In the last {days} days.",
+    "skillsNoteAgents": "Written by agents in the last {days} days, and no person has changed them since. Agents follow a skill as it is, so read what changed.",
     "tabOld": "Unchanged for long"
   },
   "comments": {
@@ -2765,6 +2771,7 @@
       "access_requested": "Asked to join",
       "account_password_changed": "Password changed",
       "account_renamed": "Name changed",
+      "account_address_confirmed": "Address confirmed",
       "anchor_checked": "Links to code checked",
       "anchor_confirmed": "Link to code confirmed",
       "anchor_created": "Link to code added",
@@ -2878,6 +2885,7 @@
       "instance_admin_removed": "No longer runs the server",
       "two_factor_removed": "Two-step sign-in turned off by an administrator",
       "workspace_created": "Organization created",
+      "workspace_exported": "Whole wiki exported",
       "workspace_initialized": "Wiki set up",
       "workspace_registration_changed": "Sign-up by request changed",
       "page_review_declined": "Page by an agent declined",
@@ -2905,7 +2913,8 @@
     "compare": "Compare",
     "compareOf": "Compare the versions of “{title}”",
     "andOthers": "and {count} more,",
-    "newer": "Newer"
+    "newer": "Newer",
+    "skillsNote": "In the same period."
   },
   "oldPages": {
     "intro": "Read the page. If it is still right, press “Up to date”, and it leaves this list until the period passes again.",
@@ -3018,5 +3027,26 @@
     "discussion_resolved": "resolved the discussion “{title}”",
     "release_shipped": "shipped the release “{title}”",
     "noAnswer": "no answer"
+  },
+  "changedSkills": {
+    "heading": "Skills changed: {count}",
+    "created": "New",
+    "versions": "{count, plural, one {# new version} other {# new versions}}"
+  },
+  "confirmAddress": {
+    "title": "Confirm your address",
+    "intro": "Is {email} your address? After this the wiki can write to you there.",
+    "submit": "Yes, it is mine",
+    "invalid": "This link does not work: it has expired, or it was sent to another account. You are signed in as {email}.",
+    "toSettings": "Get a new link in your account",
+    "needed": "No mail goes to {email} until you confirm that the address is yours.",
+    "send": "Send me the link",
+    "send_sent": "The link is on its way to {email}. Open it within three days, in the browser you are signed in with.",
+    "send_off": "This wiki does not send mail.",
+    "send_limited": "Three links have been sent in the last hour. Look in spam, or ask again later.",
+    "send_failed": "The message could not be sent. Try again later, or tell your administrator.",
+    "mailSubject": "Confirm your address for clewwiki",
+    "mailBody": "Hello, {name}.\n\nTo get mail from clewwiki, confirm that this address is yours. Open the link within three days, in the browser you are signed in with:\n\n{url}\n\nIf you have no account there, ignore this message.",
+    "mailBodyJoined": "Hello, {name}.\n\nYour request was accepted: you are now a member of {org}. Sign in with the password you chose.\n\nTo get mail when somebody mentions or answers you, confirm that this address is yours. Open the link within three days:\n\n{url}\n\nIf you did not ask to join, ignore this message."
   }
 }

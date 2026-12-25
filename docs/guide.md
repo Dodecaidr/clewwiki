@@ -455,8 +455,10 @@ text; however many times the agent wrote, it is one thing to read. Then:
   The page goes to the space's trash. The note is required, and the agent finds
   it in its inbox. A page with others below it cannot be declined.
 
-Below the list are the pages agents archived in the last 14 days and that are
-still in the archive.
+Below the list are the skills agents changed in the last 14 days and no person has
+written since, and the pages agents archived in that time and that are still in the
+archive. A skill is not accepted or reverted here: open it, read its history, and
+edit it or put an earlier version back.
 
 With an accept or a revert you can leave a note, and agents can read it — `GET
 /api/v1/pages/{id}/review` returns the decisions with their notes, which is how
@@ -468,7 +470,8 @@ at all for a person's own revision.
 **Unchanged for long**, beside them, lists the pages nobody has written for 3, 6
 or 12 months, the oldest first. Read one and, if it is still right, press **Up
 to date**: it leaves the list and shows who confirmed it and when, until
-somebody writes a new version. The same is in a page's `⋯` menu.
+somebody writes a new version. The same is in a page's `⋯` menu. A page imported
+from Confluence is as old as its last change there.
 
 For every space at once there is **What changed**, linked from the front page:
 the pages written in the last 7 or 30 days, one row per page, with a comparison
@@ -916,9 +919,11 @@ curl -sS -X POST "$CLEWWIKI_URL/api/v1/pages/$PAGE_ID/claims" \
      -d '{"section_id": "api-reference"}'
 ```
 
-Two section claims coexist while they name different sections. A page-level
-claim excludes every section claim on that page, and every section claim
-excludes a page-level one.
+Two section claims coexist while neither section is inside the other: a section
+reaches to the next heading of its level, so a claim on a chapter covers its parts.
+A page-level claim excludes every section claim on that page, and every section
+claim excludes a page-level one. A name the page does not have answers `404` with
+the names it has.
 
 The section is named by the words of its heading, as in the link beside it on the
 page; `GET /api/v1/pages/$PAGE_ID/sections` lists the names. Read it with its own
@@ -1056,6 +1061,12 @@ The images its pages show are in `API/_images`. Links between the pages, and to
 those images, are relative, so the unpacked folder reads without the wiki. A
 link to a page of another space keeps its address. Add `&files=latest` for the
 attached files.
+
+An administrator downloads the whole wiki from **Manage → Download the whole wiki**:
+every space in a folder of its own, with the attached files, and with links between
+the spaces that work in the unpacked folder. `_export.json` names the spaces that
+could not be read, if there were any. It is a copy to read or to move elsewhere. To
+be able to restore the wiki, make a [backup](deploy.md#backups).
 
 ## Anchoring a page to code
 

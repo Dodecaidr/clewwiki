@@ -20,8 +20,8 @@ export function ForgotForm() {
 
   return (
     <form action={action} className="grid gap-5">
-      {state.status ? <Alert tone="error">{t(state.status === 'off' ? 'off' : 'invalid')}</Alert> : null}
-      <Field label={t('email')} htmlFor="forgot-email">
+      {state.status === 'off' ? <Alert tone="error">{t('off')}</Alert> : null}
+      <Field label={t('email')} htmlFor="forgot-email" error={state.status === 'invalid' ? t('invalid') : undefined}>
         <Input id="forgot-email" name="email" type="email" required autoComplete="username" />
       </Field>
       <div>

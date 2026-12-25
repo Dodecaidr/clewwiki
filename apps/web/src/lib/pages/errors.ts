@@ -14,6 +14,7 @@ export type PageErrorCode =
   | 'conflict'
   | 'stale_base'
   | 'forbidden'
+  | 'rate_limited'
   | 'repository_unavailable';
 
 const STATUS_BY_CODE: Record<PageErrorCode, number> = {
@@ -22,6 +23,7 @@ const STATUS_BY_CODE: Record<PageErrorCode, number> = {
   conflict: 409,
   stale_base: 409,
   forbidden: 403,
+  rate_limited: 429,
   // The workspace's source repository could not be reached or read. It is the
   // instance's dependency that failed, not the caller's request, so it is a
   // 502 rather than a 4xx: retrying the same call unchanged is the right move.

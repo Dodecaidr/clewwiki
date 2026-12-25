@@ -234,6 +234,8 @@ export interface HistoryEntry extends RevisionSummary {
   note: string | null;
   origin: RevisionOrigin | null;
   restoredFrom: number | null;
+  /** For an imported text: when it was last changed where it came from. */
+  writtenAt: Date | null;
   /** The other people who typed in the live session this was saved from. */
   contributors: string[];
   added: number | null;
@@ -388,6 +390,7 @@ export async function listPageHistory(
         note: pageRevisions.note,
         origin: pageRevisions.origin,
         restoredFrom: pageRevisions.restoredFrom,
+        writtenAt: pageRevisions.writtenAt,
         contributors: pageRevisions.contributors,
         added: pageRevisions.linesAdded,
         removed: pageRevisions.linesRemoved,
@@ -435,6 +438,7 @@ export async function listPageHistory(
       note: row.note,
       origin: row.origin,
       restoredFrom: row.restoredFrom,
+      writtenAt: row.writtenAt,
       contributors: (row.contributors ?? []).map((id) => nameOf({ type: 'user', id }).label),
       added: row.added ?? counts.get(row.version)?.added ?? null,
       removed: row.removed ?? counts.get(row.version)?.removed ?? null,

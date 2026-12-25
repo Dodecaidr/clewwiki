@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { agentTokens, auditLog, pages, presenceHeartbeats, spaces, users } from '@clewwiki/db';
+import { agentTokens, auditLog, memberships, pages, presenceHeartbeats, spaces, users } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
 
@@ -102,6 +102,11 @@ export async function getLivePresence(input: {
     })
     .from(presenceHeartbeats)
     .innerJoin(users, eq(users.id, presenceHeartbeats.userId))
+    // A tab left open goes on reporting for a moment after somebody has been removed.
+    .innerJoin(
+      memberships,
+      and(eq(memberships.userId, presenceHeartbeats.userId), eq(memberships.workspaceId, presenceHeartbeats.workspaceId)),
+    )
     .where(
       and(
         eq(presenceHeartbeats.workspaceId, input.workspaceId),

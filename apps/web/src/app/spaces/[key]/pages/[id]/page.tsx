@@ -43,6 +43,7 @@ import { initials } from '@/lib/people/initials';
 import { getWhen } from '@/lib/when';
 import { getActiveClaimsForPage, getActiveNotesForPage } from '@/lib/claims/service';
 import { listOpenDiscussionsForPage } from '@/lib/discussions/service';
+import { goneLinks } from '@/lib/pages/gone-links';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import type { Outline } from '@/lib/pages/markdown';
 import { listBacklinks } from '@/lib/pages/backlinks';
@@ -273,6 +274,7 @@ export default async function PageView({ params, searchParams }: Props) {
     await mentionLinker(session.workspace.id),
     outline,
     { depth, bylines },
+    await goneLinks(session.workspace.id, session.spaceIds, page.body),
   );
   // Two headings are read at a glance; from three on it helps to see them listed.
   const hasOutline = outline.entries.length >= 3;

@@ -36,6 +36,7 @@ const OPEN_TO_VIEWERS: Record<string, string> = {
   'forgot/actions.ts': 'asking for a reset link: there is no session',
   'reset/[token]/actions.ts': 'using a reset link: there is no session',
   'inbox/actions.ts': "marking one's own inbox read",
+  'confirm/[token]/actions.ts': "one's own address, from the link sent to it",
   'settings/account/actions.ts': "one's own name and password",
   'settings/members/actions.ts': 'administrators only, checked by role in every action',
   'settings/members/roles/actions.ts': 'administrators only, checked by role in every action',

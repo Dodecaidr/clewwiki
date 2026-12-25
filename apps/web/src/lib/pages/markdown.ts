@@ -55,7 +55,12 @@ export interface RenderLabels {
   callouts?: Partial<Record<CalloutKind, string>>;
   /** Heading of the box shown in place of an invalid chart. */
   chartInvalid?: string;
+  /** Said after a link to a page that was deleted. */
+  goneLink?: string;
 }
+
+/** Whether a link leads to a page of this wiki that is no longer there. */
+export type GoneLinks = (href: string) => boolean;
 
 function classListOf(node: Element): string[] {
   const value: unknown = node.properties?.className;
@@ -465,6 +470,22 @@ function rehypeMentionLinks() {
   };
 }
 
+/** Says after a link that the page it leads to was deleted, before somebody follows it to find out. */
+function rehypeGoneLinks(labels: RenderLabels) {
+  return (tree: Root, file: { data: Record<string, unknown> }): void => {
+    const gone = file.data.goneLinks as GoneLinks | undefined;
+    if (!gone) return;
+    visit(tree, 'element', (node: Element, index, parent) => {
+      const href = node.properties.href;
+      if (node.tagName !== 'a' || typeof href !== 'string' || !parent || index === undefined || !gone(href)) return;
+      node.properties.className = [...classListOf(node), 'gone-link'];
+      const note = element('span', ['gone-note'], [{ type: 'text', value: ` (${labels.goneLink ?? 'page deleted'})` }]);
+      parent.children.splice(index + 1, 0, note);
+      return index + 2;
+    });
+  };
+}
+
 const svgProperties = [...new Set(CHART_SVG_ATTRIBUTES.map((attribute) => find(svg, attribute).property))];
 
 /**
@@ -523,6 +544,7 @@ function createProcessor(labels: RenderLabels) {
       .use(rehypeFigures)
       .use(rehypeIssueLinks)
       .use(rehypeMentionLinks)
+      .use(rehypeGoneLinks, labels)
       .use(rehypeOutline)
       .use(rehypeSections)
       .use(rehypeStringify)
@@ -561,6 +583,7 @@ export async function renderMarkdown(
   mentionLinker?: MentionLinker | null,
   outline?: Outline,
   sections?: SectionLayout,
+  goneLinks?: GoneLinks | null,
 ): Promise<string> {
   const data: Record<string, unknown> = {};
   if (blockMarks) data.blockMarks = blockMarks;
@@ -568,6 +591,7 @@ export async function renderMarkdown(
   if (mentionLinker) data.mentionLinker = mentionLinker;
   if (outline) data.outline = outline;
   if (sections) data.sections = sections;
+  if (goneLinks) data.goneLinks = goneLinks;
   return boundedText('markdown', body, () => String(processorFor(labels).processSync({ value: body, data }))) ?? asWritten(body);
 }
 
@@ -603,4 +627,12 @@ export function escapeHtml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+/**
+ * Every heading one level down, for a text shown under a title that is not part
+ * of it: a `SKILL.md` opens with a heading of its own, and a screen has one name.
+ */
+export function lowerHeadings(html: string): string {
+  return html.replace(/<(\/?)h([1-5])(?=[\s>])/g, (_, slash: string, level: string) => `<${slash}h${Number(level) + 1}`);
 }

@@ -52,6 +52,8 @@
     "view": "主题和宽度",
     "myWork": "我的工作",
     "audit": "审计日志",
+    "exportAll": "下载整个 wiki (.zip)",
+    "exportAllHint": "包含所有空间的页面、图片和每个文件的最新版本，并列出未包含的内容。",
     "changes": "最近变更",
     "status": "服务器状态"
   },
@@ -174,7 +176,8 @@
     "deleteLinkedMore": "{names} 等另外 {count} 个",
     "quoted": "“{name}”",
     "draftBanner": "有一份未发布的草稿，最后编辑于 {date}",
-    "draftBannerOpen": "继续编辑"
+    "draftBannerOpen": "继续编辑",
+    "originImportWritten": "导入，原处最后修改于 {date}"
   },
   "spaces": {
     "settingsParts": "设置分区",
@@ -302,6 +305,7 @@
     "errorStaleBase": "你编辑期间，别人修改了这个页面。请重新打开并再次应用你的改动。",
     "errorNotFound": "该页面已不存在。",
     "errorGeneric": "页面未保存。请重试；如果再次出现，请告诉管理员。",
+    "errorSaveTime": "页面未保存：你最近几次保存占用了服务器较长时间。请等一分钟再保存。你写的内容还在。",
     "claimAcquiring": "正在占用此页面…",
     "claimHeldByOther": "{name} 自 {since} 起占用着此页面。",
     "claimSomeoneElse": "其他人",
@@ -910,7 +914,8 @@
     "calloutImportant": "重要",
     "calloutWarning": "注意",
     "calloutCaution": "危险",
-    "chartInvalid": "此图表区块无效"
+    "chartInvalid": "此图表区块无效",
+    "goneLink": "页面已删除"
   },
   "search": {
     "title": "搜索",
@@ -1293,8 +1298,7 @@
     "mailOff": "不发送每日邮件。",
     "mailStop": "停止发送",
     "mailStart": "每天发送一次",
-    "mailSaved": "已保存。",
-    "mailUnverified": "不会向 {email} 发送邮件：还没有管理员确认过这个地址。"
+    "mailSaved": "已保存。"
   },
   "about": {
     "title": "关于 clewwiki",
@@ -2138,6 +2142,8 @@
     "decisionHintDecline": "此页面由智能体创建。接受则保持原样。拒绝会将其移入回收站，并把你的备注发给智能体。",
     "archivedHeading": "被智能体归档：{count}",
     "archivedNote": "最近 {days} 天内。可以在页面自身的界面中将其移出归档。",
+    "skillsNote": "最近 {days} 天内。",
+    "skillsNoteAgents": "最近 {days} 天由智能体修改，之后没有人改动过。智能体会照技能的内容执行，请查看改了什么。",
     "tabOld": "长期未改动"
   },
   "comments": {
@@ -2765,6 +2771,7 @@
       "access_requested": "申请加入",
       "account_password_changed": "修改了密码",
       "account_renamed": "修改了姓名",
+      "account_address_confirmed": "确认了邮箱地址",
       "anchor_checked": "检查了代码锚点",
       "anchor_confirmed": "确认了代码锚点",
       "anchor_created": "添加了代码锚点",
@@ -2878,6 +2885,7 @@
       "instance_admin_removed": "不再管理服务器",
       "two_factor_removed": "两步登录被管理员关闭",
       "workspace_created": "创建了组织",
+      "workspace_exported": "导出了整个 wiki",
       "workspace_initialized": "wiki 完成初始化",
       "workspace_registration_changed": "申请加入功能已更改",
       "page_review_declined": "拒绝了智能体创建的页面",
@@ -2905,7 +2913,8 @@
     "compare": "对比",
     "compareOf": "对比“{title}”的版本",
     "andOthers": "以及另外 {count} 个，",
-    "newer": "更新的"
+    "newer": "更新的",
+    "skillsNote": "同一时间段内。"
   },
   "oldPages": {
     "intro": "阅读页面。如果内容仍然正确，点“仍然有效”，它会从列表中移除，直到再次超过该期限。",
@@ -3018,5 +3027,26 @@
     "discussion_resolved": "解决了讨论“{title}”",
     "release_shipped": "发布了版本“{title}”",
     "noAnswer": "无响应"
+  },
+  "changedSkills": {
+    "heading": "有改动的技能：{count}",
+    "created": "新建",
+    "versions": "{count} 个新版本"
+  },
+  "confirmAddress": {
+    "title": "确认邮箱地址",
+    "intro": "{email} 是你的邮箱地址吗？确认后，wiki 就可以向它发送邮件。",
+    "submit": "是的，是我的",
+    "invalid": "此链接无效：已过期，或是发给另一个账户的。你当前登录的是 {email}。",
+    "toSettings": "在账户页面获取新链接",
+    "needed": "在你确认 {email} 是自己的地址之前，不会向它发送邮件。",
+    "send": "发送链接",
+    "send_sent": "链接已发送到 {email}。请在三天内用当前登录的浏览器打开。",
+    "send_off": "此 wiki 不发送邮件。",
+    "send_limited": "过去一小时已发送三次链接。请查看垃圾邮件，或稍后再试。",
+    "send_failed": "邮件未能发送。请稍后再试，或告诉管理员。",
+    "mailSubject": "请确认你的 clewwiki 邮箱地址",
+    "mailBody": "{name}，你好：\n\n要接收 clewwiki 的邮件，请确认这个地址是你的。请在三天内用已登录的浏览器打开链接：\n\n{url}\n\n如果你没有该账户，请忽略这封邮件。",
+    "mailBodyJoined": "{name}，你好：\n\n你的加入申请已通过，你现在是 {org} 的成员。请用你设置的密码登录。\n\n如果希望在有人提及或回复你时收到邮件，请确认这个地址是你的。请在三天内打开链接：\n\n{url}\n\n如果你没有申请加入，请忽略这封邮件。"
   }
 }

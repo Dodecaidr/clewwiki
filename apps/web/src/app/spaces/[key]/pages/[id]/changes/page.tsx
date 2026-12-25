@@ -153,8 +153,7 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHead
-        title={from === 0 ? t('compareHeadingCreated', { to }) : t('compareHeading', { from, to })}
-        size="h1s"
+        title={page.title}
         crumbsLabel={ts('breadcrumbLabel')}
         crumbs={[
           { label: space.name, href: spaceHref(space.key) },
@@ -163,7 +162,10 @@ export default async function PageChangesPage({ params, searchParams }: Props) {
           { label: t('compareTitle') },
         ]}
       >
-        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        <p className="mt-4 text-lg font-semibold">
+          {from === 0 ? t('compareHeadingCreated', { to }) : t('compareHeading', { from, to })}
+        </p>
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
           <span className="font-mono tabular-nums">
             <span className="text-success">+{result.diff.stats.added}</span>{' '}
             <span className="text-destructive">−{result.diff.stats.removed}</span>
