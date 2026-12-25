@@ -8,6 +8,7 @@ import type { RegisterFormState } from './actions';
 import { Alert } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { fieldErrors } from '@/components/ui/field-errors';
 
 const initialState: RegisterFormState = {};
 
@@ -16,20 +17,21 @@ export function RegisterForm({ org, signedIn }: { org: string; signedIn: boolean
   const t = useTranslations('register');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(requestAccessAction, initialState);
+  const errors = fieldErrors(state.error, { name: 'name', email: 'email', emailTaken: 'email', password: 'password' }, (code) => t(`error_${code}`));
 
   return (
     <form action={action} className="grid gap-5">
-      {state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null}
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       <input type="hidden" name="org" value={org} />
       {signedIn ? null : (
         <>
-          <Field label={t('name')} htmlFor="reg-name">
+          <Field label={t('name')} htmlFor="reg-name" error={errors.at('name')}>
             <Input id="reg-name" name="name" required maxLength={100} autoComplete="name" />
           </Field>
-          <Field label={t('email')} htmlFor="reg-email">
+          <Field label={t('email')} htmlFor="reg-email" error={errors.at('email')}>
             <Input id="reg-email" name="email" type="email" required maxLength={254} autoComplete="username" />
           </Field>
-          <Field label={t('password')} htmlFor="reg-password" hint={t('passwordHint')}>
+          <Field label={t('password')} htmlFor="reg-password" error={errors.at('password')} hint={t('passwordHint')}>
             <Input
               id="reg-password"
               name="password"

@@ -14,7 +14,14 @@ function watch(query: string) {
 }
 
 const narrow = watch('(max-width: 39.99rem)');
-const wide = watch('(min-width: 64rem)');
+/** In the size of the letters as they are: a media query only knows the size the browser starts from. */
+const wide = {
+  subscribe: (changed: () => void): (() => void) => {
+    window.addEventListener('resize', changed);
+    return () => window.removeEventListener('resize', changed);
+  },
+  current: (): boolean => window.innerWidth >= 64 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+};
 
 /** A phone held upright: menus come from below, and the tools stand over the keyboard. */
 export const useNarrow = (): boolean => useSyncExternalStore(narrow.subscribe, narrow.current, () => false);

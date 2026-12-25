@@ -76,11 +76,7 @@ export function TokenForm({
       ) : null}
 
       {state.error === 'forbidden' ? <Alert tone="error">{t('notAllowed')}</Alert> : null}
-      {state.error === 'expiry' ? (
-        <Alert tone="error">{t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS })}</Alert>
-      ) : null}
       {state.error === 'createNeedsAll' ? <Alert tone="error">{t('errorCreateNeedsAll')}</Alert> : null}
-      {state.error === 'name' ? <Alert tone="error">{t('errorName')}</Alert> : null}
       {state.error === 'scopes' ? <Alert tone="error">{t('errorScopes')}</Alert> : null}
       {state.error === 'spaces' ? <Alert tone="error">{t('errorSpaces')}</Alert> : null}
       {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
@@ -165,11 +161,17 @@ export function TokenForm({
           <p className="mt-2 max-w-[35rem] text-sm text-muted-foreground">{t('spaceAccessHint')}</p>
         </fieldset>
 
-        <Field label={t('name')} htmlFor="name" hint={t('nameHint')}>
+        <Field label={t('name')} htmlFor="name" error={state.error === 'name' ? t('errorName') : undefined} hint={t('nameHint')}>
           <Input id="name" name="name" required maxLength={100} />
         </Field>
 
-        <Field label={t('expiry')} htmlFor="expiresInDays" hint={isAdmin ? t('expiryHint') : t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS })}>
+        <Field
+          label={t('expiry')}
+          htmlFor="expiresInDays"
+          // The hint already says what is allowed: refused, it is the error.
+          error={state.error === 'expiry' ? t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS }) : undefined}
+          hint={isAdmin ? t('expiryHint') : state.error === 'expiry' ? undefined : t('expiryHintMember', { days: MAX_MEMBER_TOKEN_DAYS })}
+        >
           {/* A fixed lifetime is preselected; "no expiry" stays available as a
               deliberate choice at the end of the list, never the default. */}
           <Select id="expiresInDays" name="expiresInDays" defaultValue="30">

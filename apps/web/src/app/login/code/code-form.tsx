@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
+import { fieldErrors } from '@/components/ui/field-errors';
 
 import { signInCodeAction } from '../actions';
 import type { CodeFormState } from '../actions';
@@ -16,12 +17,13 @@ export function CodeForm({ org, next }: { org?: string; next?: string }) {
   const t = useTranslations('loginCode');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(signInCodeAction, initialState);
+  const errors = fieldErrors(state.error, { code: 'code' }, (code) => t(`error_${code}`));
   return (
     <form action={action} className="grid gap-5">
-      {state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null}
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       {org ? <input type="hidden" name="org" value={org} /> : null}
       {next ? <input type="hidden" name="next" value={next} /> : null}
-      <Field label={t('code')} htmlFor="login-code" hint={t('codeHint')}>
+      <Field label={t('code')} htmlFor="login-code" error={errors.at('code')} hint={t('codeHint')}>
         <Input
           id="login-code"
           name="code"

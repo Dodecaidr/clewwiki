@@ -20,6 +20,7 @@ import { Icon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { DetailsMenu } from '@/components/ui/details-menu';
 import { Field, Input, Select } from '@/components/ui/field';
+import { fieldErrors } from '@/components/ui/field-errors';
 import { menuItem, menuPanel } from '@/components/ui/menu';
 import { cn } from '@/lib/utils';
 
@@ -60,6 +61,7 @@ export function InviteForm({ named }: { named: NamedRole[] }) {
   const t = useTranslations('members');
   const tc = useTranslations('common');
   const [state, action, pending] = useActionState(inviteMemberAction, initialState);
+  const errors = fieldErrors(state.error, { email: 'email', alreadyMember: 'email', roleGone: 'role' }, (code) => t(`error_${code}`));
 
   return (
     <div className="grid gap-4">
@@ -72,13 +74,13 @@ export function InviteForm({ named }: { named: NamedRole[] }) {
           </div>
         </Alert>
       ) : null}
-      <ErrorLine state={state} />
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
 
       <form action={action} className="grid gap-5">
-        <Field label={t('email')} htmlFor="invite-email" hint={t('emailHint')}>
+        <Field label={t('email')} htmlFor="invite-email" error={errors.at('email')} hint={t('emailHint')}>
           <Input id="invite-email" name="email" type="email" required maxLength={254} autoComplete="off" />
         </Field>
-        <Field label={t('role')} htmlFor="invite-role">
+        <Field label={t('role')} htmlFor="invite-role" error={errors.at('role')}>
           <Select id="invite-role" name="role" defaultValue="editor">
             <RoleOptions named={named} />
           </Select>
