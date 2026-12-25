@@ -11,10 +11,16 @@
  * rules can be tested without a request.
  */
 
-export const locales = ['en', 'ru'] as const;
+export const locales = ['en', 'es', 'ja', 'ru', 'zh'] as const;
 export type Locale = (typeof locales)[number];
 
 export const defaultLocale: Locale = 'en';
+
+/**
+ * The language of a page of the interface, for the browser. It picks the shapes
+ * of Chinese characters by it, and `zh` alone does not say which ones.
+ */
+export const htmlLang = (locale: string): string => (locale === 'zh' ? 'zh-CN' : locale);
 
 /** The cookie the language switcher writes. The name next-intl uses too. */
 export const LOCALE_COOKIE = 'NEXT_LOCALE';

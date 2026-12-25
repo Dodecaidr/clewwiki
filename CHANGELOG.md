@@ -203,6 +203,10 @@ issue tracker of your own.
 - **An audit log screen** for administrators, under **Manage**: filters by kind of
   event, person or agent, and dates, with a CSV of what they match. Over REST
   `GET /api/v1/audit` takes the same filters, `before` and `format=csv`.
+- **The interface speaks Spanish, Japanese and Simplified Chinese**, besides English
+  and Russian. Search finds a Japanese or Chinese word inside a phrase, `@name`
+  works right after such a character, and comparing versions marks the characters
+  that changed.
 - **A link to a page is made by its title.** The link dialog finds pages as you
   type and still takes an address.
 - **Linked from** on a page lists the pages that link to it, and deleting a page
@@ -237,7 +241,9 @@ issue tracker of your own.
   refused.
 - **The interface is redrawn**, in light and dark: large headings, straight lines,
   and red kept for the page you are on and what needs a decision. On a phone the
-  tree, the menus and the tables fit the screen.
+  tree, the menus and the tables fit the screen. The typefaces, Inter Tight and
+  JetBrains Mono, come with clewwiki, so it looks the same on every computer and
+  asks no other site for them.
 - **A page shows who changed each part of it.** Every section has the name and
   time of its last change beside it, and a mark on the line along the page: a
   ring for a person, a square for an agent.

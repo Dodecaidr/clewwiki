@@ -72,6 +72,33 @@ const LABELS: Record<Locale, DecisionLabels> = {
     thread: 'По итогам обсуждения «{title}», {from} — {to}.',
     nobody: 'не записаны',
   },
+  es: {
+    context: 'Contexto',
+    options: 'Opciones consideradas',
+    decision: 'Decisión',
+    consequences: 'Consecuencias',
+    participants: 'Participantes: {names}.',
+    thread: 'De la conversación «{title}», {from} — {to}.',
+    nobody: 'no se registró a nadie',
+  },
+  ja: {
+    context: '背景',
+    options: '検討した選択肢',
+    decision: '決定事項',
+    consequences: '影響',
+    participants: '参加者：{names}',
+    thread: 'ディスカッション「{title}」（{from}～{to}）より。',
+    nobody: '記録なし',
+  },
+  zh: {
+    context: '背景',
+    options: '考虑过的方案',
+    decision: '决定',
+    consequences: '影响',
+    participants: '参与者：{names}。',
+    thread: '来自讨论“{title}”，{from} — {to}。',
+    nobody: '无记录',
+  },
 };
 
 /** ISO date without the time: a decision is dated by day, not by second. */
@@ -142,21 +169,36 @@ export function buildDecisionPageBody(input: DecisionPageInput): string {
 /** The path segment the decisions parent page gets when it is created. */
 export const DECISIONS_PAGE_SLUG = 'decisions';
 
-/** Title and body of that parent page, in the caller's language. */
+/** Title and body of that parent page, in each language. */
+const PARENTS: Record<Locale, { title: string; body: string }> = {
+  en: {
+    title: 'Decisions',
+    body:
+      '# Decisions\n\nThe decisions taken in this space’s discussions. Each page below is ' +
+      'the outcome of one discussion: the context, the options weighed, the decision and ' +
+      'what follows from it. The conversations are cleaned up; these stay.\n',
+  },
+  ru: {
+    title: 'Решения',
+    body:
+      '# Решения\n\nЗдесь лежат решения, принятые в обсуждениях этого пространства. ' +
+      'Каждая страница ниже — итог одного обсуждения: контекст, рассмотренные варианты, ' +
+      'само решение и его последствия. Сами переписки удаляются, решения остаются.\n',
+  },
+  es: {
+    title: 'Decisiones',
+    body: '# Decisiones\n\nLas decisiones tomadas en las conversaciones de este espacio. Cada página de abajo es el resultado de una conversación: el contexto, las opciones sopesadas, la decisión y lo que se deriva de ella. Las conversaciones se limpian; esto se queda.\n',
+  },
+  ja: {
+    title: '決定事項',
+    body: '# 決定事項\n\nこのスペースのディスカッションで決まったことの一覧です。下の各ページは1件のディスカッションの結論で、背景、比較した選択肢、決定、それに伴うことを記しています。会話は削除されますが、これらのページは残ります。\n',
+  },
+  zh: {
+    title: '决定',
+    body: '# 决定\n\n本空间的讨论中做出的决定。下面每个页面是一场讨论的结果：背景、权衡过的方案、决定及其影响。对话会被清理，这些内容会保留。\n',
+  },
+};
+
 export function decisionsParentTemplate(locale: Locale): { title: string; body: string } {
-  return locale === 'ru'
-    ? {
-        title: 'Решения',
-        body:
-          '# Решения\n\nЗдесь лежат решения, принятые в обсуждениях этого пространства. ' +
-          'Каждая страница ниже — итог одного обсуждения: контекст, рассмотренные варианты, ' +
-          'само решение и его последствия. Сами переписки удаляются, решения остаются.\n',
-      }
-    : {
-        title: 'Decisions',
-        body:
-          '# Decisions\n\nThe decisions taken in this space’s discussions. Each page below is ' +
-          'the outcome of one discussion: the context, the options weighed, the decision and ' +
-          'what follows from it. The conversations are cleaned up; these stay.\n',
-      };
+  return PARENTS[locale];
 }

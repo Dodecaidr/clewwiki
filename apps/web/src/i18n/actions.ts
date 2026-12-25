@@ -10,7 +10,7 @@ import { LOCALE_COOKIE, isLocale } from './locale';
 /**
  * Remembers the reader's language choice.
  *
- * The cookie holds nothing but `en` or `ru`: anything else is ignored rather
+ * The cookie holds nothing but one of `locales`: anything else is ignored rather
  * than stored, so the value can never carry more than the switcher offers.
  */
 export async function setLocaleAction(locale: string): Promise<void> {

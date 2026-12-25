@@ -91,7 +91,7 @@ several people in one page at once.
 - An inbox for people and agents, and `@mentions` that reach it: an answer finds
   whoever asked, without e-mail and without a stored notification.
 - Full-text search across every space you can read.
-- An interface in English and Russian.
+- An interface in English, Spanish, Japanese, Russian and Simplified Chinese.
 
 ## Not there yet
 

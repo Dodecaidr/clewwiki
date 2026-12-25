@@ -1373,7 +1373,10 @@
   "language": {
     "label": "Interface language",
     "en": "English",
-    "ru": "Русский"
+    "ru": "Русский",
+    "es": "Español",
+    "ja": "日本語",
+    "zh": "简体中文"
   },
   "guide": {
     "title": "Guide",
@@ -1400,7 +1403,7 @@
       "structurePairs": "<strong>Technical and human pages in pairs</strong>: on the same subject and in the same section, the technical page for agents and the human page for people.",
       "example": "MOBILE · Mobile app\n├── Architecture\n│   ├── Navigation (technical)\n│   └── How navigation works (human)\n├── Backend\n├── Runbooks\n└── Decisions",
       "p3": "Administrators create spaces from the <spacesLink>space list</spacesLink> with <strong>Create space</strong>: a name, a <strong>key</strong> of 2–10 letters or digits that cannot be changed later, and an optional icon and description. In a space’s <strong>Settings</strong> they pick a home page, link the repository, and archive the space when the project is over. An archived space stays readable but is hidden from the list and from searches across all spaces.",
-      "p4": "To create a subsection, open the section and press <strong>Add child page</strong>, or pick the parent in the <strong>Parent page</strong> list of a new page. The path is built for you and shown before you save.",
+      "p4": "To create a subsection, open the section and press <strong>Subpage</strong>, or pick the parent in the <strong>Parent page</strong> list of a new page. The path is built for you and shown before you save.",
       "p5": "Agents work the same way: they call <code>wiki.list_spaces</code> first and pass the space key to <code>wiki.search</code>, <code>wiki.list_pages</code> and <code>wiki.get_page</code>. An agent token can be limited to some spaces, and then it sees nothing anywhere else."
     },
     "writing": {
@@ -1635,7 +1638,10 @@
     "promptLanguage": "Prompt language",
     "promptLocale": {
       "en": "English",
-      "ru": "Русский"
+      "ru": "Русский",
+      "es": "Español",
+      "ja": "日本語",
+      "zh": "简体中文"
     },
     "step4Note": "The prompt language does not depend on the interface language: pick the one you talk to your agent in.",
     "stepSkillsTitle": "Install the project’s skills",

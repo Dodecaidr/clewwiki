@@ -31,6 +31,9 @@ describe('negotiateLocale', () => {
 
   it('falls back to English for other languages and garbage', () => {
     expect(negotiateLocale({ acceptLanguage: 'fr-FR,de;q=0.9' })).toBe('en');
+    expect(negotiateLocale({ acceptLanguage: 'zh-CN,zh;q=0.9,en;q=0.8' })).toBe('zh');
+    expect(negotiateLocale({ acceptLanguage: 'es-MX' })).toBe('es');
+    expect(negotiateLocale({ acceptLanguage: 'ja' })).toBe('ja');
     expect(negotiateLocale({ acceptLanguage: '*' })).toBe('en');
     expect(negotiateLocale({ acceptLanguage: ';;,,' })).toBe('en');
   });
