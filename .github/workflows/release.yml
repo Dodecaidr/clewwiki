@@ -78,12 +78,29 @@ jobs:
             org.opencontainers.image.vendor=Dodecaidr
             org.opencontainers.image.licenses=AGPL-3.0-or-later
 
+      # The builder here does not see images pulled by the runner, so the second
+      # mirror is named as a build context that stands in for the first.
+      - name: Choose the mirror for the base image
+        id: base
+        run: |
+          set -eu
+          primary=public.ecr.aws/docker/library/node:22-slim
+          fallback=mirror.gcr.io/library/node:22-slim
+          if docker buildx imagetools inspect "${primary}" > /dev/null; then
+            echo "contexts=" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::warning::${primary} was refused, building from ${fallback}"
+            docker buildx imagetools inspect "${fallback}"
+            echo "contexts=${primary}=docker-image://${fallback}" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile
+          build-contexts: ${{ steps.base.outputs.contexts }}
           platforms: linux/amd64,linux/arm64
           push: ${{ env.IS_DRY_RUN != 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
