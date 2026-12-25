@@ -72,14 +72,15 @@ export interface ChartTheme {
 }
 
 /**
- * A fixed, ordered categorical palette of eight. The order is part of the
+ * A fixed, ordered categorical palette of eight: the ink and the accent of the
+ * application first, as most charts have one or two series. The order is part of the
  * contract: series `n` is always colour `n`, and neighbouring colours stay
  * apart for the common forms of colour-blindness. Light and dark are separate
  * steps of the same hues rather than one set reused on both surfaces.
  */
 export const CHART_PALETTE = {
-  light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'],
-  dark: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'],
+  light: ['#0a0a0a', '#d61f0a', '#2a78d6', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#1baf7a'],
+  dark: ['#f5f5f3', '#ff6a52', '#3987e5', '#c98500', '#d55181', '#008300', '#9085e9', '#199e70'],
 } as const;
 
 const INK = {
@@ -95,7 +96,6 @@ const TITLE_SIZE = 14;
 /** Average advance of one character at 12px in a system sans, for layout. */
 const CHAR_WIDTH = 6.6;
 const MAX_BAR_WIDTH = 24;
-const BAR_RADIUS = 4;
 /** Above this many marks, per-mark hover titles are left out to keep the SVG small. */
 const MAX_MARK_TITLES = 400;
 
@@ -359,15 +359,10 @@ function markTitle(ctx: Context, text: string): ChartSvgNode[] {
   return ctx.marks <= MAX_MARK_TITLES ? [el('title', {}, [text])] : [];
 }
 
-/** A bar with a rounded data end and a square end on the baseline. */
+/** A bar from the baseline to its end, square like everything else on the page. */
 function barPath(x: number, width: number, base: number, end: number): string {
-  const height = Math.abs(base - end);
-  const r = Math.min(BAR_RADIUS, width / 2, height);
-  if (height === 0 || width <= 0) return `M${fmt(x)} ${fmt(base)}h${fmt(Math.max(width, 0))}`;
-  if (end < base) {
-    return `M${fmt(x)} ${fmt(base)}V${fmt(end + r)}Q${fmt(x)} ${fmt(end)} ${fmt(x + r)} ${fmt(end)}H${fmt(x + width - r)}Q${fmt(x + width)} ${fmt(end)} ${fmt(x + width)} ${fmt(end + r)}V${fmt(base)}Z`;
-  }
-  return `M${fmt(x)} ${fmt(base)}V${fmt(end - r)}Q${fmt(x)} ${fmt(end)} ${fmt(x + r)} ${fmt(end)}H${fmt(x + width - r)}Q${fmt(x + width)} ${fmt(end)} ${fmt(x + width)} ${fmt(end - r)}V${fmt(base)}Z`;
+  if (base === end || width <= 0) return `M${fmt(x)} ${fmt(base)}h${fmt(Math.max(width, 0))}`;
+  return `M${fmt(x)} ${fmt(base)}V${fmt(end)}H${fmt(x + width)}V${fmt(base)}Z`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -547,12 +542,10 @@ function renderCategorical(spec: CategoricalChartSpec, ctx: Context): ChartSvgNo
         const topY = y(to);
         const isTop = to >= (totals[index] ?? 0) - 1e-9;
         // Segments are separated by a strip of surface rather than by an
-        // outline; the topmost carries the rounded end.
+        // outline.
         const lowerY = from > 0 ? bottomY - 1 : bottomY;
         const upperY = isTop ? topY : Math.min(topY + 1, lowerY);
-        const d = isTop
-          ? barPath(x, barWidth, lowerY, upperY)
-          : `M${fmt(x)} ${fmt(lowerY)}V${fmt(upperY)}H${fmt(x + barWidth)}V${fmt(lowerY)}Z`;
+        const d = barPath(x, barWidth, lowerY, upperY);
         segments.push(el('path', { d }, markTitle(ctx, `${entry.name} · ${spec.x[index] ?? ''}: ${withUnit(value, spec.unit)}`)));
       });
       marks.push(
