@@ -144,9 +144,16 @@ describe.skipIf(!probe.reachable)('the whole wiki', () => {
     const draw = async (spaceIds: string[] | null) =>
       renderMarkdown(body, { goneLink: 'gone' }, undefined, null, null, undefined, undefined, await goneLinks(workspaceId, spaceIds, body));
     const marked = (html: string) => [...html.matchAll(/class="gone-link">(\w)<\/a><span class="gone-note"> \(gone\)<\/span>/g)].map((m) => m[1]);
-    expect(marked(await draw([open]))).toEqual(['b', 'c']);
+    // Nothing is left of a purged page that would say who could see it.
+    expect(marked(await draw([open]))).toEqual(['b']);
     expect(marked(await draw(null))).toEqual(['b', 'c', 'd']);
     expect(await goneLinks(workspaceId, null, `[a](/spaces/OPEN/pages/${live})`)).toBeNull();
+    const [other] = await db
+      .select({ id: schema.spaces.id })
+      .from(schema.spaces)
+      .where(drizzle.eq(schema.spaces.workspaceId, elsewhereId));
+    const theirs = await pages.createPage({ workspaceId: elsewhereId, spaceId: other!.id, actor: { type: 'user', id: admin.userId }, title: 'Theirs', body: '', kind: 'human' });
+    expect(await goneLinks(workspaceId, null, `[a](/spaces/ELSE/pages/${theirs.id})`)).toBeNull();
   });
 
   const reopened = async (): Promise<string> => {

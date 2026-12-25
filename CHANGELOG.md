@@ -321,12 +321,12 @@ issue tracker of your own.
   made after all, instead of making another.
 - **A claim on a section covers the sections inside it.** Two agents could hold a
   chapter and a part of that chapter at once. Claiming a section the page does not
-  have answers `404` with the names it has, and a claim follows a section its
-  holder renames.
+  have answers `404` with the names it has. A claim follows a section its holder
+  renames, and ends with a section that is taken out.
 - A person removed from the organization is no longer shown as reading or editing,
   and the page they had open is free at once.
 - The editor keeps its buttons on the screen with letters twice the usual size.
-- Several very heavy pages saved in a row by one person or agent no longer slow the
+- Several very heavy pages saved in a row by one person or their agents no longer slow the
   wiki down for the rest: the next save answers `429` and says how long to wait.
 - Taking over an agent's token leaves it only the spaces and permissions its owner
   still had.

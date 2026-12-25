@@ -9,8 +9,8 @@ import type { ImageRecord } from '../images/service';
 import type { FileRecord, FileVersionRecord } from '../files/service';
 import { linkWithinArchive } from './archive-links';
 import type { ArchiveTargets } from './archive-links';
-import { createZipStream, ZipBudget } from './zip-stream';
-import type { StreamedZipEntry } from './zip-stream';
+import { costOf, createZipStream, ZipBudget } from './zip-stream';
+import type { StreamedZipEntry, ZipRoom } from './zip-stream';
 
 /**
  * Space export: every live page of a space as Markdown, in a ZIP archive whose
@@ -24,6 +24,9 @@ import type { StreamedZipEntry } from './zip-stream';
  * with links to what is in the archive made relative. Path segments are already restricted to `[a-z0-9-]`, so nothing in
  * a page path can escape the archive's folder.
  */
+
+/** Upper bound on pages of one space in an archive. A larger space is refused, never truncated. */
+export const MAX_EXPORT_PAGES = 10_000;
 
 /** Bodies are held in memory while the archive is built; this bounds that. */
 export const MAX_SPACE_EXPORT_BYTES = 64 * 1024 * 1024;
@@ -96,7 +99,7 @@ export interface OrganizationExportInput {
   origin?: string;
   spaces: ReadonlyArray<{ id: string; key: string; name: string }>;
   /** Where every page of every space is: a link from one space to another holds in the archive too. */
-  places: ReadonlyArray<{ id: string; spaceKey: string; path: string }>;
+  places: ReadonlyArray<{ id: string; spaceKey: string; path: string; bytes: number }>;
   /** Read one space at a time, while the archive is being sent. */
   load: (space: { id: string; key: string }) => Promise<Omit<SpaceExportInput, 'space' | 'origin' | 'elsewhere'>>;
 }
@@ -110,22 +113,37 @@ export interface OrganizationExportInput {
 export function exportOrganization(input: OrganizationExportInput): ExportedSpaceStream {
   const missing = new Set<string>();
   const budget = new ZipBudget();
-  const elsewhere = new Map(input.places.map((page) => [page.id, spaceExportEntryName(page.spaceKey, page.path)]));
+  // The list at the end has its place from the start, with room for a reason beside every space.
+  budget.take([
+    {
+      name: '_export.json',
+      size: 1024 + input.spaces.reduce((sum, space) => sum + Buffer.byteLength(JSON.stringify(space.name)) + 512, 0),
+    },
+  ]);
+  const rooms = roomForText(input, budget);
+  const elsewhere = new Map(
+    input.places
+      .filter((page) => rooms.has(page.spaceKey))
+      .map((page) => [page.id, spaceExportEntryName(page.spaceKey, page.path)]),
+  );
 
   async function* entries(): AsyncGenerator<StreamedZipEntry> {
     const included: Array<Record<string, unknown>> = [];
     const left: Array<Record<string, unknown>> = [];
     for (const space of input.spaces) {
+      rooms.delete(space.key);
       const named = { key: space.key, name: space.name };
       let entriesOf: () => AsyncGenerator<StreamedZipEntry>;
       try {
         const loaded = await input.load(space);
-        entriesOf = await spaceEntries({ ...loaded, space, elsewhere, ...(input.origin ? { origin: input.origin } : {}) }, budget, missing);
+        entriesOf = await spaceEntries({ ...loaded, space, elsewhere, ...(input.origin ? { origin: input.origin } : {}) }, budget, missing, sumOf(rooms));
         included.push({ ...named, pages: loaded.pages.length });
       } catch (error) {
         const known = error instanceof PageServiceError;
         if (!known) console.error('[export] a space could not be read', error);
         left.push({ ...named, reason: known ? error.message : 'the space could not be read' });
+        // Nothing written after this may point at a page that is not here.
+        for (const page of input.places) if (page.spaceKey === space.key) elsewhere.delete(page.id);
         continue;
       }
       yield* entriesOf();
@@ -145,11 +163,50 @@ export function exportOrganization(input: OrganizationExportInput): ExportedSpac
   };
 }
 
+/**
+ * The room the pages of each space will want, so that the files of one space
+ * never take the place of the text of the next. A space that cannot be in the
+ * archive has none, and no link is made to it.
+ */
+function roomForText(input: OrganizationExportInput, budget: ZipBudget): Map<string, ZipRoom> {
+  const sizes = new Map(input.spaces.map((space) => [space.key, { pages: 0, text: 0, room: 0 }]));
+  for (const page of input.places) {
+    const size = sizes.get(page.spaceKey);
+    if (!size) continue;
+    size.pages += 1;
+    size.text += page.bytes;
+    // The front matter, and links that come out longer than they were written.
+    size.room += costOf({ name: spaceExportEntryName(page.spaceKey, page.path), size: 2 * page.bytes + 4096 });
+  }
+  const rooms = new Map<string, ZipRoom>();
+  const total = { entries: 0, bytes: 0 };
+  for (const [key, { pages, text, room }] of sizes) {
+    if (pages > MAX_EXPORT_PAGES || text > MAX_SPACE_EXPORT_BYTES) continue;
+    const wanted = { entries: pages + 1, bytes: room + 64 * 1024 };
+    if (!budget.fits([], { entries: total.entries + wanted.entries, bytes: total.bytes + wanted.bytes })) continue;
+    total.entries += wanted.entries;
+    total.bytes += wanted.bytes;
+    rooms.set(key, wanted);
+  }
+  return rooms;
+}
+
+function sumOf(rooms: ReadonlyMap<string, ZipRoom>): ZipRoom {
+  const sum = { entries: 0, bytes: 0 };
+  for (const room of rooms.values()) {
+    sum.entries += room.entries;
+    sum.bytes += room.bytes;
+  }
+  return sum;
+}
+
 /** What goes into the archive for one space. Refuses before the first entry or not at all. */
 async function spaceEntries(
   input: SpaceExportInput,
   budget: ZipBudget,
   missing: Set<string>,
+  /** What the spaces after this one still need. */
+  reserved: ZipRoom = { entries: 0, bytes: 0 },
 ): Promise<() => AsyncGenerator<StreamedZipEntry>> {
   const { space } = input;
   const encoder = new TextEncoder();
@@ -200,32 +257,49 @@ async function spaceEntries(
     }
   }
 
-  const pageEntries: StreamedZipEntry[] = sorted.map((page) => {
+  const recordOf = ({ page_path, name, file }: (typeof found)[number]) => ({
+    path: name,
+    page_path,
+    name: file.name,
+    version: file.latestVersion,
+    bytes: file.latest.byteSize,
+    sha256: file.latest.sha256,
+    url: fileAddress(file),
+  });
+  const pageEntries = sorted.map((page) => {
     const name = spaceExportEntryName(space.key, page.path);
     const body = boundedText('links', page.body, () => linkWithinArchive(page.body, name, targets, input.origin)) ?? page.body;
     const data = encoder.encode(exportPageMarkdown({ ...page, body }, space).body);
-    if (!budget.fits(name, data.length, 1024 * 1024)) {
-      throw new PageServiceError('validation', 'This space does not fit into one archive');
-    }
-    budget.take(name, data.length);
-    return { name, data, modifiedAt: page.updatedAt };
+    return { name, data, size: data.length, modifiedAt: page.updatedAt };
   });
+  // The list of files is written last and has its place from the start, at the
+  // longest it can come out: every file and image left out, each with a reason.
+  const listed = [
+    ...left,
+    ...images.map((image) => ({ path: imageEntryName(space.key, image), url: imageHref(image.id) })),
+    ...found.map(recordOf),
+  ];
+  const list = {
+    name: `${space.key}/_files.json`,
+    size: 1024 + listed.reduce((sum, entry) => sum + Buffer.byteLength(JSON.stringify(entry)) + 256, 0),
+  };
+  if (!budget.fits([...pageEntries, list], reserved)) {
+    throw new PageServiceError('validation', 'This space does not fit into one archive');
+  }
+  budget.take([...pageEntries, list]);
 
   async function* entries(): AsyncGenerator<StreamedZipEntry> {
     yield* pageEntries;
-    // Room is kept for the list itself, which is written last and grows by a
-    // few hundred bytes with everything in it.
-    const fits = (name: string, size: number): boolean =>
-      budget.fits(name, size, 1024 * 1024 + 512 * (included.length + left.length + 1));
     const tooLarge = 'the archive would pass the 4 GiB a ZIP file holds';
 
     for (const image of images) {
       const name = imageEntryName(space.key, image);
-      if (!fits(name, image.byteSize)) {
+      const cost = { name, size: image.byteSize };
+      if (!budget.fits([cost], reserved)) {
         left.push({ path: name, url: imageHref(image.id), reason: tooLarge });
         continue;
       }
-      budget.take(name, image.byteSize);
+      budget.take([cost]);
       yield {
         name,
         size: image.byteSize,
@@ -235,22 +309,17 @@ async function spaceEntries(
           return data ? new Response(Buffer.from(data)).body : null;
         },
       };
+      if (missing.has(name)) budget.giveBack(cost);
     }
-    for (const { page_path, name, file } of found) {
-      const record = {
-        path: name,
-        page_path,
-        name: file.name,
-        version: file.latestVersion,
-        bytes: file.latest.byteSize,
-        sha256: file.latest.sha256,
-        url: fileAddress(file),
-      };
-      if (!fits(name, file.latest.byteSize)) {
+    for (const entry of found) {
+      const { name, file } = entry;
+      const record = recordOf(entry);
+      const cost = { name, size: file.latest.byteSize };
+      if (!budget.fits([cost], reserved)) {
         left.push({ ...record, reason: tooLarge });
         continue;
       }
-      budget.take(name, file.latest.byteSize);
+      budget.take([cost]);
       included.push(record);
       // A store that fails to open a file costs that file, not the archive:
       // the answer is already on its way, and a ZIP cut off has no directory.
@@ -260,6 +329,7 @@ async function spaceEntries(
         modifiedAt: file.updatedAt,
         open: () => input.files!.open(file.latest).catch(() => null),
       };
+      if (missing.has(name)) budget.giveBack(cost);
     }
     const kept = included.filter((entry) => !missing.has(String(entry['path'])));
     const lost: Array<Record<string, unknown>> = included
@@ -271,7 +341,7 @@ async function spaceEntries(
     }
     if (!input.files && left.length + lost.length === 0) return;
     yield {
-      name: `${space.key}/_files.json`,
+      name: list.name,
       data: encoder.encode(`${JSON.stringify({ files: kept, left_out: [...left, ...lost] }, null, 2)}\n`),
       modifiedAt: new Date(),
     };

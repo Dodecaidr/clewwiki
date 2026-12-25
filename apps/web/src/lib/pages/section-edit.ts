@@ -104,28 +104,44 @@ export function sectionCovers(sections: readonly LocatedSection[]): (outer: stri
 }
 
 /**
- * What each section is called after one of them was written: a new heading
+ * What became of the sections after one of them was written: a new heading
  * renames it, and one more "Setup" above another moves the numbers after it.
- * Names the ones that changed. `from` is the line the written section starts on.
+ * `renamed` names the ones that changed; `gone` the ones the page no longer
+ * has. `from` is the line the written section starts on, and `removed` says that
+ * it was taken out: whatever stands on that line now is another section.
  */
-export function renamedSections(before: string, after: string, from: number): Map<string, string> {
+export function renamedSections(
+  before: string,
+  after: string,
+  from: number,
+  removed: boolean,
+): { renamed: Map<string, string>; gone: string[] } {
   const [old, now] = [locateSections(before), locateSections(after)];
-  const written = old.findIndex((section) => section.from === from);
-  if (written === -1) return new Map();
-  const end = old[written]!.to;
   const renamed = new Map<string, string>();
+  const gone: string[] = [];
+  const written = old.findIndex((section) => section.from === from);
+  if (written === -1) return { renamed, gone };
+  const end = old[written]!.to;
+  const following = old.filter((section) => section.from >= end).length;
+  const inside = new Set(removed ? [] : now.slice(written, now.length - following).map((section) => section.id));
   old.forEach((section, index) => {
+    // One inside the written section is the one that is called the same there.
+    if (index > written && section.from < end) {
+      if (!inside.has(section.id)) gone.push(section.id);
+      return;
+    }
     const next =
       index < written
         ? now[index]
         : section.from >= end
           ? now[now.length - (old.length - index)]
-          : index === written
-            ? now.find((entry) => entry.from === from && entry.level === section.level)
-            : undefined;
-    if (next && next.id !== section.id) renamed.set(section.id, next.id);
+          : removed
+            ? undefined
+            : now[written];
+    if (!next) gone.push(section.id);
+    else if (next.id !== section.id) renamed.set(section.id, next.id);
   });
-  return renamed;
+  return { renamed, gone };
 }
 
 /**

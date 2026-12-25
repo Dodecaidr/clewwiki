@@ -84,7 +84,7 @@ export async function authorizeCommentRequest(request: Request): Promise<PagesAu
 export function actorOf(identity: ApiIdentity): PageActor {
   return identity.type === 'user'
     ? { type: 'user', id: identity.userId }
-    : { type: 'agent', id: identity.tokenId };
+    : { type: 'agent', id: identity.tokenId, ...(identity.ownerId ? { ownerId: identity.ownerId } : {}) };
 }
 
 /**

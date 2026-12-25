@@ -50,8 +50,14 @@ describe('streamed ZIP', () => {
 
   it('keeps an entry and room back for what is written last', () => {
     const budget = new ZipBudget();
-    expect(budget.fits('x', 0xffff_0000)).toBe(true);
-    expect(budget.fits('x', 0xffff_0000, 0x0010_0000)).toBe(false);
+    const large = { name: 'x', size: 0xffff_0000 };
+    expect(budget.fits([large])).toBe(true);
+    expect(budget.fits([large], { entries: 0, bytes: 0x0010_0000 })).toBe(false);
+    expect(budget.fits([{ name: 'x', size: 1 }], { entries: 65_535, bytes: 0 })).toBe(false);
+    budget.take([large]);
+    expect(budget.fits([large])).toBe(false);
+    budget.giveBack(large);
+    expect(budget.fits([large])).toBe(true);
   });
 });
 
