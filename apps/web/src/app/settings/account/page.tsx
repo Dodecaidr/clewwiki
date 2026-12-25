@@ -17,7 +17,7 @@ import { getSessionContext } from '@/lib/session';
 import { isEmailVerified } from '@/lib/members/verified';
 import { getTwoStepState } from '@/lib/members/two-factor';
 
-import { MailForm, NameForm, PasswordForm } from './account-forms';
+import { ConfirmAddressForm, MailForm, NameForm, PasswordForm } from './account-forms';
 import { TwoStepManage, TwoStepSetup } from './two-step';
 
 export const dynamic = 'force-dynamic';
@@ -97,7 +97,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           {(await isEmailVerified(session.userId)) ? (
             <MailForm enabled={await digestEnabled(session.userId)} email={session.email} />
           ) : (
-            <p className="[overflow-wrap:anywhere]">{t('mailUnverified', { email: session.email })}</p>
+            <ConfirmAddressForm email={session.email} />
           )}
         </Section>
       ) : null}

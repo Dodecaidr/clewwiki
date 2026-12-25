@@ -127,7 +127,9 @@ export default async function PageHistoryPage({ params, searchParams }: Props) {
         ? t('originReverted', { version: entry.restoredFrom })
         : t('originRestored', { version: entry.restoredFrom });
     }
-    if (entry.origin === 'import') return t('originImport');
+    if (entry.origin === 'import') {
+      return entry.writtenAt ? t('originImportWritten', { date: when(entry.writtenAt, { dayOnly: true }) }) : t('originImport');
+    }
     if (entry.version === 1) return t('originCreated');
     return entry.origin === 'autosave' ? t('originAutosave') : null;
   };

@@ -7,6 +7,7 @@ import { getLocale } from 'next-intl/server';
 
 import { rememberMailLocale, setDigestEnabled } from '@/lib/mail/digest';
 import { changeOwnName, changeOwnPassword } from '@/lib/members/account';
+import { sendAddressConfirmation } from '@/lib/members/confirm-address';
 import { confirmTwoStep, renewBackupCodes, startTwoStep, stopTwoStep } from '@/lib/members/two-factor';
 import type { TwoStepSetup } from '@/lib/members/two-factor';
 import { MemberError } from '@/lib/members/service';
@@ -72,6 +73,25 @@ export async function setMailAction(_previous: AccountFormState, formData: FormD
     return { saved: true };
   } catch (error) {
     return failure(error);
+  }
+}
+
+export interface ConfirmAddressState {
+  status?: 'sent' | 'off' | 'confirmed' | 'limited' | 'failed';
+}
+
+/** Sends the link to the session's own address: there is no other it could be sent to. */
+export async function sendConfirmationAction(): Promise<ConfirmAddressState> {
+  const session = await getAccountSession();
+  if (!session) return { status: 'failed' };
+  try {
+    await rememberMailLocale(session.userId, await getLocale());
+    const status = await sendAddressConfirmation({ userId: session.userId });
+    if (status === 'confirmed') revalidatePath('/settings/account');
+    return { status };
+  } catch (error) {
+    console.error('[mail] a confirmation link could not be sent', error);
+    return { status: 'failed' };
   }
 }
 

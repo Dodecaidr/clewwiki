@@ -11,7 +11,7 @@ import { getDatabase } from '../db';
 import { getAppBaseUrl } from '../env';
 import { inboxItemHref } from '../inbox/serialize';
 import { INBOX_MAX_LIMIT, getInbox } from '../inbox/service';
-import type { InboxItem, InboxKind } from '../inbox/service';
+import type { InboxItem } from '../inbox/service';
 import { lacksTwoStep } from '../members/two-step-rule';
 import { spaceRightsForUser } from '../spaces/visibility';
 import { getWorkspaceById, listMembershipsForUser } from '../workspace';
@@ -31,14 +31,6 @@ import type { MailMessage } from './smtp';
  * access here, so it says who and where, and never what was written.
  */
 
-const TOLD: ReadonlySet<InboxKind> = new Set<InboxKind>([
-  'mention',
-  'discussion.message',
-  'discussion.resolved',
-  'comment.reply',
-  'comment.new',
-  'review.decided',
-]);
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** After days without mail the message still covers no more than this. */
 const MAX_COVER_MS = 7 * DAY_MS;
@@ -134,10 +126,11 @@ async function collect(userId: string, since: Date, now: Date): Promise<{ groups
       actor: { type: 'user', id: userId },
       spaceIds,
       unreadOnly: true,
+      personal: true,
       limit: INBOX_MAX_LIMIT,
       now,
     });
-    const items = inbox.items.filter((item) => item.unread && TOLD.has(item.kind) && item.at.getTime() > since.getTime());
+    const items = inbox.items.filter((item) => item.unread && item.at.getTime() > since.getTime());
     if (items.length > 0) groups.push({ name: org.name, slug: org.slug, items });
   }
   return { groups, severalOrgs: orgs.length > 1 };

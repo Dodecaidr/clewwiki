@@ -36,7 +36,7 @@ issue tracker of your own.
   `CLEWWIKI_VERSION`, change it, or `docker compose pull` fetches the old version
   again. The steps are in
   [Upgrading](https://github.com/Dodecaidr/clewwiki/blob/main/docs/deploy.md#upgrading).
-- **Sixteen more migrations.** `0025_search_languages` rebuilds the search index and
+- **Seventeen more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
   pages and files that belong to a space; `0028_people` lets mentions belong to
@@ -49,8 +49,10 @@ issue tracker of your own.
   history of skills, unsaved text and the names of people who left;
   `0036_page_links` adds an index over the text of pages, `0037_page_confirmed`
   two columns, `0038_mail_digests` a table for the daily message,
-  `0039_space_webhooks` one for the addresses spaces report to, and
-  `0040_discarded_drafts` a column for drafts that were deleted.
+  `0039_space_webhooks` one for the addresses spaces report to,
+  `0040_discarded_drafts` a column for drafts that were deleted, and
+  `0041_written_at` two columns for the date an imported page had where it came
+  from.
 - **Mail starts going out once a day** where `SMTP_HOST` is set: a message to
   people with unread mentions, answers or decisions. `MAIL_DIGEST_HOUR=off` keeps
   mail to password links only.
@@ -209,6 +211,15 @@ issue tracker of your own.
   that changed.
 - **A link to a page is made by its title.** The link dialog finds pages as you
   type and still takes an address.
+- **The whole wiki in one archive.** **Manage → Download the whole wiki** gives an
+  administrator every space with its images and files, with working links between
+  the spaces and a list of what was left out. Over REST: `GET /api/v1/export`.
+- **Skills in Changes.** A space's **Changes** lists the skills agents changed that no
+  person has written since, and **What changed** the skills everybody changed.
+- **Whoever asked to join confirms their address** through a link sent when the
+  request is accepted, or from their account page. The daily message goes only to
+  confirmed addresses, so until now it never reached them.
+- **A link to a deleted page says so**, struck through, before anybody opens it.
 - **Linked from** on a page lists the pages that link to it, and deleting a page
   says whose links it would break. Over REST:
   `GET /api/v1/pages/{id}/backlinks`.
@@ -254,6 +265,14 @@ issue tracker of your own.
 - **The archive of a space reads without the wiki**: it carries the images its
   pages show, and links between pages, images and files are relative. Front
   matter has the page's id.
+- **Waits for you** on the home page counts what is addressed to you. Changes to
+  pages you watch are in the inbox, as before.
+- **Unchanged for long** goes by the day a page was last changed in Confluence, not
+  by the day it was imported. Pages imported before this version keep the day of
+  the import.
+- What is wrong with a form is said under the field it is about, and a screen
+  reader reads it with the field.
+- Comparing two versions of a page is headed by the page's name.
 - A comment on a page reaches whoever made the page and whoever watches it, not
   only the author of the version it is on.
 - Whoever may edit a page can move it within its space. Taking it to another
@@ -301,6 +320,15 @@ issue tracker of your own.
   as JSON written without line breaks.
 - **Pressing Create again when the server did not answer** opens the page if it was
   made after all, instead of making another.
+- **A claim on a section covers the sections inside it.** Two agents could hold a
+  chapter and a part of that chapter at once. Claiming a section the page does not
+  have answers `404` with the names it has, and a claim follows a section its
+  holder renames.
+- A person removed from the organization is no longer shown as reading or editing,
+  and the page they had open is free at once.
+- The editor keeps its buttons on the screen with letters twice the usual size.
+- Several very heavy pages saved in a row by one person or agent no longer slow the
+  wiki down for the rest: the next save answers `429` and says how long to wait.
 - Taking over an agent's token leaves it only the spaces and permissions its owner
   still had.
 - **Writing one section by its name** changes that section also when the page has

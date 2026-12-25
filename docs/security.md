@@ -258,7 +258,10 @@ partly in place, the gap is named rather than implied away.
   password. The client address is read only from `TRUSTED_CLIENT_IP_HEADER`
   (`X-Real-IP` by default), which the reverse proxy must overwrite;
   `X-Forwarded-For` is never trusted, and without the header all clients share
-  one bucket. The authentication library's own endpoints are not served, apart
+  one bucket. Checking a page's text takes the server's time, up to two seconds
+  for a text made for it, so that time is counted for each person and token: five
+  seconds in hand, coming back at a tenth of the speed. Past it a save answers
+  `429`. The authentication library's own endpoints are not served, apart
   from the return address of single sign-on. All
   counters live in the application process, so several replicas multiply the
   ceilings. Posting a discussion message consumes from a second, tighter bucket
@@ -628,13 +631,17 @@ partly in place, the gap is named rather than implied away.
   account and not for the absence of a membership. Passwords are never
   disabled by turning this on: an instance whose provider is unreachable is
   still one its administrator can get into. **What "verified" means on a local
-  account**: there is no mail transport here, so it cannot mean a confirmation
-  link. It means an administrator asserted the address — through an invitation
-  or at `/setup`, the only two ways an account exists, with public sign-up
-  switched off. That assertion is what allows an identity at the provider to be
-  linked into an existing account rather than making a second one; the rule it
-  stands in for exists to stop somebody registering at a victim's address and
-  waiting, which nobody here can do.
+  account**: an administrator asserted the address, through an invitation or at
+  `/setup`, or its owner showed it. An account made by asking to join starts
+  unverified, also after the request is accepted: the administrator knows the
+  person's name, not whose mailbox it is. Its owner gets a link by mail. The link
+  is signed over the account, the address and a time three days ahead, and works
+  only in a session of that same account, so somebody who registered another
+  person's address never sees the link, and the person who receives it has no
+  session to confirm it in. Opening it changes nothing until a button is pressed,
+  since mail programs open links too. Only a verified address lets an identity at
+  the provider be linked into an existing account, and only a verified address
+  gets the daily message.
 - **An import only talks to a host it is allowed to reach.** The Confluence
   address is typed by a person, and after that the server at that address
   decides what is requested next — through redirects and through the `next` link

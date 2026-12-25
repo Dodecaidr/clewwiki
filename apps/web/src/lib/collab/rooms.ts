@@ -983,14 +983,18 @@ export async function closeRoomsInSpace(spaceId: string): Promise<number> {
  * for `null`, after what they
  * may do there has narrowed. Their browser reconnects and is authorised again,
  * which is where somebody who may no longer write is turned away.
+ *
+ * With `forGood` nobody is expected back: a page they were alone on is given
+ * back at once, rather than being held in their name until the lease runs out.
  */
-export async function disconnectUser(workspaceId: string | null, userId: string): Promise<void> {
+export async function disconnectUser(workspaceId: string | null, userId: string, forGood = false): Promise<void> {
   for (const room of [...rooms().values()]) {
     if (workspaceId !== null && room.workspaceId !== workspaceId) continue;
     for (const client of [...room.clients.values()]) {
       if (client.user.id !== userId) continue;
       await leaveRoom(room.pageId, client.id);
       client.close();
+      if (forGood && room.clients.size === 0) await dropClaim(room);
     }
   }
 }

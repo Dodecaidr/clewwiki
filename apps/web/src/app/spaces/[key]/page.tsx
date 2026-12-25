@@ -13,6 +13,7 @@ import { When } from '@/components/when';
 import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { canWriteSpace } from '@/lib/roles';
+import { goneLinks } from '@/lib/pages/gone-links';
 import { renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { sectionDepth } from '@/lib/pages/sections';
@@ -119,6 +120,7 @@ export default async function SpaceOverview({ params, searchParams }: Props) {
       await mentionLinker(session.workspace.id),
       undefined,
       { depth: sectionDepth(homePage.body), bylines: new Map() },
+      await goneLinks(session.workspace.id, session.spaceIds, homePage.body),
     );
     return (
       <article>

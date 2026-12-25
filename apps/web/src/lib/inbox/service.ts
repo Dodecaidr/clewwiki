@@ -112,6 +112,8 @@ export interface InboxQuery {
   spaceIds: readonly string[] | null;
   limit?: number;
   unreadOnly?: boolean;
+  /** Only what somebody said to the reader, without the changes to what they watch. */
+  personal?: boolean;
   now?: Date;
 }
 
@@ -179,8 +181,7 @@ export async function getInbox(query: InboxQuery): Promise<Inbox> {
     discussionResolvedItems(scope),
     commentItems(scope),
     reviewItems(scope),
-    fileVersionItems(scope),
-    pageChangeItems(scope),
+    ...(query.personal ? [] : [fileVersionItems(scope), pageChangeItems(scope)]),
   ]);
 
   // Being addressed in a thread you are already in is one event, not two, and

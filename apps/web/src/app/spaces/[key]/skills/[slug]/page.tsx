@@ -13,7 +13,7 @@ import { Section } from '@/components/ui/section';
 import { Who } from '@/components/who';
 import { loginHref } from '@/lib/login-href';
 import { getAuthBaseUrl } from '@/lib/env';
-import { renderMarkdown } from '@/lib/pages/markdown';
+import { lowerHeadings, renderMarkdown } from '@/lib/pages/markdown';
 import { renderLabels } from '@/lib/pages/render-labels';
 import { resolveActors } from '@/lib/reviews/service';
 import { canManageSpace, canWriteSpace, mayDelete } from '@/lib/roles';
@@ -66,7 +66,7 @@ export default async function SkillPage({ params }: Props) {
   const tp = await getTranslations('pages');
   const when = await getWhen();
 
-  const html = await renderMarkdown(skill.body, await renderLabels());
+  const html = lowerHeadings(await renderMarkdown(skill.body, await renderLabels()));
   const markdown = skillMarkdown(skill);
   const files = (await readSkillFiles(skill.id)).map((file) => ({
     path: file.path,

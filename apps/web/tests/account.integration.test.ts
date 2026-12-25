@@ -106,6 +106,38 @@ describe.skipIf(!probe.reachable)('own account and password resets', () => {
     expect(await code(account.changeOwnName(own(editor), 'x'.repeat(101)))).toBe('name');
   });
 
+  it('confirms an address only through the link, and only for its own account', async () => {
+    const confirm = await import('@/lib/members/confirm-address');
+    const { isEmailVerified } = await import('@/lib/members/verified');
+    confirm.resetConfirmMailLimit();
+    const sent: Array<{ to: string; text: string }> = [];
+    const send = async (message: { to: string; text: string }) => void sent.push(message);
+    const linkIn = (text: string) => /\/confirm\/(\S+)/.exec(text)?.[1] ?? '';
+
+    // Without a mail server there is nothing to send with.
+    expect(await confirm.sendAddressConfirmation({ userId: editor.userId })).toBe('off');
+    expect(await confirm.sendAddressConfirmation({ userId: editor.userId, joined: 'Atlas\nBcc: x' }, send)).toBe('sent');
+    expect(sent[0]).toMatchObject({ to: editor.email });
+    expect(sent[0]!.text).toContain('Atlas Bcc: x');
+    const token = linkIn(sent[0]!.text);
+    expect(await isEmailVerified(editor.userId)).toBe(false);
+
+    // Somebody else signed in, a changed link, a link that ran out.
+    expect(await confirm.confirmAddress({ workspaceId, userId: admin.userId, token })).toBe(false);
+    expect(await confirm.confirmAddress({ workspaceId, userId: editor.userId, token: `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}` })).toBe(false);
+    expect(await confirm.confirmAddress({ workspaceId, userId: editor.userId, token: 'nonsense' })).toBe(false);
+    expect(await confirm.checkConfirmation(editor.userId, token, new Date(Date.now() + 4 * 86_400_000))).toBe('bad');
+    expect(await isEmailVerified(admin.userId)).toBe(false);
+
+    expect(await confirm.confirmAddress({ workspaceId, userId: editor.userId, token })).toBe(true);
+    expect(await isEmailVerified(editor.userId)).toBe(true);
+    expect(await confirm.sendAddressConfirmation({ userId: editor.userId }, send)).toBe('confirmed');
+    expect(sent).toHaveLength(1);
+
+    for (let mail = 0; mail < 3; mail += 1) expect(await confirm.sendAddressConfirmation({ userId: admin.userId }, send)).toBe('sent');
+    expect(await confirm.sendAddressConfirmation({ userId: admin.userId }, send)).toBe('limited');
+  });
+
   it('changes a password only for whoever knows the current one', async () => {
     account.resetPasswordChangeBudget();
     expect(

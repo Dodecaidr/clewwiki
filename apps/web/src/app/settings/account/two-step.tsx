@@ -15,13 +15,19 @@ const initialState: TwoStepFormState = {};
 
 function ErrorLine({ state }: { state: AccountFormState }) {
   const t = useTranslations('members');
-  return state.error ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null;
+  // A wrong password is said under the password.
+  return state.error && state.error !== 'currentPassword' ? <Alert tone="error">{t(`error_${state.error}`)}</Alert> : null;
 }
 
-function PasswordField({ id }: { id: string }) {
+function PasswordField({ id, state }: { id: string; state: AccountFormState }) {
   const t = useTranslations('account');
+  const tm = useTranslations('members');
   return (
-    <Field label={t('currentPassword')} htmlFor={id}>
+    <Field
+      label={t('currentPassword')}
+      htmlFor={id}
+      error={state.error === 'currentPassword' ? tm('error_currentPassword') : undefined}
+    >
       <Input id={id} name="password" type="password" required autoComplete="current-password" />
     </Field>
   );
@@ -104,7 +110,7 @@ export function TwoStepSetup({ email }: { email: string }) {
       <form action={start} className="grid max-w-md gap-4">
         <p className="text-sm">{t('twoStepNeed')}</p>
         <ErrorLine state={setup} />
-        <PasswordField id="two-step-password" />
+        <PasswordField id="two-step-password" state={setup} />
         <div>
           <Button type="submit" disabled={starting}>
             {starting ? tc('loading') : t('twoStepStart')}
@@ -242,8 +248,8 @@ export function TwoStepSetup({ email }: { email: string }) {
       {step === 4 ? (
         <form action={confirm} className="grid gap-4">
           <p>{t('twoStepFind')}</p>
-          {state.error === 'code' ? <Alert tone="error">{t('twoStepWrong')}</Alert> : <ErrorLine state={state} />}
-          <Field label={t('twoStepCode')} htmlFor="two-step-code" hint={t('twoStepCodeHint')}>
+          {state.error === 'code' ? null : <ErrorLine state={state} />}
+          <Field label={t('twoStepCode')} htmlFor="two-step-code" hint={t('twoStepCodeHint')} error={state.error === 'code' ? t('twoStepWrong') : undefined}>
             <Input
               id="two-step-code"
               name="code"
@@ -289,7 +295,7 @@ export function TwoStepManage({ email }: { email: string }) {
         <form action={renew} className="mt-4 grid gap-4">
           <p className="text-sm text-muted-foreground">{t('twoStepRenewHint')}</p>
           <ErrorLine state={codes} />
-          <PasswordField id="two-step-renew" />
+          <PasswordField id="two-step-renew" state={codes} />
           <div>
             <Button type="submit" variant="outline" disabled={renewing}>
               {t('twoStepRenew')}
@@ -301,7 +307,7 @@ export function TwoStepManage({ email }: { email: string }) {
         <summary className="cursor-pointer font-semibold">{t('twoStepStop')}</summary>
         <form action={stopAction} className="mt-4 grid gap-4">
           <ErrorLine state={stop} />
-          <PasswordField id="two-step-stop" />
+          <PasswordField id="two-step-stop" state={stop} />
           <div>
             <Button type="submit" variant="outline" disabled={stopping}>
               {t('twoStepStop')}

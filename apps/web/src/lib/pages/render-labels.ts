@@ -16,5 +16,6 @@ export async function renderLabels(): Promise<RenderLabels> {
       CAUTION: t('calloutCaution'),
     },
     chartInvalid: t('chartInvalid'),
+    goneLink: t('goneLink'),
   };
 }

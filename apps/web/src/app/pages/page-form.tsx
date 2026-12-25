@@ -773,7 +773,8 @@ function PageEditor({ mode, spaceKey, spaceName, parents, initial, cancelHref, n
             {problem.error === 'validation' ? inform('error', problem.blockIssues ? t('errorBlocks') : (problem.message ?? t('errorValidation'))) : null}
             {problem.error === 'not_found' ? inform('error', t('errorNotFound')) : null}
             {problem.error === 'claim_lost' && lease.status !== 'lost' ? inform('error', t(solo ? 'claimLostSolo' : 'claimLost')) : null}
-            {problem.error === 'generic' || problem.error === 'rate_limited' ? inform('error', t('errorGeneric')) : null}
+            {problem.error === 'rate_limited' ? inform('error', t('errorSaveTime')) : null}
+            {problem.error === 'generic' ? inform('error', t('errorGeneric')) : null}
             {solo && lease.status === 'acquiring' ? inform('info', t('claimAcquiring')) : null}
             {solo && lease.status === 'conflict'
               ? inform(

@@ -22,7 +22,8 @@ import { TokenBucketRateLimiter } from '../rate-limit';
  * them; until then it signs in to a page that says it is waiting.
  *
  * The address is NOT marked verified (unlike an invitation, where an
- * administrator typed it): nobody vouched for it, and a verified address is
+ * administrator typed it): nobody vouched for it. The person shows that it is
+ * theirs through a link, see `members/confirm-address`. A verified address is
  * what lets single sign-on link a provider identity into an existing account.
  */
 
@@ -232,14 +233,15 @@ export async function listOwnPendingRequests(userId: string): Promise<Array<{ na
     .orderBy(asc(accessRequests.createdAt));
 }
 
+/** The account that was let in, or null when the answer was no. */
 export async function decideAccessRequest(input: {
   workspaceId: string;
   adminId: string;
   requestId: string;
   /** `role` is a built-in one, or the id of one the organization named. */
   decision: { approve: true; role: string } | { approve: false };
-}): Promise<void> {
-  await getDatabase().transaction(async (tx) => {
+}): Promise<string | null> {
+  return getDatabase().transaction(async (tx) => {
     const [request] = await tx
       .select({ id: accessRequests.id, userId: accessRequests.userId })
       .from(accessRequests)
@@ -300,5 +302,6 @@ export async function decideAccessRequest(input: {
         await tx.delete(users).where(eq(users.id, request.userId));
       }
     }
+    return held ? request.userId : null;
   });
 }
