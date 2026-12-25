@@ -26,13 +26,14 @@ import {
   advanceClaimBaseHash,
   releaseClaimsForPages,
   refuseOverOthersClaims,
+  renameClaimedSections,
   requireClaimForWrite,
 } from '../claims/service';
 import { getDatabase } from '../db';
 import { recordMentions } from '../mentions/service';
 import { attachUploadedImages } from '../images/attach';
 import type { DbExecutor, Transaction } from '../db';
-import { replaceSection } from './section-edit';
+import { locateSections, renamedSections, replaceSection, sectionCovers } from './section-edit';
 
 /**
  * The page service.
@@ -408,6 +409,7 @@ export async function listRevisions(
     restoredFrom: number | null;
     linesAdded: number | null;
     linesRemoved: number | null;
+    writtenAt: Date | null;
     createdAt: Date;
   }>
 > {
@@ -431,6 +433,7 @@ export async function listRevisions(
       restoredFrom: pageRevisions.restoredFrom,
       linesAdded: pageRevisions.linesAdded,
       linesRemoved: pageRevisions.linesRemoved,
+      writtenAt: pageRevisions.writtenAt,
       createdAt: pageRevisions.createdAt,
     })
     .from(pageRevisions)
@@ -532,6 +535,8 @@ export interface CreatePageInput {
   /** Why, in the author's words. Shown in the history. */
   note?: string | null;
   origin?: RevisionOrigin;
+  /** For a text brought from elsewhere: when it was last changed there. */
+  writtenAt?: Date | null;
 }
 
 /** Where a new page goes, before its segment is known to be free. */
@@ -707,6 +712,10 @@ export async function createdBefore(
     : 'other';
 }
 
+/** Whose time a save takes. An import is one act over many pages, and was read under limits of its own. */
+const payerOf = (input: { actor: PageActor; origin?: RevisionOrigin }): string | undefined =>
+  input.origin === 'import' ? undefined : `${input.actor.type}:${input.actor.id}`;
+
 export async function createPage(input: CreatePageInput): Promise<PageRecord> {
   const title = input.title.trim();
   if (title.length === 0) {
@@ -714,7 +723,7 @@ export async function createPage(input: CreatePageInput): Promise<PageRecord> {
   }
   // Chart and diagram blocks are checked before anything is looked up, so a
   // body that cannot be stored costs no queries.
-  assertValidContentBlocks(input.body ?? '');
+  assertValidContentBlocks(input.body ?? '', payerOf(input));
 
   const db = getDatabase();
   const [space] = await db
@@ -775,6 +784,7 @@ export async function createPage(input: CreatePageInput): Promise<PageRecord> {
         path: inserted.path,
         note: normalizeRevisionNote(input.note),
         origin: input.origin ?? null,
+        writtenAt: input.writtenAt ?? null,
         linesAdded: splitLines(inserted.body).length,
         linesRemoved: 0,
       });
@@ -908,6 +918,8 @@ export interface UpdatePageInput {
   /** Why, in the author's words. Shown in the history. */
   note?: string | null;
   origin?: RevisionOrigin;
+  /** For a text brought from elsewhere: when it was last changed there. */
+  writtenAt?: Date | null;
   /** The version whose content this write brings back. */
   restoredFrom?: number;
   /** People other than the author who typed what is being saved. */
@@ -995,8 +1007,13 @@ async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
       actor: input.claimActor ?? input.actor,
     });
 
-    // A claim on one section is no permission to write another.
-    if (input.section && claim.sectionId !== null && claim.sectionId !== input.section.id) {
+    // A claim on one section is no permission to write another, unless that one is inside it.
+    if (
+      input.section &&
+      claim.sectionId !== null &&
+      claim.sectionId !== input.section.id &&
+      !sectionCovers(locateSections(current.body))(claim.sectionId, input.section.id)
+    ) {
       throw new PageServiceError('conflict', 'Claim covers another section', {
         reason: 'claim_section_mismatch',
         section_id: claim.sectionId,
@@ -1027,7 +1044,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
     // Only a body that changes is checked. A page stored before a rule existed
     // must still accept a rename or a move without first being rewritten.
     if (body !== current.body) {
-      assertValidContentBlocks(body);
+      assertValidContentBlocks(body, payerOf(input));
     }
     const summary = input.summary === undefined ? current.summary : input.summary;
     const kind = input.kind ?? current.kind;
@@ -1098,6 +1115,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
       movedFrom: moved ? current.path : null,
       note: normalizeRevisionNote(input.note),
       origin: input.origin ?? null,
+      writtenAt: input.writtenAt ?? null,
       restoredFrom: input.restoredFrom ?? null,
       contributors: input.contributors && input.contributors.length > 0 ? input.contributors : null,
       linesAdded: size.added,
@@ -1118,6 +1136,7 @@ async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
     // the hash it just produced: a second write under the same claim would
     // otherwise be refused as stale against the first.
     await advanceClaimBaseHash(tx, claim.id, updated.contentHash);
+    if (replaced) await renameClaimedSections(tx, updated.id, renamedSections(current.body, body, replaced.from));
 
     await recordAudit(
       {

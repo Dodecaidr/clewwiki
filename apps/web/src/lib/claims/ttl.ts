@@ -83,16 +83,18 @@ export function heartbeatIntervalMs(ttlSeconds: number): number {
  *
  * A page-level claim (`sectionId === null`) covers the whole page, so it
  * overlaps every section claim on it and every section claim overlaps it. Two
- * section claims collide only when they name the same section — that is the
- * case that lets one writer hold "API reference" while another holds
- * "Overview".
+ * section claims collide when they name the same section, or when one of the
+ * sections is inside the other: a chapter carries its subsections. Side by side
+ * they do not, which lets one writer hold "API reference" while another holds
+ * "Overview". `covers` says what is inside what on the page as it is now.
  */
 export function targetsOverlap(
   a: string | null | undefined,
   b: string | null | undefined,
+  covers?: (outer: string, inner: string) => boolean,
 ): boolean {
   const left = a ?? null;
   const right = b ?? null;
-  if (left === null || right === null) return true;
-  return left === right;
+  if (left === null || right === null || left === right) return true;
+  return covers !== undefined && (covers(left, right) || covers(right, left));
 }

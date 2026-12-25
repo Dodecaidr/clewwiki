@@ -91,6 +91,8 @@ export interface ImportItemRecord {
   decision: ImportDecisionValue;
   createdPageId: string | null;
   ordering: number;
+  /** When the source says the page was last changed. */
+  writtenAt: Date | null;
 }
 
 const importColumns = {
@@ -119,6 +121,7 @@ const itemColumns = {
   decision: importItems.decision,
   createdPageId: importItems.createdPageId,
   ordering: importItems.ordering,
+  writtenAt: importItems.writtenAt,
 } as const;
 
 /** How many imports one space may keep staged at once. */
@@ -306,6 +309,7 @@ export async function createImport(input: CreateImportInput): Promise<ImportReco
           warnings: node.warnings as unknown as Array<Record<string, unknown>>,
           decision: (existing.has(node.targetPath) ? 'skip' : 'create') as ImportDecisionValue,
           ordering: index,
+          writtenAt: changedThere(input.source, node.updatedAt),
         })),
       );
     }
@@ -647,6 +651,7 @@ export async function applyImport(input: ApplyImportInput): Promise<ApplyImportR
               pageId: conflict,
               actor: input.actor,
               title: item.title,
+              writtenAt: item.writtenAt,
               carry,
             })
           : await createImportedPage({
@@ -655,6 +660,7 @@ export async function applyImport(input: ApplyImportInput): Promise<ApplyImportR
               spaceId: record.spaceId,
               actor: input.actor,
               title: item.title,
+              writtenAt: item.writtenAt,
               carry,
               path: item.targetPath,
               parentId,
@@ -741,12 +747,21 @@ export async function applyImport(input: ApplyImportInput): Promise<ApplyImportR
   return { import: toRecord(updated ?? record), created, skipped };
 }
 
+/**
+ * When Confluence says a page was last changed. A file in an archive carries
+ * the day the archive was made more often than not, so that one is not believed.
+ */
+function changedThere(source: ImportSourceValue, at: Date | undefined): Date | null {
+  return source === 'confluence' && at !== undefined && at.getTime() <= Date.now() ? at : null;
+}
+
 interface CreateImportedPageInput {
   id: string;
   workspaceId: string;
   spaceId: string;
   actor: ImportActor;
   title: string;
+  writtenAt: Date | null;
   /** Stores the page's images and returns the body pointing at them. */
   carry: (pageId: string | null) => Promise<CarriedImages>;
   path: string;
@@ -763,6 +778,7 @@ async function createImportedPage(input: CreateImportedPageInput): Promise<Writt
   const images = await input.carry(null);
   const page = await createPage({
     origin: 'import',
+    writtenAt: input.writtenAt,
     id: input.id,
     workspaceId: input.workspaceId,
     spaceId: input.spaceId,
@@ -791,6 +807,7 @@ async function overwritePage(input: {
   pageId: string;
   actor: ImportActor;
   title: string;
+  writtenAt: Date | null;
   carry: (pageId: string | null) => Promise<CarriedImages>;
 }): Promise<WrittenPage> {
   let claim;
@@ -818,6 +835,7 @@ async function overwritePage(input: {
     const images = await input.carry(input.pageId);
     await updatePage({
       origin: 'import',
+      writtenAt: input.writtenAt,
       workspaceId: input.workspaceId,
       pageId: input.pageId,
       actor: { type: 'user', id: input.actor.id },
@@ -1005,6 +1023,7 @@ function toItem(row: {
   decision: ImportDecisionValue;
   createdPageId: string | null;
   ordering: number;
+  writtenAt: Date | null;
 }): ImportItemRecord {
   return { ...row, warnings: row.warnings as unknown as ImportWarning[] };
 }

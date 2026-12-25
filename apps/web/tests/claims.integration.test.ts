@@ -113,7 +113,7 @@ describe.skipIf(!probe.reachable)('claims, presence and notes', () => {
   }
 
   /** A fresh page nothing else in the suite touches. */
-  async function newPage(body = 'first'): Promise<{ pageId: string; contentHash: string }> {
+  async function newPage(body = '# Overview\n\nFirst.\n\n# API reference\n\nSecond.'): Promise<{ pageId: string; contentHash: string }> {
     const created = await createPage(alice, {
       title: 'Claim target',
       path: `/${suiteTag}-${randomUUID().slice(0, 8)}`,
@@ -651,6 +651,50 @@ describe.skipIf(!probe.reachable)('claims, presence and notes', () => {
       expect(renamed.json).toMatchObject({ section: 'second', heading: 'Second' });
       const removed = await section(alice, pageId, 'one', { ...patch, claim_id: held.json.claim_id, body: '' });
       expect(removed.json).toMatchObject({ removed: true, section: null });
+    });
+
+    it('sees that one section is inside another', async () => {
+      const { pageId } = await newPage('## API\n\n### Errors\n\nOld.\n\n## Deploy\n\nText.\n');
+      const inner = await claim(alice, pageId, { section_id: 'errors' });
+      expect(inner.status).toBe(201);
+      const outer = await claim(bob, pageId, { section_id: 'api' });
+      expect([outer.status, outer.json.error.details.section_id]).toEqual([409, 'errors']);
+      expect((await claim(bob, pageId, { section_id: 'deploy' })).status).toBe(201);
+
+      const other = await newPage('## API\n\n### Errors\n\nOld.\n');
+      const whole = await claim(alice, other.pageId, { section_id: 'api' });
+      expect((await claim(bob, other.pageId, { section_id: 'errors' })).status).toBe(409);
+      // Whoever holds the chapter writes what is in it.
+      const written = await section(alice, other.pageId, 'errors', {
+        claim_id: whole.json.claim_id,
+        base_section_hash: (await section(alice, other.pageId, 'errors')).json.section_hash,
+        body: '### Errors\n\nNew.',
+      });
+      expect(written.status).toBe(200);
+    });
+
+    it('does not lease a section the page does not have', async () => {
+      const { pageId } = await newPage(BODY);
+      const refused = await claim(alice, pageId, { section_id: 'three' });
+      expect([refused.status, refused.json.error.code]).toEqual([404, 'not_found']);
+      expect(refused.json.error.details.sections).toEqual(['page', 'one', 'two']);
+      expect((await claim(bob, pageId)).status).toBe(201);
+    });
+
+    it('stays on its section when a write changes what the section is called', async () => {
+      const { pageId } = await newPage('## Setup\n\nA.\n\n## Deploy\n\nB.\n\n## Setup\n\nC.\n');
+      const mine = await claim(alice, pageId, { section_id: 'deploy' });
+      const theirs = await claim(bob, pageId, { section_id: 'setup-2' });
+      const write = async (token: string, held: Answer, name: string, hash: string, body: string) =>
+        section(token, pageId, name, { claim_id: held.json.claim_id, base_section_hash: hash, body });
+      const first = await write(alice, mine, 'deploy', (await section(alice, pageId, 'deploy')).json.section_hash, '## Setup\n\nMine.');
+      expect(first.json.section).toBe('setup-2');
+      // Alice goes on under the new name; Bob's section is the third Setup now, and still Bob's.
+      expect((await write(alice, mine, 'setup-2', first.json.section_hash, '## Setup\n\nAgain.')).status).toBe(200);
+      const third = await section(bob, pageId, 'setup-3');
+      expect(third.json.body).toBe('## Setup\n\nC.');
+      expect((await write(bob, theirs, 'setup-3', third.json.section_hash, '## Setup\n\nBy Bob.')).status).toBe(200);
+      expect((await claim(carol, pageId, { section_id: 'setup-3' })).status).toBe(409);
     });
 
     it('answers with the section it wrote when its new heading is taken already', async () => {

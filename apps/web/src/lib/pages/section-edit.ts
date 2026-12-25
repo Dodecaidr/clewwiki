@@ -84,12 +84,48 @@ export function locateSections(body: string): LocatedSection[] {
 export function findSection(body: string, id: string): LocatedSection {
   const sections = locateSections(body);
   const found = sections.find((section) => section.id === id);
-  if (!found) {
-    throw new PageServiceError('not_found', 'The page has no such section', {
-      sections: sections.slice(0, 100).map((section) => section.id),
-    });
-  }
+  if (!found) throw noSuchSection(sections);
   return found;
+}
+
+export function noSuchSection(sections: readonly LocatedSection[]): PageServiceError {
+  return new PageServiceError('not_found', 'The page has no such section', {
+    sections: sections.slice(0, 100).map((section) => section.id),
+  });
+}
+
+/** Whether one section holds another: itself, or one under it. */
+export function sectionCovers(sections: readonly LocatedSection[]): (outer: string, inner: string) => boolean {
+  const byId = new Map(sections.map((section) => [section.id, section]));
+  return (outer, inner) => {
+    const [a, b] = [byId.get(outer), byId.get(inner)];
+    return a !== undefined && b !== undefined && a.from <= b.from && b.to <= a.to;
+  };
+}
+
+/**
+ * What each section is called after one of them was written: a new heading
+ * renames it, and one more "Setup" above another moves the numbers after it.
+ * Names the ones that changed. `from` is the line the written section starts on.
+ */
+export function renamedSections(before: string, after: string, from: number): Map<string, string> {
+  const [old, now] = [locateSections(before), locateSections(after)];
+  const written = old.findIndex((section) => section.from === from);
+  if (written === -1) return new Map();
+  const end = old[written]!.to;
+  const renamed = new Map<string, string>();
+  old.forEach((section, index) => {
+    const next =
+      index < written
+        ? now[index]
+        : section.from >= end
+          ? now[now.length - (old.length - index)]
+          : index === written
+            ? now.find((entry) => entry.from === from && entry.level === section.level)
+            : undefined;
+    if (next && next.id !== section.id) renamed.set(section.id, next.id);
+  });
+  return renamed;
 }
 
 /**

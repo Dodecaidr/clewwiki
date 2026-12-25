@@ -4,6 +4,7 @@ import type { BlockIssue } from '@clewwiki/content/blocks';
 import { boundedSave } from '../bounded';
 import { PageServiceError } from './errors';
 import { drawUnbounded } from './markdown';
+import { chargeSave, saveWait } from './save-allowance';
 
 /**
  * Structured blocks on write.
@@ -36,12 +37,22 @@ export function contentBlockErrorDetails(issues: BlockIssue[]): Record<string, u
   };
 }
 
-export function assertValidContentBlocks(body: string): void {
+/** `writer` is whoever pays for the time the check takes; left out for an import, which has limits of its own. */
+export function assertValidContentBlocks(body: string, writer?: string): void {
+  const wait = writer === undefined ? 0 : saveWait(writer);
+  if (wait > 0) {
+    throw new PageServiceError('rate_limited', `Your last pages took the server long to check. Save again in ${wait} s`, {
+      reason: 'save_time',
+      retry_after_seconds: wait,
+    });
+  }
+  const started = performance.now();
   const issues = boundedSave(body, () => {
     const found = validateContentBlocks(body);
     if (found.length === 0) drawUnbounded(body);
     return found;
   });
+  if (writer !== undefined) chargeSave(writer, performance.now() - started);
   if (issues === null) {
     throw new PageServiceError(
       'validation',
