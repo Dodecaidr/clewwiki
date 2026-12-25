@@ -695,7 +695,7 @@ Maps to `POST /api/v1/discussions/{id}/resolve` and needs `pages:write`.
 
 ```
 input:  { discussion_id: string, decision: string, context?: string,
-          options?: string, consequences?: string, locale?: "en" | "ru" }
+          options?: string, consequences?: string, locale?: "en" | "es" | "ja" | "ru" | "zh" }
 output: { …the discussion resource…,
           decision_page: { page_id, path, title, content_hash, version, created } }
 errors: VALIDATION (no decision), NOT_FOUND, CONFLICT (archived space, or
@@ -877,7 +877,7 @@ everything older than 14 days.
 
 **Mentions.** `wiki.open_discussion`, `wiki.post_discussion_message` and
 `wiki.post_comment` read their text for mentions: `@backend-agent`, or
-`@[Ada Lovelace]` for a name with spaces. A name is matched, ignoring case,
+`@[Ada Lovelace]` for a name with spaces or in Japanese or Chinese. A name is matched, ignoring case,
 against the members of the workspace and its live tokens, when the text is
 posted; whoever it names gets a `mention` in their inbox whether or not they
 were in the thread. Those three tools answer with `mentioned: [{ type, label }]`

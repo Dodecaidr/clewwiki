@@ -655,6 +655,27 @@ describe.skipIf(!probe.reachable)('pages REST API', () => {
       expect((await search('бессмыслицакакаято')).results).toEqual([]);
     });
 
+    it('finds a word inside a phrase of Japanese or Chinese, and a Latin one between their characters', async () => {
+      const search = async (q: string) => (await searchRoute.GET(request(readOnly, `/api/v1/search?q=${encodeURIComponent(q)}`))).json();
+      const make = async (title: string, body: string) =>
+        (await createPage(readWrite, { path: `/unspaced-${randomUUID().slice(0, 8)}`, title, body, kind: 'human' })).json.page_id as string;
+      const japanese = await make('本番環境の公開手順', '夜間の作業では必ず[担当者](/spaces/DOCS/pages/hidden-address)に連絡し、環境はQuokkaで動かします。');
+      const chinese = await make('发布流程说明', '每次发布之前先备份数据库，再检查日志。');
+
+      for (const [q, id] of [['公開', japanese], ['担当者', japanese], ['公開 夜間', japanese], ['quokka', japanese], ['备份', chinese], ['数据库', chinese]] as const) {
+        const found = await search(q);
+        expect(found.partial, q).toBe(false);
+        expect(found.results.map((hit: { page_id: string }) => hit.page_id), q).toEqual([id]);
+        expect(JSON.stringify(found)).not.toContain('hidden-address');
+      }
+      expect((await search('备份')).results[0].snippet).toContain('先备份数据库');
+      // Not written like that anywhere, but its words are.
+      expect(await search('公開の作業')).toMatchObject({ partial: true, results: [{ page_id: japanese }] });
+      expect((await search('存在しない語句')).results).toEqual([]);
+      // A sign of a pattern is not one here.
+      expect(await search('100%_公開')).toMatchObject({ partial: true, results: [{ page_id: japanese }] });
+    });
+
     it('keeps its index: replacing the column must not leave search scanning every page', async () => {
       const { sql } = await import('drizzle-orm');
       const rows = await db.execute(sql`select indexdef from pg_indexes where indexname = 'pages_search_idx'`);

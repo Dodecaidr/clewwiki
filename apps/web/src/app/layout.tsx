@@ -7,6 +7,7 @@ import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 import { TimeZoneSync } from '@/components/time-zone-sync';
 import { shellWidthClass } from '@/lib/view/prefs';
+import { htmlLang } from '@/i18n/locale';
 import { getViewPrefs } from '@/lib/view/server';
 
 import './globals.css';
@@ -32,7 +33,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const shell = shellWidthClass(view.width);
 
   return (
-    <html lang={locale} data-theme={view.theme}>
+    <html lang={htmlLang(locale)} data-theme={view.theme}>
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
           <a href="#content" className="skip-link">

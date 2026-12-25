@@ -168,6 +168,15 @@ describe('diffWords', () => {
     expect(words!.added.some((segment) => segment.changed && segment.text.includes('хеша'))).toBe(true);
   });
 
+  it('marks characters, not the whole phrase, where words have no spaces', () => {
+    const words = diffWords('会議は月曜日に行います。', '会議は金曜日に行います。');
+    expect(words!.added).toEqual([
+      { text: '会議は', changed: false },
+      { text: '金', changed: true },
+      { text: '曜日に行います。', changed: false },
+    ]);
+  });
+
   it('gives up when the two lines have little in common', () => {
     expect(diffWords('The quick brown fox.', '## Deployment')).toBeNull();
     expect(diffWords('', 'text')).toBeNull();

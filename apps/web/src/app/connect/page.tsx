@@ -19,7 +19,10 @@ import { getAuthBaseUrl, isMcpHttpEnabled } from '@/lib/env';
 import { getSessionContext } from '@/lib/session';
 import { buildSkillsInstallCommand, buildSkillsListCommand } from '@/lib/skills/install';
 import enMessages from '../../../messages/en.json';
+import esMessages from '../../../messages/es.json';
+import jaMessages from '../../../messages/ja.json';
 import ruMessages from '../../../messages/ru.json';
+import zhMessages from '../../../messages/zh.json';
 import { mayConnectAgents } from '@/lib/roles';
 import { findSpaces } from '@/lib/spaces/visibility';
 
@@ -30,7 +33,13 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('title') };
 }
 
-const promptMessages: Record<Locale, typeof enMessages> = { en: enMessages, ru: ruMessages };
+const promptMessages: Record<Locale, typeof enMessages> = {
+  en: enMessages,
+  es: esMessages,
+  ja: jaMessages,
+  ru: ruMessages,
+  zh: zhMessages,
+};
 
 /**
  * "Connect an agent": copyable commands and an onboarding prompt.

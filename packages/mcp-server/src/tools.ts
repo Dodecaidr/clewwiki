@@ -878,7 +878,7 @@ const resolveDiscussion = defineTool({
       .optional()
       .describe('What follows: migrations, deprecations, work this creates for others.'),
     locale: z
-      .enum(['en', 'ru'])
+      .enum(['en', 'es', 'ja', 'ru', 'zh'])
       .optional()
       .describe('Language of the decision page\'s headings. Default "en".'),
   }),

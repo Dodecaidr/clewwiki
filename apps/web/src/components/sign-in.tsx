@@ -1,3 +1,4 @@
+import { isUnspaced } from '@clewwiki/content/scripts';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -52,7 +53,7 @@ export async function SignIn({ title, lead, children }: { title: string; lead?: 
           <LanguageSwitcher />
         </div>
         <div className="mx-auto my-6 flex w-full max-w-[25rem] flex-1 flex-col justify-center gap-6 [&_form_button[type=submit]]:min-h-12 [&_form_button[type=submit]]:w-full [&_form_button[type=submit]]:text-base">
-          <h1 className={cn([...title].length <= 12 ? 'text-[3.5rem]' : 'text-4xl', 'font-bold leading-none tracking-[-0.03em] [overflow-wrap:break-word]')}>
+          <h1 className={cn([...title].length <= (isUnspaced(title) ? 7 : 12) ? 'text-[3.5rem]' : 'text-4xl', 'font-bold leading-none tracking-[-0.03em] [overflow-wrap:break-word]')}>
             {title}
           </h1>
           {lead ? <div className="text-muted-foreground">{lead}</div> : null}

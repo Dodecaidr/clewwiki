@@ -845,3 +845,6 @@ title over summary over body, with a GIN index — inside the same
 PostgreSQL instance as everything else, because a workspace at v1 scale
 does not justify a second system to keep in sync. A search names the spaces it
 covers explicitly: one space, or every unarchived space the caller can see.
+Japanese and Chinese have no spaces between words, so the index holds whole
+phrases; a query in them reads the text of those spaces instead (`searchPages`).
+That takes longer the more text there is, and needs no extension.

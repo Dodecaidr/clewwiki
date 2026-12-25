@@ -20,6 +20,8 @@
  * whoever renders it escapes it.
  */
 
+import { UNSPACED } from './scripts';
+
 /** Lines of unchanged text shown around a change. */
 export const DEFAULT_CONTEXT_LINES = 3;
 
@@ -255,8 +257,11 @@ function editScript(
   return { edits, coarse };
 }
 
-/** Words, runs of whitespace, and every other character on its own. */
-const TOKEN_PATTERN = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+/**
+ * Words, runs of whitespace, and every other character on its own. So is a
+ * character of Chinese or Japanese: with no spaces, a phrase would be one word.
+ */
+export const TOKEN_PATTERN = new RegExp(`\\s+|${UNSPACED}|(?:(?!${UNSPACED})[\\p{L}\\p{N}_])+|[^\\s\\p{L}\\p{N}_]`, 'gu');
 
 function tokenize(line: string): string[] {
   return line.match(TOKEN_PATTERN) ?? [];

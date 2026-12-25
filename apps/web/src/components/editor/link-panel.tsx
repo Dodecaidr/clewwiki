@@ -1,5 +1,6 @@
 'use client';
 
+import { isUnspaced } from '@clewwiki/content/scripts';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useState } from 'react';
 
@@ -33,8 +34,9 @@ type Row = { icon: EditorIconName; name: string; about: string } & (
   | { kind: 'create' }
 );
 
-/** Every word that was typed begins a word of the title. */
+/** Every word that was typed begins a word of the title, or is anywhere in it where words have no spaces. */
 function inTitle(title: string, query: string): boolean {
+  if (isUnspaced(query)) return title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const words = title.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u);
   return query.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).every((part) => words.some((word) => word.startsWith(part)));
 }

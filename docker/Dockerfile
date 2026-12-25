@@ -133,6 +133,7 @@ COPY --from=build /app/grammars ./grammars
 # The licence travels with the binary: AGPL-3.0 and its additional terms apply to
 # whoever runs or redistributes this image, not only to readers of the source.
 COPY LICENSE LICENSE-ADDITIONAL-TERMS.md NOTICE ./
+COPY apps/web/src/app/fonts/*-OFL.txt ./fonts/
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # `docker compose exec web clewwiki …`: commands for whoever runs the server.
 COPY --chmod=0755 docker/clewwiki.mjs ./clewwiki.mjs

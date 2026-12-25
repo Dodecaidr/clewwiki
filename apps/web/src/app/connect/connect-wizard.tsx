@@ -9,7 +9,7 @@ import { PageHead } from '@/components/page-head';
 import { CopyBlock } from '@/components/copy-block';
 import { Alert } from '@/components/ui/card';
 import { Section } from '@/components/ui/section';
-import { locales } from '@/i18n/locale';
+import { htmlLang, locales } from '@/i18n/locale';
 import type { Locale } from '@/i18n/locale';
 import type { AgentHost, ConnectSnippet } from '@/lib/connect/snippets';
 
@@ -200,7 +200,7 @@ export function ConnectWizard({
               renderLabel={(value) => t(`promptLocale.${value}`)}
             />
           </div>
-          <div lang={promptLocale}>
+          <div lang={htmlLang(promptLocale)}>
             <CopyBlock code={setup.prompts[promptLocale]} wrap />
           </div>
           <p className="text-sm text-muted-foreground">{t('step4Note')}</p>

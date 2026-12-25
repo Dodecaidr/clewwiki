@@ -1,4 +1,5 @@
-import { alignSimilar, diffSequence } from '@clewwiki/content/diff';
+import { TOKEN_PATTERN, alignSimilar, diffSequence } from '@clewwiki/content/diff';
+import { UNSPACED } from '@clewwiki/content/scripts';
 import type { Element, ElementContent, Root } from 'hast';
 
 import { boundedText } from '@/lib/bounded';
@@ -53,7 +54,8 @@ function textOf(node: ElementContent | Root['children'][number]): string {
   return 'children' in node ? node.children.map((child) => textOf(child)).join(' ') : '';
 }
 
-const wordsOf = (value: string): string[] => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const WORD = new RegExp(`${UNSPACED}|(?:(?!${UNSPACED})[\\p{L}\\p{N}])+`, 'gu');
+const wordsOf = (value: string): string[] => value.toLowerCase().match(WORD) ?? [];
 
 /** Shared words over all words, counting repeats; 1 for the same words. */
 function similarity(a: Element, b: Element): number {
@@ -119,7 +121,7 @@ function tokensOf(nodes: ElementContent[], around: Element[] = [], out: Token[] 
   const context = around.map((node) => `${node.tagName}${JSON.stringify(node.properties)}`).join('>');
   for (const node of nodes) {
     if (node.type === 'text') {
-      for (const word of node.value.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []) {
+      for (const word of node.value.match(TOKEN_PATTERN) ?? []) {
         // Any run of white space reads the same on a page.
         out.push({ key: `${context}|${word.trim() === '' ? ' ' : word}`, node: { type: 'text', value: word }, around });
       }

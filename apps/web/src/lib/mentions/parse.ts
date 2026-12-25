@@ -9,9 +9,15 @@
  * Code is skipped: `@Override` in a fence is Java, not a colleague. An e-mail
  * address is not a mention either, which is what the look-behind is for.
  *
+ * Japanese and Chinese put no space around a name: `担当@Danaさん` addresses Dana.
+ * So an `@` may follow such a character, and a bare name in another alphabet ends
+ * where such characters begin. A name written in them is bracketed.
+ *
  * This is parsing and nothing else — no database, so it can be tested as text.
  * Whether a name belongs to anybody is `./service`'s question.
  */
+
+import { UNSPACED, isUnspaced } from '@clewwiki/content/scripts';
 
 import { withoutCode } from '../pages/fences';
 
@@ -20,8 +26,14 @@ export const MAX_MENTIONS_PER_TEXT = 10;
 const MAX_NAME_LENGTH = 100;
 
 /** One pattern for both spellings: the first group is a bracketed name, the second a bare one. */
-const MENTION =
-  /(?<![\p{L}\p{N}_@])@(?:\[([^\]\n]{1,100})\](?!\()|([\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?))/gu;
+const SPACED = `(?!${UNSPACED})[\\p{L}\\p{N}]`;
+const bare = (letter: string): string => `${letter}(?:(?:${letter}|[._-]){0,62}${letter})?`;
+/** What an `@` may not follow: the letters of an address, or another `@`. */
+export const NOT_IN_A_WORD = `(?<!${SPACED}|[_@])`;
+const MENTION = new RegExp(
+  `${NOT_IN_A_WORD}@(?:\\[([^\\]\\n]{1,100})\\](?!\\()|(${bare(SPACED)}|${bare(UNSPACED)}))`,
+  'gu',
+);
 /** The editor writes `@\[Ada\]` and `docs\_bot`: in Markdown those are the same characters. */
 const MARKDOWN_ESCAPE = /\\([[\]_.*~-])/g;
 
@@ -73,5 +85,5 @@ export function mentionKey(name: string): string {
 
 /** How to write a mention of this name: bare when it can be, bracketed when it has to be. */
 export function mentionSyntax(name: string): string {
-  return /^[\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?$/u.test(name) ? `@${name}` : `@[${name}]`;
+  return !isUnspaced(name) && /^[\p{L}\p{N}](?:[\p{L}\p{N}._-]{0,62}[\p{L}\p{N}])?$/u.test(name) ? `@${name}` : `@[${name}]`;
 }
