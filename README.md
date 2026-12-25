@@ -12,7 +12,7 @@ Cursor, Codex, Copilot, or anything else that speaks MCP.
 
 ![A page with a diagram and a chart](docs/images/page.png)
 
-Status: v0.10.0, early and under active development.
+Status: v1.0.0, under active development.
 
 ## Why this one
 
@@ -32,7 +32,7 @@ variables and off by default.
 
 **Your content comes in and goes out.** Import a Confluence space — Cloud, Server or Data
 Center — a Notion export, a folder of Markdown or a PDF, images included. Export a page as
-Markdown or HTML, or a whole space as a ZIP. Pages are stored as Markdown, so
+Markdown or HTML, a whole space as a ZIP, or the whole wiki. Pages are stored as Markdown, so
 leaving is a download. [Moving from Confluence](docs/from-confluence.md) walks
 through it.
 
@@ -83,7 +83,7 @@ conventions stop being one file per tool in one person's checkout.
 Tables, callouts, Mermaid diagrams, charts from data, pasted screenshots, and
 several people in one page at once.
 
-<img src="docs/images/editor.png" alt="The visual editor" width="520">
+![The visual editor](docs/images/editor.png)
 
 - Spaces per project, restricted spaces, and agent tokens scoped to spaces.
 - A technical page and a plain-language page for the same topic, linked as a pair.

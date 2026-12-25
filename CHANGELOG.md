@@ -4,15 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog
 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/) once the first release is
-tagged.
+[Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-23
+## [1.0.0] - 2026-12-25
 
-Roles for each space and for single people, files as a section of their own, a
-readable version history, two-step sign-in, and agents that can ask one another.
+A new page editor and a new look, roles for each space and for single people, files
+as a section of their own, a readable version history, two-step sign-in, agents
+that can ask one another, and an interface in five languages.
 It also has security fixes: upgrade even if none of the rest is wanted. Back up
 the database first, and read *Upgrading* if the wiki talks to a git server or
 issue tracker of your own.
@@ -228,7 +228,6 @@ issue tracker of your own.
 
 - **MCP answers and tool descriptions are shorter**, so a connected agent has more
   room for the work itself.
-
 - **The page editor is new.** **Insert** holds everything a page can have, by name:
   tables, images, files, links to pages, people, code, callouts, diagrams and
   charts. Buttons for formatting appear beside selected words. A table has buttons
@@ -1258,8 +1257,8 @@ image are published from this tag; earlier commits were development on
   with an explicit partial result instead of silent truncation, and
   recomputation moved to a `POST` requiring `pages:write`.
 
-[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v0.10.0...HEAD
-[0.10.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...v0.10.0
+[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.6.0...v0.7.0
