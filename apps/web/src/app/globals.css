@@ -1,5 +1,39 @@
 @import 'tailwindcss';
 
+/*
+ * The two typefaces of the interface, served by the instance itself: nothing is
+ * asked of another site. Variable fonts from github.com/google/fonts under the
+ * SIL Open Font License, cut into two alphabets so that a page loads what it
+ * shows; the licences lie beside them. Japanese and Chinese use the fonts of the
+ * reader's system, as theirs weigh megabytes.
+ */
+@font-face {
+  font-family: 'Inter Tight';
+  src: url('./fonts/inter-tight-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter Tight';
+  src: url('./fonts/inter-tight-cyrillic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0400-052F, U+1C80-1C8F, U+2116, U+2DE0-2DFF, U+A640-A69F;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jetbrains-mono-latin.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/jetbrains-mono-cyrillic.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+  unicode-range: U+0400-052F, U+1C80-1C8F, U+2116, U+2DE0-2DFF, U+A640-A69F;
+}
+
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
@@ -163,6 +197,18 @@
     :root:not([data-theme='light']) {
       color-scheme: dark;
     }
+  }
+
+  /* Chinese characters look different in each language, so each has its own list. */
+  :lang(ja) {
+    --font-sans:
+      'Inter Tight', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans CJK JP', monospace;
+  }
+  :lang(zh) {
+    --font-sans:
+      'Inter Tight', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace;
   }
 
   body {
@@ -1475,6 +1521,14 @@
   box-shadow: inset 0 -4px 0 #ffffff;
 }
 
+.site-header select.field:not(details > div *) {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E");
+  min-height: 2.5rem;
+  border-color: #ffffff;
+  background-color: #0a0a0a;
+  color: #ffffff;
+}
+
 /* First stop of the Tab key, out of sight until it is reached. */
 .skip-link:not(:focus) {
   position: absolute;
@@ -1722,4 +1776,12 @@ html:has(.editor-bar) {
   line-height: 1.4;
   white-space: nowrap;
   user-select: none;
+}
+
+/* Chinese and Japanese characters are square: drawn closer together they touch. */
+:is(:lang(ja), :lang(zh)) :is(h1, h2, h3, h4, .h1l, .h1m, .h1s, .sec-title, .page-title, .editor-title, .editor-title *) {
+  letter-spacing: 0 !important;
+}
+:lang(ja) :is(h1, h2, h3, button, .btn) {
+  word-break: auto-phrase;
 }
