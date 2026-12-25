@@ -24,7 +24,7 @@ export function Section({
   return (
     <section aria-labelledby={headingId} className={cn('sec', className)} {...props}>
       {knot ? <span aria-hidden className={`knot knot-${knot}`} /> : null}
-      <div className="grid content-start justify-items-start gap-2 text-sm text-muted-foreground">
+      <div className="grid grid-cols-[minmax(0,1fr)] content-start justify-items-start gap-2 text-sm text-muted-foreground">
         <h2 id={headingId} className="sec-title text-foreground">
           {title}
         </h2>

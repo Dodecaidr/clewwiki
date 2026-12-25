@@ -9,6 +9,7 @@ import type { MembershipRole } from '@clewwiki/db';
 import { hashTokenSecret, secureCompareHash } from '../agent-token-crypto';
 import { recordAudit } from '../audit';
 import { auth } from '../auth';
+import { releaseClaimsOfUser } from '../claims/service';
 import { getDatabase } from '../db';
 import type { DbExecutor } from '../db';
 import { getMembership, isInstanceAdmin } from '../workspace';
@@ -624,6 +625,8 @@ export async function removeMember(input: { workspaceId: string; admin: Admin; u
       .insert(formerMembers)
       .values(former)
       .onConflictDoUpdate({ target: [formerMembers.workspaceId, formerMembers.userId], set: former });
+
+    await releaseClaimsOfUser(tx, input.workspaceId, input.userId, input.admin);
 
     // An account in another organization too keeps existing there and only
     // leaves this one. Otherwise the account goes: the membership, sessions,

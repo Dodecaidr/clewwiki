@@ -122,9 +122,13 @@ describe.skipIf(!probe.reachable)('live presence', () => {
     const here = async () => (await live.getLivePresence({ workspaceId, spaceIds: null })).people.some((one) => one.userId === gone.userId);
     await beat();
     expect(await here()).toBe(true);
+    const { acquireClaim, getActiveClaimsForPage } = await import('@/lib/claims/service');
+    await acquireClaim({ workspaceId, pageId: openPageId, actor: { type: 'user', id: gone.userId, label: 'Gone' } });
+    expect(await getActiveClaimsForPage(workspaceId, openPageId)).toHaveLength(1);
     const { removeMember } = await import('@/lib/members/service');
     await removeMember({ workspaceId, admin: { id: boss.userId }, userId: gone.userId });
     expect(await here()).toBe(false);
+    expect(await getActiveClaimsForPage(workspaceId, openPageId)).toEqual([]);
     await beat();
     expect(await here()).toBe(false);
     await db.delete(schema.workspaces).where(drizzle.eq(schema.workspaces.id, other!.id));

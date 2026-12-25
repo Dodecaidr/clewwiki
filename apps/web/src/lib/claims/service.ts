@@ -1065,13 +1065,30 @@ export async function advanceClaimBaseHash(
   await tx.update(claims).set({ baseContentHash: contentHash }).where(eq(claims.id, claimId));
 }
 
-/** Keeps every section claim of a page on the section it was taken for, when a write has changed what it is called. */
-export async function renameClaimedSections(tx: DbExecutor, pageId: string, renamed: ReadonlyMap<string, string>): Promise<void> {
-  if (renamed.size === 0) return;
+/**
+ * Keeps every section claim of a page on the section it was taken for, when a
+ * write has changed what it is called, and ends the ones whose section the
+ * write took out: the name may belong to another section now.
+ */
+export async function followSections(
+  tx: DbExecutor,
+  pageId: string,
+  { renamed, gone }: { renamed: ReadonlyMap<string, string>; gone: readonly string[] },
+  actor: Pick<ClaimActor, 'id'>,
+): Promise<void> {
+  if (renamed.size === 0 && gone.length === 0) return;
   const held = await tx
     .select({ id: claims.id, sectionId: claims.sectionId })
     .from(claims)
     .where(and(eq(claims.pageId, pageId), isNull(claims.releasedAt), isNotNull(claims.sectionId)));
+  const over = held.filter(({ sectionId }) => gone.includes(sectionId!)).map(({ id }) => id);
+  if (over.length > 0) {
+    await tx
+      .update(claims)
+      .set({ releasedAt: new Date(), releasedBy: actor.id, releaseReason: 'released' })
+      .where(inArray(claims.id, over));
+    await tx.delete(claimNotes).where(inArray(claimNotes.claimId, over));
+  }
   const moves = held.flatMap(({ id, sectionId }) => {
     const to = renamed.get(sectionId!);
     return to === undefined ? [] : [{ id, from: sectionId!, to }];
@@ -1082,4 +1099,26 @@ export async function renameClaimedSections(tx: DbExecutor, pageId: string, rena
     const [move] = moves.splice(Math.max(next, 0), 1);
     await tx.update(claims).set({ sectionId: move!.to }).where(eq(claims.id, move!.id));
   }
+}
+
+/** Ends what a person holds in an organization they have been removed from. */
+export async function releaseClaimsOfUser(
+  tx: DbExecutor,
+  workspaceId: string,
+  userId: string,
+  actor: Pick<ClaimActor, 'id'>,
+): Promise<void> {
+  const ended = await tx
+    .update(claims)
+    .set({ releasedAt: new Date(), releasedBy: actor.id, releaseReason: 'forced' })
+    .where(
+      and(
+        eq(claims.workspaceId, workspaceId),
+        eq(claims.holderType, 'user'),
+        eq(claims.holderId, userId),
+        isNull(claims.releasedAt),
+      ),
+    )
+    .returning({ id: claims.id });
+  if (ended.length > 0) await tx.delete(claimNotes).where(inArray(claimNotes.claimId, ended.map((row) => row.id)));
 }

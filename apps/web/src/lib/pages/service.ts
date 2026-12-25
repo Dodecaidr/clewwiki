@@ -24,9 +24,9 @@ import { generateSegment, withNumericSuffix } from './slug';
 import { recordAudit } from '../audit';
 import {
   advanceClaimBaseHash,
+  followSections,
   releaseClaimsForPages,
   refuseOverOthersClaims,
-  renameClaimedSections,
   requireClaimForWrite,
 } from '../claims/service';
 import { getDatabase } from '../db';
@@ -57,6 +57,8 @@ import { locateSections, renamedSections, replaceSection, sectionCovers } from '
 export interface PageActor {
   type: ActorKind;
   id: string;
+  /** Whose token an agent writes with: all of a person's agents share one allowance. */
+  ownerId?: string;
 }
 
 export interface PageRecord {
@@ -713,8 +715,8 @@ export async function createdBefore(
 }
 
 /** Whose time a save takes. An import is one act over many pages, and was read under limits of its own. */
-const payerOf = (input: { actor: PageActor; origin?: RevisionOrigin }): string | undefined =>
-  input.origin === 'import' ? undefined : `${input.actor.type}:${input.actor.id}`;
+const payerOf = ({ actor, origin }: { actor: PageActor; origin?: RevisionOrigin }): string | undefined =>
+  origin === 'import' ? undefined : `${actor.type}:${actor.ownerId ?? actor.id}`;
 
 export async function createPage(input: CreatePageInput): Promise<PageRecord> {
   const title = input.title.trim();
@@ -1136,7 +1138,10 @@ async function runUpdatePage(input: UpdatePageInput): Promise<WrittenPage> {
     // the hash it just produced: a second write under the same claim would
     // otherwise be refused as stale against the first.
     await advanceClaimBaseHash(tx, claim.id, updated.contentHash);
-    if (replaced) await renameClaimedSections(tx, updated.id, renamedSections(current.body, body, replaced.from));
+    if (replaced) {
+      const removed = input.section!.text.trim() === '';
+      await followSections(tx, updated.id, renamedSections(current.body, body, replaced.from, removed), input.actor);
+    }
 
     await recordAudit(
       {

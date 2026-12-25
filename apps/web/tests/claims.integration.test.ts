@@ -681,6 +681,26 @@ describe.skipIf(!probe.reachable)('claims, presence and notes', () => {
       expect((await claim(bob, pageId)).status).toBe(201);
     });
 
+    it('ends with a section that is taken out, and leaves its neighbours their own', async () => {
+      const { pageId } = await newPage('## Setup\n\nA.\n\n## Setup\n\nB.\n\n## Deploy\n\nC.\n');
+      const mine = await claim(alice, pageId, { section_id: 'setup' });
+      const theirs = await claim(bob, pageId, { section_id: 'setup-2' });
+      const removed = await section(alice, pageId, 'setup', {
+        claim_id: mine.json.claim_id,
+        base_section_hash: (await section(alice, pageId, 'setup')).json.section_hash,
+        body: '',
+      });
+      expect([removed.status, removed.json.removed]).toEqual([200, true]);
+      // Bob's is called "setup" now, and is still Bob's.
+      const left = await section(bob, pageId, 'setup');
+      expect(left.json.body).toBe('## Setup\n\nB.');
+      expect((await claim(alice, pageId, { section_id: 'setup' })).status).toBe(409);
+      const write = { claim_id: theirs.json.claim_id, base_section_hash: left.json.section_hash, body: '' };
+      expect((await section(bob, pageId, 'setup', write)).status).toBe(200);
+      // Nobody is left holding the section that moved up to that line.
+      expect((await claim(alice, pageId, { section_id: 'deploy' })).status).toBe(201);
+    });
+
     it('stays on its section when a write changes what the section is called', async () => {
       const { pageId } = await newPage('## Setup\n\nA.\n\n## Deploy\n\nB.\n\n## Setup\n\nC.\n');
       const mine = await claim(alice, pageId, { section_id: 'deploy' });

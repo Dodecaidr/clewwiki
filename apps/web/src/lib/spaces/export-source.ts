@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { pages, spaces } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
@@ -10,10 +10,8 @@ import { filesEnabled } from '../files/store';
 import { getImageData, listSpaceImages } from '../images/service';
 import { PageServiceError } from '../pages/errors';
 import { listPages } from '../pages/service';
+import { MAX_EXPORT_PAGES } from './export';
 import type { OrganizationExportInput, SpaceExportInput } from './export';
-
-/** Upper bound on pages of one space in an archive. A larger space is refused, never truncated. */
-const MAX_EXPORT_PAGES = 10_000;
 
 /** What an archive of a space is made of, read for `exportSpace`. */
 export async function readSpaceForExport(
@@ -64,7 +62,7 @@ export async function readOrganizationForExport(
       .where(eq(spaces.workspaceId, workspaceId))
       .orderBy(spaces.key),
     db
-      .select({ id: pages.id, spaceKey: spaces.key, path: pages.path })
+      .select({ id: pages.id, spaceKey: spaces.key, path: pages.path, bytes: sql<number>`octet_length(${pages.body})`.mapWith(Number) })
       .from(pages)
       .innerJoin(spaces, eq(spaces.id, pages.spaceId))
       .where(and(eq(pages.workspaceId, workspaceId), isNull(pages.deletedAt))),

@@ -49,22 +49,41 @@ function dosDateTime(date: Date): { time: number; date: number } {
   };
 }
 
+export interface ZipCost {
+  name: string;
+  size: number;
+}
+
+export interface ZipRoom {
+  entries: number;
+  bytes: number;
+}
+
+const NO_ROOM: ZipRoom = { entries: 0, bytes: 0 };
+
+export const costOf = ({ name, size }: ZipCost): number => OVERHEAD + 2 * new TextEncoder().encode(name).length + size;
+
 export class ZipBudget {
   private bytes = 22;
   private entries = 0;
 
-  /**
-   * Whether an entry of this name and size still fits the classic format,
-   * with `reserve` bytes and one entry kept back for whatever is written last.
-   */
-  fits(name: string, size: number, reserve = 0): boolean {
-    const cost = OVERHEAD + 2 * new TextEncoder().encode(name).length + size;
-    return this.entries + 2 <= MAX_ZIP_ENTRIES && this.bytes + cost + reserve <= MAX_ZIP_BYTES;
+  /** Whether all of these still fit the classic format, with what `kept` says left free for others. */
+  fits(entries: ReadonlyArray<ZipCost>, kept: ZipRoom = NO_ROOM): boolean {
+    const cost = entries.reduce((sum, entry) => sum + costOf(entry), 0);
+    return (
+      this.entries + entries.length + kept.entries <= MAX_ZIP_ENTRIES && this.bytes + cost + kept.bytes <= MAX_ZIP_BYTES
+    );
   }
 
-  take(name: string, size: number): void {
-    this.bytes += OVERHEAD + 2 * new TextEncoder().encode(name).length + size;
-    this.entries += 1;
+  take(entries: ReadonlyArray<ZipCost>): void {
+    for (const entry of entries) this.bytes += costOf(entry);
+    this.entries += entries.length;
+  }
+
+  /** For an entry that turned out not to be written. */
+  giveBack(entry: ZipCost): void {
+    this.bytes -= costOf(entry);
+    this.entries -= 1;
   }
 }
 

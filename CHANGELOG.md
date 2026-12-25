@@ -4,15 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog
 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/) once the first release is
-tagged.
+[Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-23
+## [1.0.0] - 2026-12-25
 
-Roles for each space and for single people, files as a section of their own, a
-readable version history, two-step sign-in, and agents that can ask one another.
+A new page editor and a new look, roles for each space and for single people, files
+as a section of their own, a readable version history, two-step sign-in, agents
+that can ask one another, and an interface in five languages.
 It also has security fixes: upgrade even if none of the rest is wanted. Back up
 the database first, and read *Upgrading* if the wiki talks to a git server or
 issue tracker of your own.
@@ -228,7 +228,6 @@ issue tracker of your own.
 
 - **MCP answers and tool descriptions are shorter**, so a connected agent has more
   room for the work itself.
-
 - **The page editor is new.** **Insert** holds everything a page can have, by name:
   tables, images, files, links to pages, people, code, callouts, diagrams and
   charts. Buttons for formatting appear beside selected words. A table has buttons
@@ -322,12 +321,12 @@ issue tracker of your own.
   made after all, instead of making another.
 - **A claim on a section covers the sections inside it.** Two agents could hold a
   chapter and a part of that chapter at once. Claiming a section the page does not
-  have answers `404` with the names it has, and a claim follows a section its
-  holder renames.
+  have answers `404` with the names it has. A claim follows a section its holder
+  renames, and ends with a section that is taken out.
 - A person removed from the organization is no longer shown as reading or editing,
   and the page they had open is free at once.
 - The editor keeps its buttons on the screen with letters twice the usual size.
-- Several very heavy pages saved in a row by one person or agent no longer slow the
+- Several very heavy pages saved in a row by one person or their agents no longer slow the
   wiki down for the rest: the next save answers `429` and says how long to wait.
 - Taking over an agent's token leaves it only the spaces and permissions its owner
   still had.
@@ -1258,8 +1257,8 @@ image are published from this tag; earlier commits were development on
   with an explicit partial result instead of silent truncation, and
   recomputation moved to a `POST` requiring `pages:write`.
 
-[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v0.10.0...HEAD
-[0.10.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...v0.10.0
+[Unreleased]: https://github.com/Dodecaidr/clewwiki/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Dodecaidr/clewwiki/compare/v0.6.0...v0.7.0

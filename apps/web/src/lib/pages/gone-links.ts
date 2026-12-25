@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, eq, inArray } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { pages } from '@clewwiki/db';
 
 import { getDatabase } from '../db';
@@ -13,20 +13,21 @@ const ANY_ID = /\/pages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 /**
  * Which links of a text lead to a page that was deleted. A page the reader may
  * not see is not said to be anything: neither that it is there nor that it is
- * gone.
+ * gone. One deleted for good has left nothing to tell whether they could, so
+ * only somebody who sees every space is told of it.
  */
 export async function goneLinks(workspaceId: string, spaceIds: readonly string[] | null, body: string): Promise<GoneLinks | null> {
   const ids = [...new Set([...body.matchAll(ANY_ID)].map((match) => match[1]!.toLowerCase()))];
   if (ids.length === 0) return null;
   const rows = await getDatabase()
-    .select({ id: pages.id, spaceId: pages.spaceId, deletedAt: pages.deletedAt })
+    .select({ id: pages.id, workspaceId: pages.workspaceId, spaceId: pages.spaceId, deletedAt: pages.deletedAt })
     .from(pages)
-    .where(and(eq(pages.workspaceId, workspaceId), inArray(pages.id, ids)));
-  // An id with no row was deleted for good.
-  const gone = new Set(ids);
+    .where(inArray(pages.id, ids));
+  const gone = new Set(spaceIds === null ? ids : []);
   for (const row of rows) {
-    const hidden = spaceIds !== null && !spaceIds.includes(row.spaceId);
-    if (row.deletedAt === null || hidden) gone.delete(row.id);
+    const ours = row.workspaceId === workspaceId && (spaceIds === null || spaceIds.includes(row.spaceId));
+    if (row.deletedAt !== null && ours) gone.add(row.id);
+    else gone.delete(row.id);
   }
   if (gone.size === 0) return null;
   const origin = getAuthBaseUrl().replace(/\/+$/, '');

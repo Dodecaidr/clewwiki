@@ -1805,4 +1805,5 @@ html:has(.editor-bar) {
 }
 :lang(ja) :is(h1, h2, h3, button, .btn) {
   word-break: auto-phrase;
+  overflow-wrap: anywhere;
 }
