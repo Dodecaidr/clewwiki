@@ -12,6 +12,36 @@ import { createEditorExtensions } from '../schema';
 /** The name of the Yjs fragment the editor document lives in. */
 export const COLLAB_FIELD = 'default';
 
+/** The name of the shared map the page's title and properties are drafted in. */
+const FIELDS = 'fields';
+
+export const DRAFT_FIELDS = ['title', 'segment', 'parentId', 'kind', 'summary'] as const;
+export type DraftField = (typeof DRAFT_FIELDS)[number];
+
+/**
+ * A field as it was typed, and what the page had at that moment. Once the page
+ * says something else, published from here or changed elsewhere, the entry is spent.
+ */
+export interface DraftFieldEntry {
+  value: string;
+  was: string;
+}
+
+export function readDraftFields(doc: Y.Doc): Partial<Record<DraftField, DraftFieldEntry>> {
+  const fields: Partial<Record<DraftField, DraftFieldEntry>> = {};
+  const map = doc.getMap(FIELDS);
+  for (const name of DRAFT_FIELDS) {
+    const entry = map.get(name) as Partial<DraftFieldEntry> | undefined;
+    if (typeof entry?.value === 'string' && typeof entry.was === 'string') fields[name] = { value: entry.value, was: entry.was };
+  }
+  return fields;
+}
+
+/** Two people typing in one field: the last value stands, and both see it. */
+export function writeDraftField(doc: Y.Doc, name: DraftField, entry: DraftFieldEntry): void {
+  doc.getMap(FIELDS).set(name, { ...entry });
+}
+
 let cached: Schema | null = null;
 
 /** The editor's schema without its React views: enough to build and check documents. */

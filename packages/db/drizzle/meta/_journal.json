@@ -281,6 +281,13 @@
       "when": 1798074686352,
       "tag": "0039_space_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798156588507,
+      "tag": "0040_discarded_drafts",
+      "breakpoints": true
     }
   ]
 }

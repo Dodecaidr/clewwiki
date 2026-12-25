@@ -383,6 +383,16 @@ describe.skipIf(!probe.reachable)('structured blocks on write', () => {
       expect(live).toHaveLength(0);
     });
 
+    it('leaves a page in its section when only its address was changed in the form', async () => {
+      const parent = (await create({ title: `Form section ${suiteTag}`, body: 'p\n' })).json;
+      const child = (await create({ title: `Form child ${suiteTag}`, body: 'c\n', parent_id: parent.page_id })).json;
+      const fields = { pageId: child.page_id as string, baseContentHash: child.content_hash as string, title: 'ignored', kind: 'human', body: 'c\n' };
+      await expect(actions.updatePageAction({}, form({ ...fields, segment: 'renamed', changed: 'segment' }))).rejects.toThrow(/^redirect:/);
+      const { eq } = await import('drizzle-orm');
+      const [row] = await db.select().from(schema.pages).where(eq(schema.pages.id, child.page_id as string));
+      expect(row).toMatchObject({ parentId: parent.page_id, path: `${parent.path as string}/renamed`, title: child.title });
+    });
+
     it('stores a JSON-encoded body from the editor byte for byte, line endings included', async () => {
       const body = '# Mixed\n\nunix line\r\nwindows line\n\n```chart\n' + JSON.stringify(CHART_EXAMPLES.area) + '\n```';
       const title = `Exact bytes ${suiteTag}`;

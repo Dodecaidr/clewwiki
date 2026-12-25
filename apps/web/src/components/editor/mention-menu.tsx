@@ -54,6 +54,8 @@ export class MentionMenuStore {
 export function createMentionSuggestion(store: MentionMenuStore) {
   return Extension.create({
     name: 'mentionSuggestion',
+    // An open menu has the keys before a table or a list does.
+    priority: 1100,
     addProseMirrorPlugins() {
       const { editor } = this;
       const show = (props: { items: Mentionable[]; range: Range; clientRect?: (() => DOMRect | null) | null }): void => {

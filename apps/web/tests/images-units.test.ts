@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { altFromFileName, isUploadableImage } from '@/components/editor/upload-image';
+import { freeName, isUploadableImage } from '@/components/editor/uploads';
 import { checkImageUploadMutation } from '@/lib/csrf';
 import { detectImageType, imageHref, referencedImageIds } from '@/lib/images/detect';
 
@@ -73,9 +73,13 @@ describe('the editor side of an upload', () => {
     expect(isUploadableImage({ type: 'image/svg+xml' })).toBe(false);
     expect(isUploadableImage({ type: '' })).toBe(false);
   });
+});
 
-  it('makes a description out of a file name, and nothing out of a pasted screenshot', () => {
-    expect(altFromFileName('deploy_pipeline-overview.png')).toBe('deploy pipeline overview');
-    expect(altFromFileName('image.png')).toBe('');
+describe('the name a file is uploaded under', () => {
+  it('is its own while nobody has it, and numbered after that', () => {
+    expect(freeName('report.pdf', ['plan.pdf'])).toBe('report.pdf');
+    expect(freeName('report.pdf', ['Report.PDF'])).toBe('report-2.pdf');
+    expect(freeName('report.pdf', ['report.pdf', 'report-2.pdf'])).toBe('report-3.pdf');
+    expect(freeName('Makefile', ['makefile'])).toBe('Makefile-2');
   });
 });

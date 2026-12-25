@@ -1,5 +1,5 @@
 import { Extension, mergeAttributes, Node } from '@tiptap/core';
-import type { AnyExtension, NodeViewRenderer } from '@tiptap/core';
+import type { AnyExtension, Mark, NodeViewRenderer } from '@tiptap/core';
 import Code from '@tiptap/extension-code';
 import CodeBlock from '@tiptap/extension-code-block';
 import Image from '@tiptap/extension-image';
@@ -8,6 +8,9 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import StarterKit from '@tiptap/starter-kit';
 import { CALLOUT_KINDS } from '@clewwiki/content/callouts';
 import type { CalloutKind } from '@clewwiki/content/callouts';
+import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
+
+import { MarkdownTyping, withStrictEmphasis } from './input-rules';
 
 /**
  * The visual editor's document model.
@@ -30,6 +33,7 @@ export interface EditorViews {
   chartBlock?: NodeViewRenderer;
   rawBlock?: NodeViewRenderer;
   rawInline?: NodeViewRenderer;
+  image?: NodeViewRenderer;
   /** Callout titles shown in the editor, by kind. */
   calloutLabels?: Partial<Record<CalloutKind, string>>;
   /**
@@ -143,6 +147,42 @@ function rawInlineNode(view?: NodeViewRenderer) {
   });
 }
 
+/**
+ * A drawing, a chart or a piece of source is replaced by its own buttons, never
+ * by a letter typed while it happens to be selected: the letter goes under it.
+ */
+const KeepSelectedBlock = Extension.create({
+  name: 'keepSelectedBlock',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleTextInput(view, _from, _to, text) {
+            const { selection, schema, tr } = view.state;
+            if (!(selection instanceof NodeSelection) || !selection.node.isBlock || !selection.node.isAtom) return false;
+            const paragraph = schema.nodes.paragraph;
+            if (!paragraph) return false;
+            tr.insert(selection.to, paragraph.create(null, schema.text(text)));
+            tr.setSelection(TextSelection.create(tr.doc, selection.to + 1 + text.length));
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/** Tab in a list is about the list, even where there is nowhere to move the item. */
+const TabStaysInList = Extension.create({
+  name: 'tabStaysInList',
+  priority: 50,
+  addKeyboardShortcuts() {
+    const inList = () => this.editor.isActive('listItem') || this.editor.isActive('taskItem');
+    return { Tab: inList, 'Shift-Tab': inList };
+  },
+});
+
 /** Only web and relative addresses become images; `data:` and `javascript:` do not. */
 export function isAllowedImageSource(src: string): boolean {
   const value = src.trim();
@@ -153,7 +193,14 @@ export function isAllowedImageSource(src: string): boolean {
 
 export function createEditorExtensions(views: EditorViews = {}): AnyExtension[] {
   return [
-    StarterKit.configure({
+    StarterKit.extend({
+      addExtensions() {
+        return withStrictEmphasis(this.parent?.() ?? []).map((extension) =>
+          // What is typed after a link is about it, not in it.
+          extension.name === 'link' ? (extension as Mark).extend({ inclusive: false }) : extension,
+        );
+      },
+    }).configure({
       // Not Markdown: an underline has nowhere to go in the stored page.
       underline: false,
       // It appends an empty paragraph to every document whose last block is not
@@ -184,9 +231,10 @@ export function createEditorExtensions(views: EditorViews = {}): AnyExtension[] 
         };
       },
     }).configure({ defaultLanguage: null, enableTabIndentation: true }),
-    Table.configure({ resizable: false }),
+    // A wide table is moved inside its own frame, not the page with it.
+    Table.configure({ resizable: false, renderWrapper: true }),
     TableRow,
-    // A Markdown table cell holds one line of inline content.
+    // A Markdown table cell holds inline content; its lines are divided by `<br>`.
     TableHeader.extend({ content: 'paragraph' }),
     TableCell.extend({ content: 'paragraph' }),
     TaskList,
@@ -201,12 +249,16 @@ export function createEditorExtensions(views: EditorViews = {}): AnyExtension[] 
           },
         ];
       },
+      ...(views.image ? { addNodeView: () => views.image as NodeViewRenderer } : {}),
     }),
     calloutNode(views.calloutLabels),
     atomSourceNode({ name: 'mermaidBlock', dataAttribute: 'data-mermaid', view: views.mermaidBlock, withMeta: true }),
     atomSourceNode({ name: 'chartBlock', dataAttribute: 'data-chart', view: views.chartBlock, withMeta: true }),
     atomSourceNode({ name: 'rawBlock', dataAttribute: 'data-raw-block', view: views.rawBlock }),
     rawInlineNode(views.rawInline),
+    MarkdownTyping,
+    KeepSelectedBlock,
+    TabStaysInList,
     Extension.create({
       name: 'listSpread',
       addGlobalAttributes() {

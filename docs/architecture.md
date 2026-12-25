@@ -642,11 +642,18 @@ are sent one request at a time and merged while one is in flight, so a refusal
 stops the queue with the edits still in it.
 
 **A forgotten tab cannot hold a page.** A room renews its claim only while
-somebody has typed in the last five minutes or something is unsaved. Otherwise
-it releases the claim and is `paused`; typing takes the claim back. A claim
+somebody has typed in the last five minutes. Otherwise it stores the draft,
+releases the claim and is `paused`; typing takes the claim back. A draft too
+large to store keeps the claim, because the process is then the only place it
+exists. A claim
 taken afresh starts from the page as it then is, and if that is not the version
 the room was editing, the room is reset — a CRDT of a text that no longer exists
-has nothing to be merged into.
+has nothing to be merged into. What was typed is set aside, and the editor shows
+its writer that text and the new version side by side, place by place.
+
+**A version is written only when a person publishes.** No timer writes one, so
+the history holds what people meant to publish. The draft, with its title,
+address, section and summary, lives in the shared document until then.
 
 **Unsaved text outlives the process.** The merged state is written to
 `page_collab_states`, debounced, with the content hash of the version it was

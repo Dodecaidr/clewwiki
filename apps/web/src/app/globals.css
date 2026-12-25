@@ -32,19 +32,19 @@
   --radius: 0;
 
   /*
-   * Chart series colours: a fixed, ordered categorical palette whose
+   * Chart series colours: the ink, the accent, then a fixed, ordered palette whose
    * neighbours stay apart for colour-blind readers. Light and dark are
    * separate steps of the same eight hues. The chart renderer writes the same
    * values as fallback attributes, so an SVG opened on its own matches.
    */
-  --chart-1: #2a78d6;
-  --chart-2: #eb6834;
-  --chart-3: #1baf7a;
+  --chart-1: #0a0a0a;
+  --chart-2: #d61f0a;
+  --chart-3: #2a78d6;
   --chart-4: #eda100;
   --chart-5: #e87ba4;
   --chart-6: #008300;
   --chart-7: #4a3aa7;
-  --chart-8: #e34948;
+  --chart-8: #1baf7a;
 }
 
 /*
@@ -75,14 +75,14 @@
   --bar: #1e1e1d;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23f5f5f3' stroke-width='2'/%3E%3C/svg%3E");
 
-  --chart-1: #3987e5;
-  --chart-2: #d95926;
-  --chart-3: #199e70;
+  --chart-1: #f5f5f3;
+  --chart-2: #ff6a52;
+  --chart-3: #3987e5;
   --chart-4: #c98500;
   --chart-5: #d55181;
   --chart-6: #008300;
   --chart-7: #9085e9;
-  --chart-8: #e66767;
+  --chart-8: #199e70;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -109,14 +109,14 @@
     --bar: #1e1e1d;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' fill='none' stroke='%23f5f5f3' stroke-width='2'/%3E%3C/svg%3E");
 
-    --chart-1: #3987e5;
-    --chart-2: #d95926;
-    --chart-3: #199e70;
+    --chart-1: #f5f5f3;
+    --chart-2: #ff6a52;
+    --chart-3: #3987e5;
     --chart-4: #c98500;
     --chart-5: #d55181;
     --chart-6: #008300;
     --chart-7: #9085e9;
-    --chart-8: #e66767;
+    --chart-8: #199e70;
   }
 }
 
@@ -427,7 +427,7 @@
   .seg > *:hover {
     color: var(--color-foreground);
   }
-  .seg > :is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true']) {
+  .seg > :is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true'], [aria-checked='true']) {
     color: var(--color-foreground);
     font-weight: 600;
     box-shadow: inset 0 -4px 0 var(--color-foreground);
@@ -819,6 +819,13 @@
   height: auto;
 }
 
+.markdown-body figcaption {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-muted-foreground);
+}
+
 /*
  * Callouts: GitHub alert blockquotes (`> [!NOTE]`), rewritten by the renderer
  * into a `div.callout`. The colour marks the kind on the rule and the title;
@@ -913,7 +920,7 @@
  * Charts: server-rendered SVG. Every mark carries a class, and these rules
  * map the classes onto the theme, so one SVG reads in light and dark.
  */
-.markdown-body .chart-block {
+:is(.markdown-body .chart-block, .chart-block) {
   overflow-x: auto;
 }
 
@@ -986,47 +993,357 @@
 }
 
 /*
- * The visual editor. Its editable area carries `markdown-body`, so what is
- * typed looks the way the page will read; these rules add only what editing
- * needs on top.
+ * The page editor. The bars reach the edges of the column; the text stands
+ * beside the list of its sections, on the thread that runs from the title.
+ */
+.editor-bar {
+  margin: -1.75rem -2.5rem 0 -3.5rem;
+}
+.editor-row {
+  padding-inline: 3.5rem 2.5rem;
+}
+/* The editor inside another form: in line with its fields. */
+.editor-plain .editor-row {
+  padding-inline: 0;
+}
+.editor-plain .visual-editor-body {
+  margin-top: 1.25rem;
+}
+.editor-plain .editor-empty {
+  margin-top: 1.25rem;
+}
+.editor-tool {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  padding-inline: 0.625rem;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.editor-tool:is(:hover, [aria-pressed='true']) {
+  background-color: var(--color-secondary);
+}
+.editor-tool[aria-pressed='true'] {
+  box-shadow: inset 0 -3px 0 var(--color-foreground);
+}
+.editor-tool:focus-visible {
+  /* The bar scrolls sideways and would cut an outline that stands outside. */
+  outline-offset: -2px;
+}
+.editor-tool:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.editor-page {
+  position: relative;
+  padding-top: 1.75rem;
+}
+.editor-page .editor {
+  margin-top: 1.75rem;
+}
+.editor-title textarea:focus-visible {
+  /* The caret is as tall as the title. */
+  outline: none;
+}
+.editor-title {
+  position: relative;
+  margin-top: 0.875rem;
+}
+.editor-title:has(.h1l) {
+  --h: clamp(2.5rem, 8.6cqw, 6.25rem);
+}
+.editor-title:has(.h1m) {
+  --h: clamp(2.25rem, 6cqw, 4.25rem);
+}
+.editor-title:has(.h1s) {
+  --h: clamp(2rem, 4.6cqw, 3.375rem);
+}
+.editor-title::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: -2.625rem;
+  top: calc(var(--h) * 0.5 - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-destructive);
+}
+.editor-frame {
+  position: relative;
+  max-width: 51.5rem;
+}
+.editor-outline {
+  display: none;
+}
+.editor-properties {
+  max-width: 51.5rem;
+  margin-top: 2.75rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--color-foreground);
+}
+.editor-drafts {
+  max-width: 51.5rem;
+  margin-top: 1.5rem;
+  border-block: 1px solid var(--color-foreground);
+}
+.editor-drafts > * + * {
+  border-top: 1px solid var(--color-border);
+}
+/* What an empty page offers lies over its first line, and makes room for itself. */
+.editor-frame:has(> .editor-empty) {
+  display: grid;
+}
+.editor-frame:has(> .editor-empty) > :is(:first-child, .editor-empty) {
+  grid-area: 1 / 1;
+}
+.editor-empty {
+  position: relative;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  /* A click between the offers is a click into the text. */
+  pointer-events: none;
+}
+.editor-empty ul {
+  pointer-events: auto;
+}
+
+@media (width >= 40rem) {
+  /* Room for the handles beside a block. */
+  .editor-frame {
+    margin-left: 2.25rem;
+  }
+}
+@media (width >= 80rem) {
+  .editor-page .editor-grid {
+    display: grid;
+    grid-template-columns: 12.5rem minmax(0, 51.5rem);
+    gap: 2rem;
+  }
+  .editor-page .editor-frame {
+    margin-left: 0;
+  }
+  .editor-page :is(.editor-properties, .editor-compare) {
+    margin-left: 14.5rem;
+  }
+  .editor-page .editor-outline {
+    display: block;
+    position: sticky;
+    top: 8.375rem;
+    align-self: start;
+    max-height: calc(100vh - 10rem);
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .editor-outline li {
+    position: relative;
+    padding-block: 0.5rem;
+  }
+  .editor-outline li::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    left: -2.625rem;
+    top: 0.625rem;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--color-destructive);
+    border-radius: 50%;
+    background: var(--color-background);
+  }
+  .editor-outline li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: calc(-2.625rem + 6px);
+    top: 1rem;
+    bottom: -1rem;
+    width: 2px;
+    background: var(--color-destructive);
+  }
+  .editor-outline button {
+    width: 100%;
+    text-align: left;
+    color: var(--color-muted-foreground);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .editor-outline button:hover {
+    color: var(--color-foreground);
+  }
+  .editor-outline [aria-current] {
+    color: var(--color-foreground);
+    font-weight: 600;
+    box-shadow:
+      -0.625rem 0 0 var(--color-background),
+      -0.75rem 0 0 var(--color-foreground);
+  }
+  /* From the title down to the first section. */
+  .editor-page:has(div:not([hidden]) > .editor-grid .editor-outline li) .editor-title::after {
+    content: '';
+    position: absolute;
+    left: calc(-2.625rem + 6px);
+    top: calc(var(--h) * 0.5);
+    bottom: -2.625rem;
+    width: 2px;
+    background: var(--color-destructive);
+  }
+  /* Unless something stands between them. */
+  .editor-page:has(> .editor-title + :not(:empty)) .editor-title::after {
+    display: none;
+  }
+  .editor-notice {
+    position: relative;
+    margin-left: 14.5rem;
+  }
+  /* The thread goes on past it. */
+  .editor-page:has(div:not([hidden]) > .editor-grid .editor-outline li):not(:has(> .editor-title + :not(:empty))) .editor-notice:not(:empty)::before {
+    content: '';
+    position: absolute;
+    left: calc(-14.5rem - 2.625rem + 6px);
+    top: -1.5rem;
+    bottom: -2.75rem;
+    width: 2px;
+    background: var(--color-destructive);
+  }
+}
+
+/*
+ * The visual editor's own area carries `markdown-body`, so what is typed looks
+ * the way the page will read; these rules add only what editing needs on top.
  */
 .visual-editor-body {
-  min-height: 5rem;
-  padding-block: 0.25rem 1rem;
+  min-height: 12rem;
+  padding-bottom: 2rem;
   outline: none;
 }
-
-.visual-editor-body:focus-visible {
-  outline: none;
-  /* The caret shows where the focus is; the line says which part of the screen has it. */
-  box-shadow: -0.75rem 0 0 -0.625rem var(--color-foreground);
+:is(.visual-editor-body, .editor-preview .markdown-body) {
+  font-size: 1.125rem;
+  line-height: 1.55;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > * + * {
+  margin-top: 1.25rem;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > * + h2 {
+  margin-top: 2.25rem;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > h2 {
+  padding-top: 0.875rem;
+  border-top: 2px solid var(--color-foreground);
+  scroll-margin-top: 9rem;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > :is(p, ul, h1, h3, h4, blockquote, .callout) {
+  max-width: 44rem;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > p:first-child {
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > ol:not([start]:not([start='1'])) {
+  list-style: none;
+  counter-reset: step;
+  padding-left: 0;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > ol:not([start]:not([start='1'])) > li {
+  position: relative;
+  counter-increment: step;
+  margin-top: 0;
+  padding: 0.7rem 0 0.7rem 2rem;
+  border-bottom: 1px solid var(--color-border);
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > ol:not([start]:not([start='1'])) > li:last-child {
+  border-bottom: 0;
+}
+:is(.visual-editor-body, .editor-preview .markdown-body) > ol:not([start]:not([start='1'])) > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  font-weight: 700;
+}
+.visual-editor-body .mentioned {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
+.visual-editor-body .mention-bracket {
+  font-size: 0;
+}
+
+.visual-editor-body a {
+  cursor: text;
+}
+
+.visual-editor-body .hinted::before {
+  content: attr(data-hint);
+  float: left;
+  height: 0;
+  color: var(--color-muted-foreground);
+  pointer-events: none;
+}
+.visual-editor-body ::selection {
+  background-color: color-mix(in oklab, var(--color-foreground) 18%, transparent);
+}
+.visual-editor-body .kept-selection {
+  background-color: color-mix(in oklab, var(--color-foreground) 18%, transparent);
+}
+.visual-editor-body .match {
+  background-color: var(--color-highlight);
+}
+.visual-editor-body .match-now {
+  background-color: var(--color-foreground);
+  color: var(--color-background);
+}
+
+.visual-editor-body .callout {
+  position: relative;
+}
 .visual-editor-body .callout::before {
   content: attr(data-label);
   display: block;
   margin-bottom: 0.25rem;
-  font-size: 0.8rem;
+  padding-left: 1.05rem;
   font-weight: 600;
-  color: var(--color-muted-foreground);
+}
+.visual-editor-body .callout::after {
+  content: '';
+  position: absolute;
+  left: 1rem;
+  top: 1.35rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  background-color: var(--callout-color);
+}
+.visual-editor-body .callout-warning::after {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 
+.visual-editor-body .tableWrapper {
+  overflow-x: auto;
+  /* And the one over a column, here. */
+  padding-top: 1rem;
+  /* The buttons under the table stand here. */
+  margin-bottom: 4.5rem;
+}
 .visual-editor-body table {
   display: table;
   width: 100%;
   table-layout: auto;
+  font-size: 1rem;
 }
-
 .visual-editor-body :is(th, td) {
   position: relative;
-  min-width: 4rem;
+  min-width: 6rem;
   vertical-align: top;
 }
-
+.visual-editor-body :is(th, td) {
+  padding-right: 0.5rem;
+}
+.visual-editor-body :is(th, td) + :is(th, td) {
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--color-border);
+}
 .visual-editor-body :is(th, td) > p {
   margin: 0;
 }
-
 .visual-editor-body .selectedCell::after {
   content: '';
   position: absolute;
@@ -1037,23 +1354,106 @@
 
 .visual-editor-body ul[data-type='taskList'] {
   list-style: none;
-  padding-left: 0.25rem;
+  padding-left: 0;
 }
-
 .visual-editor-body ul[data-type='taskList'] li {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.625rem;
   align-items: flex-start;
 }
-
 .visual-editor-body ul[data-type='taskList'] li > label {
-  margin-top: 0.3rem;
+  margin-top: 0.15rem;
   flex: none;
 }
-
 .visual-editor-body ul[data-type='taskList'] li > div {
   flex: 1;
   min-width: 0;
+}
+
+.editor-image {
+  display: inline-block;
+  max-width: 100%;
+}
+/* What is asked about a chosen picture stands under it, and the text makes room. */
+.editor-image.ProseMirror-selectednode {
+  margin-bottom: var(--image-room, 0);
+}
+.editor-image-caption {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--color-muted-foreground);
+}
+.editor-image-caption:empty {
+  display: none;
+}
+
+@media (width < 40rem) {
+  /* The editor's own bar has the way out; the screen is short enough without two. */
+  body:has(.editor-bar) .site-header {
+    display: none;
+  }
+  .editor-bar {
+    margin: -1rem -1.25rem 0;
+  }
+  .editor-row {
+    padding-inline: 1.25rem;
+  }
+  .editor-page {
+    padding-left: 1.375rem;
+    padding-top: 1rem;
+  }
+  .editor-title:has(.h1l) {
+    --h: clamp(2.125rem, 12.6cqw, 3.125rem);
+  }
+  .editor-title:has(.h1m) {
+    --h: clamp(2rem, 10.4cqw, 2.625rem);
+  }
+  .editor-title::before {
+    left: -1.875rem;
+  }
+  /* The thread begins at the title: what is above it is covered. */
+  .editor-page > :first-child {
+    position: relative;
+    margin-left: -1.375rem;
+    padding-left: 1.375rem;
+    background: var(--color-background);
+  }
+  .editor-title::after {
+    content: '';
+    position: absolute;
+    left: -1.875rem;
+    top: -2rem;
+    width: 14px;
+    height: calc(calc(var(--h) * 0.5 + 1.5rem) + 0.5rem);
+    background: var(--color-background);
+  }
+  .editor-page::before {
+    content: '';
+    position: absolute;
+    left: calc(-0.5rem + 6px);
+    top: 3rem;
+    bottom: 0;
+    width: 2px;
+    background: var(--color-destructive);
+  }
+  .editor-page .visual-editor-body > h2 {
+    position: relative;
+  }
+  .editor-page .visual-editor-body > h2::before {
+    content: '';
+    position: absolute;
+    left: -1.75rem;
+    top: 1.5rem;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--color-destructive);
+    border-radius: 50%;
+    background: var(--color-background);
+  }
+  /* The last line must come out from under the tools. */
+  .screen:has(.visual-editor-body) {
+    padding-bottom: 6rem;
+  }
 }
 
 /* The light outline is for what lies on black in either theme; menus opened from the bar are light again. */
@@ -1102,9 +1502,10 @@
 html:has(.editor-bar) {
   scroll-padding-block: 9rem 1rem;
 }
-
-.visual-editor-body img.ProseMirror-selectednode {
-  outline: 2px solid var(--color-ring);
+@media (width < 40rem) {
+  html:has(.editor-bar) {
+    scroll-padding-block: 5rem 5rem;
+  }
 }
 
 .visual-editor-body hr.ProseMirror-selectednode {

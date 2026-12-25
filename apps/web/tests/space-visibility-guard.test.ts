@@ -87,7 +87,7 @@ describe('interface code and restricted spaces', () => {
       ['app/pages/anchor-actions.ts', 'checkAnchorsAction', /canViewPage/],
       ['app/pages/anchor-actions.ts', 'confirmAnchorAction', /findAnchor/],
       ['app/pages/anchor-actions.ts', 'deleteAnchorAction', /canViewAnchor/],
-      ['app/pages/actions.ts', 'updatePageAction', /canViewPage/],
+      ['app/pages/actions.ts', 'updatePageAction', /findPage/],
       ['app/pages/actions.ts', 'deletePageAction', /findPage/],
       ['app/pages/actions.ts', 'linkPageAction', /canViewPage/],
       ['app/pages/actions.ts', 'movePageAction', /findPage[\s\S]*findSpaceByKey/],

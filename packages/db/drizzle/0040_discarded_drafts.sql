@@ -1,0 +1,1 @@
+ALTER TABLE "page_unsaved_texts" ADD COLUMN "discarded" boolean DEFAULT false NOT NULL;

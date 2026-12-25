@@ -288,9 +288,18 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
 
   async function activeClaims(pageId: string) {
     return db
-      .select({ holderId: schema.claims.holderId, holderLabel: schema.claims.holderLabel })
+      .select({ holderId: schema.claims.holderId, holderLabel: schema.claims.holderLabel, expiresAt: schema.claims.expiresAt })
       .from(schema.claims)
       .where(drizzle.and(drizzle.eq(schema.claims.pageId, pageId), drizzle.isNull(schema.claims.releasedAt)));
+  }
+
+  /** Until the last one out has said how long the page is kept for the draft; returns what is left of it. */
+  async function keptFor(pageId: string): Promise<number> {
+    for (let turn = 0; ; turn += 1) {
+      const left = (await activeClaims(pageId))[0]!.expiresAt.getTime() - Date.now();
+      if (left <= 5 * 60 * 1000 || turn > 50) return left;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   async function revisions(pageId: string) {
@@ -482,7 +491,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       // The session keeps the page: saving is not leaving.
       expect(await activeClaims(id)).toHaveLength(1);
 
-      // Everybody autosaves on the same idle timer; the same text is one revision.
+      // Both pressed the button; the same text is one revision.
       const again = await dana.save('v1 and more\n');
       expect(again.body).toMatchObject({ written: false, version: 2 });
       expect(await revisions(id)).toHaveLength(2);
@@ -493,7 +502,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       expect((await revisions(id))[2]?.authorId).toBe(admin.userId);
     });
 
-    it('gives an autosave to whoever typed last, and names the others', async () => {
+    it('gives a version to whoever published it, and names the others who typed', async () => {
       const id = (await create(editor, 'CLA', 'Typed by two', 'v1\n')).page_id as string;
       const dana = browser(admin, id);
       await dana.join();
@@ -505,13 +514,15 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       await lee.type(7, ' lee');
       await settle(() => dana.text === 'v1 dana lee');
 
-      // Dana's timer fires; the last words are Lee's.
-      expect((await dana.save('v1 dana lee\n', { autosave: true })).body).toMatchObject({ written: true, version: 2 });
+      // A tab from before the upgrade still asks for a save by a timer: nothing is written.
+      expect((await dana.save('v1 dana lee\n', { autosave: true })).status).toBe(400);
+      expect(await revisions(id)).toHaveLength(1);
+      expect((await dana.save('v1 dana lee\n')).body).toMatchObject({ written: true, version: 2 });
       const rows = await db
         .select()
         .from(schema.pageRevisions)
         .where(drizzle.and(drizzle.eq(schema.pageRevisions.pageId, id), drizzle.eq(schema.pageRevisions.version, 2)));
-      expect(rows[0]).toMatchObject({ authorId: editor.userId, origin: 'autosave', contributors: [admin.userId] });
+      expect(rows[0]).toMatchObject({ authorId: admin.userId, origin: 'editor', contributors: [editor.userId] });
 
       // The next save starts from nobody.
       await dana.type(0, '# ');
@@ -674,6 +685,7 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       await settle(() => collabRooms.roomParticipants(id).length === 0);
 
       // The session's claim lapses, and an agent takes the page.
+      await keptFor(id);
       await db
         .update(schema.claims)
         .set({ expiresAt: new Date(Date.now() - 1_000) })
@@ -721,6 +733,241 @@ describe.skipIf(!probe.reachable)('live editing sessions', () => {
       expect(refused.status).toBe(409);
       expect((await dana.next('reset')).data.reason).toBe('page_changed');
       expect((await page(admin, id)).body.body).toBe('rewritten by an agent\n');
+    });
+
+    it('gives the page back with a draft in it, keeps the draft, and sets it aside if an agent wrote', async () => {
+      const id = (await create(editor, 'CLA', 'Forgotten draft', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, ' draft');
+
+      await collabRooms.ageRoomForTests(id, 60 * 1000);
+      expect(await activeClaims(id)).toHaveLength(1);
+      await collabRooms.ageRoomForTests(id, 5 * 60 * 1000);
+      expect((await dana.next('status')).data).toMatchObject({ status: 'paused', held_by: null });
+      expect(await activeClaims(id)).toHaveLength(0);
+      // Time alone publishes nothing: the draft is stored, and readers see version 1.
+      expect(await revisions(id)).toHaveLength(1);
+      const stored = () => db.select().from(schema.pageCollabStates).where(drizzle.eq(schema.pageCollabStates.pageId, id));
+      expect(await stored()).toHaveLength(1);
+
+      // Nobody wrote: whoever comes back goes on with it.
+      expect((await dana.type(7, 's')).status).toBe(200);
+      expect((await dana.next('status')).data.status).toBe('live');
+      await collabRooms.ageRoomForTests(id, 10 * 60 * 1000);
+      await dana.next('status');
+
+      await write(writer, id, { body: 'rewritten by an agent\n' });
+      expect((await dana.post({ kind: 'resume' })).body.status).toBe('paused');
+      expect((await dana.next('reset')).data.reason).toBe('page_changed');
+      expect(await stored()).toHaveLength(0);
+      const [kept] = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, kept!.state);
+      expect(doc.getText('t').toString()).toBe('x drafts');
+      expect((await page(admin, id)).body.body).toBe('rewritten by an agent\n');
+    });
+
+    it('takes what a closing tab sends after its stream has ended', async () => {
+      const id = (await create(editor, 'CLA', 'Last words', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      dana.close();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await dana.type(1, ' last words');
+      await settle(() => collabRooms.roomParticipants(id).length === 0);
+      const lee = browser(editor, id);
+      await lee.join();
+      expect(lee.text).toBe('x last words');
+    });
+
+    it('keeps a page with a draft no longer than five minutes after everybody has left', async () => {
+      const id = (await create(editor, 'CLA', 'Left with a draft', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, ' draft');
+      dana.close();
+      await settle(() => collabRooms.roomParticipants(id).length === 0);
+      const left = await keptFor(id);
+      expect(left).toBeLessThanOrEqual(5 * 60 * 1000);
+      expect(left).toBeGreaterThan(4 * 60 * 1000);
+    });
+
+    it('tells a tab left open who took its page, and that the page has changed', async () => {
+      const id = (await create(editor, 'CLA', 'Left open', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, ' draft');
+      await collabRooms.ageRoomForTests(id, 10 * 60 * 1000);
+      expect((await dana.next('status')).data).toMatchObject({ status: 'paused', held_by: null });
+
+      const lease = await claim(writer, id);
+      await collabRooms.ageRoomForTests(id, 0);
+      expect((await dana.next('status')).data).toMatchObject({ status: 'paused', held_by: 'docs-agent' });
+      await release(writer, lease.claim_id as string);
+      await collabRooms.ageRoomForTests(id, 0);
+      expect((await dana.next('status')).data).toMatchObject({ status: 'paused', held_by: null });
+
+      await write(writer, id, { body: 'rewritten by an agent\n' });
+      await collabRooms.ageRoomForTests(id, 0);
+      const { data } = await dana.next('reset');
+      expect(data.reason).toBe('page_changed');
+      const [kept] = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      expect(kept).toMatchObject({ id: data.text_id, discarded: false });
+    });
+
+    it('publishes the title, section, address, kind and note of the draft with its text', async () => {
+      const parent = (await create(editor, 'CLA', 'Draft parent', 'p\n')).page_id as string;
+      const id = (await create(editor, 'CLA', 'Draft fields', 'v1\n')).page_id as string;
+      const dana = browser(admin, id);
+      const hello = await dana.join();
+      expect(hello!.data.base).toMatchObject({ title: 'Draft fields', segment: 'draft-fields', parent_id: null, kind: 'technical', summary: null });
+      await dana.type(0, 'v1', 'seed');
+      await dana.type(2, '!');
+
+      const fields = { title: 'Renamed', summary: 'In short', page_kind: 'human', parent_id: parent, segment: 'renamed' };
+      expect((await dana.save('v1!\n', { ...fields, note: 'Moved it' })).body).toMatchObject({ written: true, version: 2 });
+      expect((await page(admin, id)).body).toMatchObject({ title: 'Renamed', summary: 'In short', kind: 'human', parent_id: parent, path: '/draft-parent/renamed' });
+      expect((await dana.next('saved')).data).toMatchObject({ title: 'Renamed', segment: 'renamed', parent_id: parent, kind: 'human', summary: 'In short' });
+      const [second] = await db
+        .select({ note: schema.pageRevisions.note })
+        .from(schema.pageRevisions)
+        .where(drizzle.and(drizzle.eq(schema.pageRevisions.pageId, id), drizzle.eq(schema.pageRevisions.version, 2)));
+      expect(second!.note).toBe('Moved it');
+
+      // An address somebody else has is refused, and the draft goes on.
+      await create(editor, 'CLA', 'Taken', 't\n');
+      expect((await dana.save('v1!\n', { parent_id: null, segment: 'taken' })).status).toBe(409);
+      expect(await activeClaims(id)).toHaveLength(1);
+    });
+
+    it('leaves a page in its section when only its address changes', async () => {
+      const parent = (await create(editor, 'CLA', 'Address parent', 'p\n')).page_id as string;
+      const id = (await create(editor, 'CLA', 'Address child', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      expect((await dana.save('x\n', { parent_id: parent })).body.path).toBe('/address-parent/address-child');
+      expect((await dana.save('x\n', { segment: 'elsewhere' })).body).toMatchObject({ path: '/address-parent/elsewhere', parent_id: parent });
+    });
+
+    it('publishes twice at once, one after the other', async () => {
+      const id = (await create(editor, 'CLA', 'At once', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      const lee = browser(editor, id);
+      await lee.join();
+      await dana.type(1, '!');
+      await settle(() => lee.doc.getText('t').toString() === 'x!');
+      const both = await Promise.all([dana.save('x!\n'), lee.save('x!?\n')]);
+      expect(both.map((answer) => answer.status)).toEqual([200, 200]);
+      expect(both.map((answer) => answer.body.version)).toEqual([2, 3]);
+      const again = await dana.save('x!?\n');
+      expect(again.body.written).toBe(false);
+      await dana.next('saved');
+      await dana.next('saved');
+      expect((await dana.next('saved')).data).toMatchObject({ version: 3, unsaved: false });
+    });
+
+    it('goes on with the draft when only the title of the page was changed elsewhere', async () => {
+      const id = (await create(editor, 'CLA', 'Old title', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, '!');
+      await collabRooms.ageRoomForTests(id, 10 * 60 * 1000);
+      await write(writer, id, { title: 'New title' });
+      expect((await dana.post({ kind: 'resume' })).body.status).toBe('live');
+      expect((await dana.next('saved')).data).toMatchObject({ title: 'New title', version: 2, unsaved: true });
+      expect((await dana.save('x!\n')).body).toMatchObject({ title: 'New title', version: 3 });
+    });
+
+    it('lets somebody in while the last person is leaving', async () => {
+      const id = (await create(editor, 'CLA', 'Revolving door', 'x\n')).page_id as string;
+      for (let round = 0; round < 5; round += 1) {
+        const dana = browser(admin, id);
+        await dana.join();
+        if (round === 0) await dana.type(0, 'x', 'seed');
+        await dana.type(1, '!');
+        const lee = browser(editor, id);
+        const joining = lee.join();
+        // The moment the room lets go of its last person, not the second it waits before.
+        void collabRooms.leaveRoom(id, dana.clientId);
+        await joining;
+        await settle(() => collabRooms.roomParticipants(id).length === 1);
+        expect((await lee.type(1, '?')).status).toBe(200);
+        await collabRooms.leaveRoom(id, lee.clientId);
+        await settle(() => collabRooms.roomParticipants(id).length === 0);
+      }
+    });
+
+    it('opens a page of the greatest length', async () => {
+      const id = (await create(editor, 'CLA', 'Long page', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      expect((await dana.type(0, 'x'.repeat(5_000_000), 'seed')).status).toBe(200);
+      expect((await dana.type(0, 'y')).status).toBe(200);
+    });
+
+    it('keeps a set-aside draft in which only the summary was changed', async () => {
+      const { buildInitialState, writeDraftField } = await import('@/components/editor/collab/initial-state');
+      const { listUnsavedTexts } = await import('@/lib/collab/unsaved');
+      const id = (await create(editor, 'CLA', 'Summary only', 'x\n')).page_id as string;
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, buildInitialState('x\n'));
+      writeDraftField(doc, 'summary', { value: 'In short', was: '' });
+      writeDraftField(doc, 'title', { value: 'Summary only', was: 'Before' });
+      await db.insert(schema.pageUnsavedTexts).values({ pageId: id, workspaceId, baseVersion: 1, state: Y.encodeStateAsUpdate(doc), typedAt: new Date() });
+      const page = (await db.select().from(schema.pages).where(drizzle.eq(schema.pages.id, id)))[0]!;
+      expect(await listUnsavedTexts(page)).toMatchObject([{ after: 'x\n', fields: { summary: 'In short' } }]);
+      expect(await listUnsavedTexts(page)).toHaveLength(1);
+    });
+
+    it('puts a draft away when its only writer says so, and keeps the text', async () => {
+      const id = (await create(editor, 'CLA', 'Dropped draft', 'x\n')).page_id as string;
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, ' draft');
+      const lee = browser(editor, id);
+      await lee.join();
+
+      const refused = await dana.post({ kind: 'discard' });
+      expect(refused).toMatchObject({ status: 409, body: { error: { details: { reason: 'not_alone' } } } });
+      lee.close();
+      await settle(() => collabRooms.roomParticipants(id).length === 1);
+
+      const dropped = await dana.post({ kind: 'discard' });
+      expect(dropped.status).toBe(200);
+      expect((await dana.next('reset')).data).toEqual({ reason: 'discarded', text_id: dropped.body.text_id });
+      expect(await activeClaims(id)).toHaveLength(0);
+      expect(await revisions(id)).toHaveLength(1);
+      const [kept] = await db.select().from(schema.pageUnsavedTexts).where(drizzle.eq(schema.pageUnsavedTexts.pageId, id));
+      expect(kept).toMatchObject({ id: dropped.body.text_id, discarded: true });
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, kept!.state);
+      expect(doc.getText('t').toString()).toBe('x draft');
+    });
+
+    it('says when the draft of a page was typed, until the page is published', async () => {
+      const { draftTypedAt } = await import('@/lib/collab/unsaved');
+      const id = (await create(editor, 'CLA', 'Has a draft', 'x\n')).page_id as string;
+      const row = async () => (await db.select().from(schema.pages).where(drizzle.eq(schema.pages.id, id)))[0]!;
+      expect(await draftTypedAt(await row())).toBeNull();
+      const dana = browser(admin, id);
+      await dana.join();
+      await dana.type(0, 'x', 'seed');
+      await dana.type(1, '!');
+      await collabRooms.ageRoomForTests(id, 10 * 60 * 1000);
+      expect(await draftTypedAt(await row())).toBeInstanceOf(Date);
+      await dana.type(2, '!');
+      expect((await dana.save('x!!\n')).body.written).toBe(true);
+      expect(await draftTypedAt(await row())).toBeNull();
     });
 
     it('is paused from the start when an agent holds the page, and says who', async () => {

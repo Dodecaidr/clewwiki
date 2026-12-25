@@ -36,7 +36,7 @@ issue tracker of your own.
   `CLEWWIKI_VERSION`, change it, or `docker compose pull` fetches the old version
   again. The steps are in
   [Upgrading](https://github.com/Dodecaidr/clewwiki/blob/main/docs/deploy.md#upgrading).
-- **Fifteen more migrations.** `0025_search_languages` rebuilds the search index and
+- **Sixteen more migrations.** `0025_search_languages` rebuilds the search index and
   locks the pages table while it does; `0026_revision_details` adds empty columns
   to the version history; `0027_places` adds the trash, the archive, the order of
   pages and files that belong to a space; `0028_people` lets mentions belong to
@@ -48,8 +48,9 @@ issue tracker of your own.
   and fills it from the files there are; `0035_kept_texts` adds tables for the
   history of skills, unsaved text and the names of people who left;
   `0036_page_links` adds an index over the text of pages, `0037_page_confirmed`
-  two columns, `0038_mail_digests` a table for the daily message, and
-  `0039_space_webhooks` one for the addresses spaces report to.
+  two columns, `0038_mail_digests` a table for the daily message,
+  `0039_space_webhooks` one for the addresses spaces report to, and
+  `0040_discarded_drafts` a column for drafts that were deleted.
 - **Mail starts going out once a day** where `SMTP_HOST` is set: a message to
   people with unread mentions, answers or decisions. `MAIL_DIGEST_HOUR=off` keeps
   mail to password links only.
@@ -213,15 +214,33 @@ issue tracker of your own.
 - **MCP answers and tool descriptions are shorter**, so a connected agent has more
   room for the work itself.
 
+- **The page editor is new.** **Insert** holds everything a page can have, by name:
+  tables, images, files, links to pages, people, code, callouts, diagrams and
+  charts. Buttons for formatting appear beside selected words. A table has buttons
+  at its edges for rows and columns. An image takes a description and a caption.
+  A block can be moved with the menu or the keys, duplicated, or turned into
+  another kind. There is find and
+  replace, and on a phone the tools stand above the keyboard.
+- **What you type is a draft until you press Publish.** The editor no longer writes
+  a version after a minute of quiet: the draft stays on the server, readers see the
+  published version, and the page says that there is a draft. The title, address,
+  section and summary are part of the draft. A field beside **Publish** takes a
+  note about what changed, and the history shows it.
+- **If somebody else changed the page while you were editing**, the editor shows
+  both texts side by side, and you choose what to keep in each place that differs.
+- **A session nobody types in gives the page back after five minutes**, also when it
+  holds a draft, so that agents can write the page.
+- **An empty page offers templates**: a how-to, a decision, meeting notes and an
+  incident review.
+- **For scripts:** a live session's `save` message takes `page_kind`, `parent_id`,
+  `segment` and `note`, and there is a new message, `discard`. `autosave: true` is
+  refused.
 - **The interface is redrawn**, in light and dark: large headings, straight lines,
   and red kept for the page you are on and what needs a decision. On a phone the
   tree, the menus and the tables fit the screen.
 - **A page shows who changed each part of it.** Every section has the name and
   time of its last change beside it, and a mark on the line along the page: a
   ring for a person, a square for an agent.
-- **The editor's toolbar is one line**, with lists, tables and rarer blocks in
-  menus. Closing with unsaved text says what will happen to that text, and offers
-  to save it, keep the draft or go on editing.
 - Questions before deleting, releasing or replacing are asked in the page instead
   of in a browser window, and name what will be affected.
 - The kinds of a page are called *For people* and *For agents* in the interface.
@@ -237,10 +256,6 @@ issue tracker of your own.
   your agents touched last, your spaces, and recent changes. An administrator of
   a new organization sees the first steps. The list of REST endpoints moved to
   the **Guide**.
-- **The page editor starts with the title and the text.** The bar with **Save**
-  stays on screen, `Ctrl S` or `⌘S` saves, and the summary and the address are
-  folded below. **Cancel** is now **Close**, because text saved automatically
-  stays; a link leads to the version from before.
 - A new page takes its kind from the page above it. With no page above, it is for
   people.
 - **Agent tokens** are issued as *Read only*, *Read and write*, or right by right,
@@ -288,8 +303,9 @@ issue tracker of your own.
 - **The backup script stops** when the web container does not answer. It used to
   finish without the files.
 - `clewwiki instance-admin` gives the server to another person, or takes it away.
-- Text typed in the editor and not saved is no longer deleted when the page
-  changes underneath it. It is shown above the editor, to copy from or delete.
+- Text typed in the editor and not published is no longer deleted when the page
+  changes underneath it. It is shown above the editor, to compare with the page,
+  bring back or delete.
 - Saving a page no longer puts back the title, address or summary that somebody
   else changed while it was open.
 - What a removed member wrote keeps their name.

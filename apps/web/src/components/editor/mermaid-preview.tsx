@@ -3,7 +3,7 @@
 import { checkMermaidSource } from '@clewwiki/content/mermaid';
 import { useEffect, useId, useState } from 'react';
 
-import { isDarkNow } from '@/lib/view/prefs';
+import { mermaidConfig } from '@/lib/mermaid-look';
 
 /**
  * A Mermaid diagram drawn live in the editor.
@@ -43,13 +43,7 @@ export function MermaidPreview({ source, labels }: { source: string; labels: Mer
       void (async () => {
         try {
           const { default: mermaid } = await import('mermaid');
-          const prefersDark = isDarkNow();
-          mermaid.initialize({
-            startOnLoad: false,
-            securityLevel: 'strict',
-            theme: prefersDark ? 'dark' : 'default',
-            fontFamily: 'inherit',
-          });
+          mermaid.initialize(mermaidConfig());
           await mermaid.parse(source);
           renderCount += 1;
           const { svg } = await mermaid.render(`mermaid-preview-${id}-${renderCount}`, source);

@@ -1460,6 +1460,8 @@ export const pageUnsavedTexts = pgTable(
     baseVersion: integer('base_version').notNull(),
     state: bytea('state').notNull(),
     typedAt: timestamp('typed_at', { withTimezone: true }).notNull(),
+    /** Deleted by whoever wrote it, rather than left behind by another version. */
+    discarded: boolean('discarded').notNull().default(false),
   },
   (table) => [
     index('page_unsaved_texts_page_idx').on(table.pageId, table.typedAt),

@@ -1,31 +1,43 @@
 'use client';
 
 import Link from 'next/link';
-import { unstable_rethrow } from 'next/navigation';
-import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { unstable_rethrow, useRouter } from 'next/navigation';
+import { startTransition, useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import { useFormatter, useTranslations } from 'next-intl';
+import type { BlockIssue } from '@clewwiki/content/blocks';
 
 import { createPageAction, renderPreviewAction, updatePageAction } from './actions';
 import type { PageFormState } from './actions';
+import { PlaceLine } from './place-line';
+import { TakesBackContext } from './return-text';
+import type { TakesBack } from './return-text';
+import { deleteUnsavedTextAction } from './unsaved-actions';
 import { useEditLease } from './use-edit-lease';
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import { titleSize } from '@/components/page-head';
 import { Mark } from '@/components/who';
+import { Icon } from '@/components/icons';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, Input } from '@/components/ui/field';
 import { BodyEditor } from '@/components/editor/body-editor';
 import type { BodyEditorHandle, BodySession } from '@/components/editor/body-editor';
+import { CompareView } from '@/components/editor/compare-view';
+import type { DraftField } from '@/components/editor/collab/initial-state';
+import type { SavedFields } from '@/components/editor/collab/provider';
 import { useLiveSession } from '@/components/editor/collab/use-session';
+import type { DraftFields } from '@/components/editor/collab/use-session';
+import { EditorDialog } from '@/components/editor/editor-dialog';
 import { LeaveDialog } from '@/components/editor/leave-dialog';
+import { MenuLine, MenuRow } from '@/components/editor/menu-row';
+import { NoticesProvider, useNotices } from '@/components/editor/notices';
+import { useNarrow, useWide } from '@/components/editor/use-narrow';
 import { useUnsavedChangesGuard } from '@/components/editor/use-unsaved-changes';
 import { dropDraft, saveDraft } from '@/lib/pages/drafts';
 import { randomId } from '@/lib/random-id';
-import { lastSegment, slugifySegment } from '@/lib/pages/paths';
+import { slugifySegment } from '@/lib/pages/paths';
 import { generateSegment } from '@/lib/pages/slug';
-import { spaceHref, spacePageHref, spacePageMoveHref, spacePageVersionHref } from '@/lib/spaces/urls';
+import { spacePageHref, spacePageMoveHref } from '@/lib/spaces/urls';
 import { formatDateTime } from '@/lib/utils';
 
 export interface PageFormParent {
@@ -46,7 +58,6 @@ export interface PageFormProps {
   initial: {
     pageId?: string;
     baseContentHash?: string;
-    /** The version being edited, to come back to. */
     version?: number;
     title: string;
     /** The page's current last path segment when editing; empty when creating. */
@@ -60,19 +71,38 @@ export interface PageFormProps {
   /** What the reader should know before writing, drawn above the title. */
   notice?: ReactNode;
   /** Where the browser keeps a new page while it is being written. */
-  draft?: { id: string; storageKey: string };
+  draft?: { id: string; storageKey: string; savedAt?: number };
 }
 
 const initialState: PageFormState = {};
 
-/** Room in the bar for the note about the change; without it the note sits under the text. */
-const WIDE = '(min-width: 64rem)';
-const isWide = (): boolean => window.matchMedia(WIDE).matches;
-function watchWide(changed: () => void): () => void {
-  const query = window.matchMedia(WIDE);
-  query.addEventListener('change', changed);
-  return () => query.removeEventListener('change', changed);
+/** The page as it was last published, by anybody. */
+interface Published extends Record<DraftField, string> {
+  body: string;
+  version: number;
+  contentHash: string;
 }
+
+type FieldValues = Partial<Record<DraftField, string>>;
+
+/** A text that is not in the page's draft any more, and has yet to be put back or dropped. */
+interface Mine {
+  markdown: string;
+  /** The title and the properties that were changed in it. */
+  fields: FieldValues;
+  base: string;
+  textId: string | null;
+  /** Opened by hand, over a text that is all right as it is: there is a way back. */
+  asked?: boolean;
+}
+
+/** One to be put back over a page that says `over`; over anything else, the two are compared. */
+interface Return extends Mine {
+  over: string;
+}
+
+const NO_FIELDS: DraftFields = {};
+const noFields = { subscribe: () => () => undefined, getSnapshot: () => NO_FIELDS };
 
 /**
  * The path a page will get, as the server will build it: the parent's path, then
@@ -82,12 +112,7 @@ function watchWide(changed: () => void): () => void {
  * `null` when there is nothing to show yet. A taken generated path is numbered
  * by the server, which the preview does not try to predict.
  */
-function previewPath(
-  parents: PageFormParent[],
-  parentId: string,
-  segment: string,
-  fallback: string,
-): string | 'invalid' | null {
+function previewPath(parents: PageFormParent[], parentId: string, segment: string, fallback: string): string | 'invalid' | null {
   const parent = parents.find((candidate) => candidate.id === parentId);
   let last: string;
   if (segment.trim() !== '') {
@@ -100,6 +125,36 @@ function previewPath(
   return `${parent ? parent.path : ''}/${last}`;
 }
 
+/** What a refused save means for the form, from the answer of the API. */
+function problemOf(status: number, answer: unknown): PageFormState {
+  const error = (answer as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
+  if (!error || status >= 500) return { error: 'generic' };
+  const issues = error.details?.block_issues;
+  return {
+    error: error.details?.reason === 'paused' || error.details?.reason === 'claim_ended' ? 'claim_lost' : (error.code ?? 'generic'),
+    message: error.message,
+    ...(Array.isArray(issues) ? { blockIssues: issues as BlockIssue[] } : {}),
+    ...(error.details?.reason === 'path_taken' || typeof error.details?.path === 'string' ? { taken: true } : {}),
+  };
+}
+
+function download(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${name}.md`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export function PageForm(props: PageFormProps) {
+  return (
+    <NoticesProvider>
+      <PageEditor {...props} />
+    </NoticesProvider>
+  );
+}
+
 /**
  * The page editor.
  *
@@ -107,18 +162,26 @@ function previewPath(
  * way: the stored form is what agents read and what exports carry, so the
  * visual editor is a view onto it rather than a second format. A page opened
  * and saved without edits is handed back byte for byte.
+ *
+ * Nothing written here is seen by readers until somebody publishes it. Until
+ * then a page that exists has a draft on the server, shared by whoever edits
+ * it, and a new page has one in this browser.
  */
-export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHref, notice, draft }: PageFormProps) {
+function PageEditor({ mode, spaceKey, spaceName, parents, initial, cancelHref, notice, draft }: PageFormProps) {
   const t = useTranslations('editor');
   const tc = useTranslations('common');
-  const ts = useTranslations('spaces');
   const format = useFormatter();
+  const router = useRouter();
+  const notices = useNotices();
+  const narrow = useNarrow();
+  const wide = useWide();
 
   const action = mode === 'create' ? createPageAction : updatePageAction;
   const draftRef = useRef(draft);
   /** The id a new page is to have: the same however many times this form is sent. */
   const newId = useRef<string | null>(null);
-  const [state, formAction, pending] = useActionState(async (previous: PageFormState, data: FormData): Promise<PageFormState> => {
+  const created = useRef(false);
+  const [state, formAction, submitting] = useActionState(async (previous: PageFormState, data: FormData): Promise<PageFormState> => {
     if (mode === 'create') data.set('newId', (newId.current ??= randomId()));
     try {
       return await action(previous, data);
@@ -127,6 +190,7 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
       // is the copy in the browser no longer needed.
       const kept = draftRef.current;
       if (kept && String((error as { digest?: unknown } | null)?.digest).startsWith('NEXT_REDIRECT')) {
+        created.current = true;
         dropDraft(window.localStorage, kept.storageKey, kept.id);
       }
       unstable_rethrow(error);
@@ -137,575 +201,785 @@ export function PageForm({ mode, spaceKey, spaceName, parents, initial, cancelHr
     }
   }, initialState);
 
-  // Editing a page means holding it. The lease is taken when this form mounts
-  // and returned when it goes away, so two people cannot both be told they are
-  // editing the same page.
-  //
-  // A page the visual editor can keep byte for byte is edited in a live session
-  // instead: the session holds one lease for everybody in it, so several people
-  // can be in the page at once and still contend with agents as one writer. The
-  // exclusive lease remains for the pages that cannot — they are edited as
-  // Markdown, by one person, as before.
+  // Editing a page means holding it. A page the visual editor can keep byte for
+  // byte is edited in a live session, which holds one lease for everybody in it,
+  // so several people can be in the page at once and still contend with agents
+  // as one writer. The exclusive lease remains for the pages that cannot: they
+  // are edited as Markdown, by one person.
   const live = useLiveSession(mode === 'edit' ? initial.pageId : undefined, initial.body);
   const solo = mode === 'edit' && live.mode === 'solo';
-  const shared = mode === 'edit' && live.mode === 'session';
+  const shared = mode === 'edit' && !solo;
   const lease = useEditLease(solo ? initial.pageId : undefined);
-  const snapshot = live.snapshot;
-  const sessionReady =
-    shared &&
-    snapshot !== null &&
-    snapshot.ready &&
-    live.provider !== null &&
-    live.parsed !== null &&
-    live.applyMarkdown !== null &&
-    live.markdown !== null;
-  const sessionLive = sessionReady && snapshot.status === 'live';
-  const blocked = solo
-    ? lease.status === 'conflict' || lease.status === 'lost'
-    : mode === 'edit' && !sessionLive;
-  const bodySession: BodySession | undefined =
-    sessionReady && live.provider && live.parsed && live.applyMarkdown && live.markdown
-      ? {
-          provider: live.provider,
-          parsed: live.parsed,
-          editable: sessionLive,
-          alone: live.alone,
-          applyMarkdown: live.applyMarkdown,
-          markdown: live.markdown,
-        }
+  const { snapshot, provider } = live;
+  const ready = live.mode === 'session' && snapshot !== null && snapshot.ready && provider !== null && live.parsed !== null;
+  const status = shared ? (snapshot?.status ?? 'connecting') : 'live';
+  // Written without a connection, the text waits in this tab and goes when there is one.
+  const writable = shared ? ready && (status === 'live' || status === 'offline') : lease.status !== 'conflict' && lease.status !== 'lost';
+  const others = (snapshot?.participants ?? []).filter((entry) => entry.client_id !== provider?.clientId);
+  const session: BodySession | undefined =
+    ready && live.parsed && live.applyMarkdown && live.markdown
+      ? { provider, parsed: live.parsed, editable: writable, alone: live.alone, applyMarkdown: live.applyMarkdown, markdown: live.markdown }
       : undefined;
-  const others = (snapshot?.participants ?? []).filter(
-    (entry) => entry.client_id !== live.provider?.clientId,
-  );
+
+  const [published, setPublished] = useState<Published>({
+    title: initial.title,
+    segment: initial.segment,
+    parentId: initial.parentId,
+    kind: initial.kind,
+    summary: initial.summary,
+    body: initial.body,
+    version: initial.version ?? 0,
+    contentHash: initial.baseContentHash ?? '',
+  });
+  const base = snapshot?.base;
+  if (base && (base.contentHash !== published.contentHash || base.version !== published.version)) setPublished(base);
+
+  // The title and the properties: in a session they are part of the shared
+  // draft, elsewhere they are this form's.
+  const [own, setOwn] = useState<FieldValues>({});
+  const store = (shared && live.fields) || noFields;
+  const typed = useSyncExternalStore(store.subscribe, store.getSnapshot, () => NO_FIELDS);
+  const changedTo = (name: DraftField): string | undefined => {
+    const entry = typed[name];
+    const value = shared ? (entry?.was === published[name] ? entry.value : undefined) : own[name];
+    return value === published[name] ? undefined : value;
+  };
+  const valueOf = (name: DraftField): string => changedTo(name) ?? published[name];
+  const write = (name: DraftField, value: string) => {
+    if (!shared) setOwn((before) => ({ ...before, [name]: value }));
+    else live.fields?.write(name, { value, was: published[name] });
+  };
+  const title = valueOf('title');
+  const segment = valueOf('segment');
+  const parentId = valueOf('parentId');
+  const kind = valueOf('kind') as 'technical' | 'human';
+  const summary = valueOf('summary');
+  const changed = (['title', 'segment', 'parentId', 'kind', 'summary'] as const).filter((name) => changedTo(name) !== undefined);
+
+  /** The changed fields of the draft, by themselves: what has been published since is not among them. */
+  const changedFields = (): FieldValues => Object.fromEntries(changed.map((name) => [name, valueOf(name)]));
 
   const [body, setBody] = useState(initial.body);
-  const [title, setTitle] = useState(initial.title);
-  const [parentId, setParentId] = useState(initial.parentId);
-  const [segment, setSegment] = useState(initial.segment);
   // An edit with the segment cleared keeps the page's current segment, which is
   // what the server does too; a new page falls back to its title.
   const generatedSegment = title.trim() === '' ? '' : generateSegment(title);
-  const resultingPath = previewPath(
-    parents,
-    parentId,
-    segment,
-    mode === 'edit' ? initial.segment : generatedSegment,
-  );
+  const resultingPath = previewPath(parents, parentId, segment, mode === 'edit' ? published.segment : generatedSegment);
   // Fixed when the form opens: a title that changed size while being typed would jump.
   const [titleClass] = useState(() => titleSize(initial.title || 'x'.repeat(24)));
   const bodyEditor = useRef<BodyEditorHandle | null>(null);
-  const [kind, setKind] = useState(initial.kind);
   const kindChosen = useRef(false);
   const [note, setNote] = useState('');
-  const wide = useSyncExternalStore(watchWide, isWide, () => true);
-  const saveButton = useRef<HTMLButtonElement>(null);
+  const [uploading, setUploading] = useState(0);
+  /** Typed as Markdown a moment ago, and not in the draft yet. */
+  const [unshared, setUnshared] = useState(false);
+  const titleField = useRef<HTMLTextAreaElement>(null);
   const problems = useRef<HTMLDivElement>(null);
-  const [summary, setSummary] = useState(initial.summary);
-  const summaryChanged = summary !== initial.summary;
-  // The title as last saved by anybody. A session is told when somebody renames
-  // the page, and a title this person has not touched follows.
-  const [savedTitle, setSavedTitle] = useState(initial.title);
-  const sessionTitle = snapshot?.base?.title;
-  if (sessionTitle !== undefined && sessionTitle !== savedTitle) {
-    setSavedTitle(sessionTitle);
-    if (title === savedTitle) setTitle(sessionTitle);
-  }
-  const formRef = useRef<HTMLFormElement>(null);
-  const vectorRef = useRef<HTMLInputElement>(null);
-  const lastEditAt = useRef(0);
-
-  // Text typed into a session is saved for its author after a minute of quiet,
-  // so that closing the tab costs a minute of work at most. Everybody's browser
-  // would do it at the same moment, so only the first in the list does; a save
-  // that changes nothing writes nothing, should two of them do it anyway.
-  useEffect(() => {
-    const provider = live.provider;
-    if (!sessionLive || !provider) return;
-    const timer = setInterval(() => {
-      const state = provider.state;
-      const first = [...state.participants].sort((a, b) => a.client_id.localeCompare(b.client_id))[0];
-      if (!state.unsaved || first?.client_id !== provider.clientId) return;
-      if (Date.now() - lastEditAt.current < 60_000) return;
-      const markdown = bodyEditor.current?.flush();
-      if (markdown !== undefined) void provider.save(markdown, { autosave: true });
-    }, 15_000);
-    return () => clearInterval(timer);
-  }, [sessionLive, live.provider]);
-
-  const dirty =
-    (shared ? (snapshot?.unsaved ?? false) : body !== initial.body) ||
-    title !== savedTitle ||
-    segment !== initial.segment ||
-    parentId !== initial.parentId ||
-    kind !== initial.kind ||
-    summaryChanged;
-  // What was typed in a session outlives the tab; the fields around it do not.
-  const onlyText = shared && title === savedTitle && segment === initial.segment && kind === initial.kind && !summaryChanged;
-  const changed = [
-    title !== savedTitle && 'title',
-    segment !== initial.segment && 'segment',
-    parentId !== initial.parentId && 'parent',
-    kind !== initial.kind && 'kind',
-    summaryChanged && 'summary',
-  ].filter(Boolean);
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  const [moreSlot, setMoreSlot] = useState<HTMLElement | null>(null);
+  const [asking, setAsking] = useState<'upload' | 'together' | 'note' | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
-  // Once a session is over, the server has its text and shows it when the page is loaded again.
-  const handedOver = onlyText && parentId === initial.parentId && snapshot?.status === 'reset';
-  useUnsavedChangesGuard(dirty && !pending && !handedOver, setLeaving);
+  const [sending, setSending] = useState(false);
+  const [answer, setAnswer] = useState<PageFormState>(initialState);
+  const [mine, setMine] = useState<Mine | null>(null);
+  const [savedAt, setSavedAt] = useState<number | 'noRoom' | null>(draft?.savedAt ?? null);
+  const [untitled, setUntitled] = useState(false);
 
-  // A new page is kept in the browser as it is written, until it has been created.
+  const dirty = (shared ? (snapshot?.unsaved ?? false) || unshared : body !== published.body) || changed.length > 0;
+  const pending = submitting || sending;
+  const problem = shared ? answer : state;
+  const comparing = mine !== null && ready;
+  // The server has the text of a session; a new page is in this browser.
+  const kept = shared ? ((snapshot?.sent ?? true) && !unshared) || snapshot?.status === 'reset' : draft !== undefined && savedAt !== 'noRoom';
+  useUnsavedChangesGuard(dirty && !pending, setLeaving, kept);
+
+  /* ------------------------------ a new page ------------------------------ */
+
+  // It is kept in the browser as it is written, until it has been created.
   const written = useRef(false);
-  const keepDraft = useEffectEvent(() => {
-    if (!draft || pending || (!dirty && !written.current)) return;
+  const keepDraft = useEffectEvent((text: string = body) => {
+    if (!draft || pending || created.current || (!dirty && text === published.body && !written.current)) return;
     written.current = true;
-    saveDraft(window.localStorage, draft.storageKey, {
-      id: draft.id,
-      savedAt: Date.now(),
-      title,
-      segment,
-      parentId,
-      kind,
-      summary,
-      body,
-    });
+    const saved = saveDraft(window.localStorage, draft.storageKey, { id: draft.id, savedAt: Date.now(), title, segment, parentId, kind, summary, body: text });
+    setSavedAt(saved ? Date.now() : 'noRoom');
   });
   useEffect(() => {
-    const timer = setTimeout(keepDraft, 500);
+    const timer = setTimeout(() => keepDraft(), 500);
     return () => clearTimeout(timer);
   }, [title, segment, parentId, kind, summary, body]);
   useEffect(() => {
     if (!draft) return;
-    const leaving = () => {
-      bodyEditor.current?.flush();
-      keepDraft();
+    // What the editor has now, which this form may not have been told yet.
+    const gone = () => keepDraft(bodyEditor.current?.flush());
+    window.addEventListener('pagehide', gone);
+    return () => {
+      window.removeEventListener('pagehide', gone);
+      gone();
     };
-    window.addEventListener('pagehide', leaving);
-    return () => window.removeEventListener('pagehide', leaving);
     // The draft is named once, when the form opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Ctrl/Cmd+S. In a session the text is saved and the editor stays open; with
-  // anything else to save it is the same as pressing the button.
-  const saveNow = useEffectEvent(() => {
-    const button = saveButton.current;
-    if (!button || button.disabled) return;
-    const provider = live.provider;
-    const markdown = onlyText && note === '' && sessionLive && provider ? bodyEditor.current?.flush() : undefined;
-    if (markdown === undefined || !provider) {
-      button.click();
+  /* ------------------------------ publishing ------------------------------ */
+
+  const saveText = { label: t('downloadText'), run: () => download(segment || 'page', bodyEditor.current?.flush() ?? body) };
+
+  /** Publishes the draft with this text; `chosen` are fields put into it just now. */
+  const send = async (markdown: string, then?: string, chosen: FieldValues = {}): Promise<boolean> => {
+    if (!provider || pending) return false;
+    setSending(true);
+    const typedNote = note.trim();
+    const next: FieldValues = { ...changedFields(), ...chosen };
+    const fields: SavedFields = {
+      ...(next.title?.trim() ? { title: next.title.trim() } : {}),
+      ...(next.summary === undefined ? {} : { summary: next.summary.trim() || null }),
+      ...(next.segment?.trim() ? { segment: next.segment.trim() } : {}),
+      ...(next.parentId === undefined ? {} : { parent_id: next.parentId || null }),
+      ...(next.kind === undefined ? {} : { page_kind: next.kind as 'technical' | 'human' }),
+      ...(typedNote === '' ? {} : { note: typedNote }),
+    };
+    const response = await provider.save(markdown, fields);
+    const said: unknown = await response?.json().catch(() => null);
+    setSending(false);
+    if (!response?.ok) {
+      const refused = response ? problemOf(response.status, said) : { error: 'offline' };
+      // Another text on the page ends the session, and the two are compared: `onEnded`.
+      setAnswer(refused);
+      if (!response) notices.show({ id: 'publish', bad: true, stays: true, text: t('noticeKeptHere'), actions: [saveText] });
+      return false;
+    }
+    setAnswer(initialState);
+    setNote('');
+    if (then !== undefined) {
+      router.push(then);
+      return true;
+    }
+    const { version } = said as { version: number };
+    notices.show({ id: 'publish', text: t('noticePublished', { version }), actions: [{ label: t('noticeOpen'), run: () => router.push(cancelHref) }] });
+    // The tree beside the page shows its title.
+    router.refresh();
+    // There is nothing to publish now, and a button that is off cannot keep the focus.
+    if (!narrow) setTimeout(() => (document.activeElement === document.body ? bodyEditor.current?.focus() : undefined));
+    return true;
+  };
+
+  /** A new page, or one edited alone: sent by hand, as the page around it has forms of its own. */
+  const submit = (markdown: string) => {
+    const data = new FormData();
+    if (mode === 'create') data.set('spaceKey', spaceKey);
+    else {
+      data.set('pageId', initial.pageId ?? '');
+      data.set('baseContentHash', published.contentHash);
+      // Empty when the browser could not take a lease; the action takes one of its own then.
+      data.set('claimId', lease.claimId ?? '');
+      data.set('changed', changed.map((name) => (name === 'parentId' ? 'parent' : name)).join(' '));
+    }
+    for (const name of ['title', 'segment', 'parentId', 'kind', 'summary'] as const) data.set(name, valueOf(name));
+    data.set('note', note);
+    // As JSON: a form would turn the page's line endings into its own.
+    data.set('body', JSON.stringify(markdown));
+    data.set('bodyEncoding', 'json');
+    startTransition(() => formAction(data));
+  };
+
+  /** Where to go once it is published, when somebody was on the way out. */
+  const after = useRef<string | undefined>(undefined);
+  const publish = (sure = false) => {
+    if (pending || !writable) return;
+    if (title.trim() === '') {
+      setUntitled(true);
+      titleField.current?.focus();
       return;
     }
-    // Refused: the button's way shows the reason.
-    void provider.save(markdown).then((response) => {
-      if (!response?.ok) button.click();
-    });
+    if (!sure && uploading > 0) return setAsking('upload');
+    if (!sure && others.length > 0) return setAsking('together');
+    // The visual editor reports changes after a short pause; what is published
+    // must be what is on screen, so it is read out now.
+    const markdown = bodyEditor.current?.flush() ?? body;
+    if (shared) void send(markdown, after.current);
+    else submit(markdown);
+    after.current = undefined;
+  };
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.code !== 'KeyS') return;
+    event.preventDefault();
+    if (!event.repeat && !comparing && !document.querySelector('dialog[open]') && (dirty || mode === 'create')) publish();
   });
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.code !== 'KeyS') return;
-      event.preventDefault();
-      if (!event.repeat && !document.querySelector('dialog[open]')) saveNow();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    const listener = (event: KeyboardEvent) => onKey(event);
+    document.addEventListener('keydown', listener);
+    return () => document.removeEventListener('keydown', listener);
   }, []);
 
-  // The save button stays on screen while its answer may be far above.
+  // The button stays on screen while its answer may be far above.
   useEffect(() => {
-    if (state.error) problems.current?.scrollIntoView({ block: 'center' });
-  }, [state]);
+    if (problem.error) problems.current?.scrollIntoView({ block: 'center' });
+  }, [problem]);
 
-  const savedMeanwhile =
-    shared && initial.version !== undefined && snapshot?.base != null && snapshot.base.contentHash !== initial.baseContentHash;
-  const paused = shared && (snapshot?.status === 'paused' || snapshot?.status === 'reset');
-  const offline = shared && snapshot?.status === 'offline';
-  const status = pending
-    ? tc('loading')
-    : offline
-      ? t('statusOffline')
-      : paused
-        ? t('statusPaused')
-        : dirty
-          ? t('statusUnsaved')
-          : savedMeanwhile && snapshot?.lastSavedBy
-            ? t('sessionSavedBy', { name: snapshot.lastSavedBy })
-            : mode === 'edit'
-              ? t('statusClean')
-              : t('newTitle');
+  /* ------------------------------ the draft ------------------------------- */
+
+  /** Text to put back into the page as soon as it can be written in again. */
+  const [returning, setReturning] = useState<Return | null>(null);
+  const putBack = (fields: FieldValues) => {
+    for (const [name, value] of Object.entries(fields)) write(name as DraftField, value);
+  };
+  const bringBack = ({ over, ...back }: Return) => {
+    setReturning(null);
+    if (live.markdown && live.markdown.getSnapshot() !== over) {
+      // Somebody has written there since: theirs is not to be replaced unseen.
+      setMine(back);
+      return;
+    }
+    bodyEditor.current?.replace(back.markdown);
+    putBack(back.fields);
+    if (back.textId && initial.pageId) void forget(initial.pageId, back.textId);
+  };
+  const discard = async (then?: string) => {
+    if (!provider) return;
+    const markdown = bodyEditor.current?.flush() ?? body;
+    const fields = changedFields();
+    const dropped = await provider.discard();
+    if (!dropped) {
+      notices.show({ id: 'draft', bad: true, text: t('noticeNotDiscarded') });
+      return;
+    }
+    // Whoever was on the way out goes; the draft waits above the editor.
+    if (then !== undefined) {
+      router.push(then);
+      return;
+    }
+    notices.show({
+      id: 'draft',
+      stays: true,
+      text: t('noticeDiscarded'),
+      actions: [
+        {
+          label: t('draftReturn'),
+          run: () => setReturning({ markdown, fields, base: published.body, textId: dropped.textId, over: published.body }),
+        },
+      ],
+    });
+  };
+
+  /** For a text that was set aside earlier: it goes back over the page it was typed on, and beside any other. */
+  const takesBack: TakesBack = {
+    over: ready && writable ? (dirty ? (live.markdown?.getSnapshot() ?? published.body) : published.body) : null,
+    take: (text) => {
+      const back: Mine = { markdown: text.after, fields: text.fields, base: text.before, textId: text.id };
+      if (!dirty && text.before === published.body) setReturning({ ...back, over: published.body });
+      else setMine({ ...back, asked: true });
+    },
+  };
+
+  // The session is over: its page has another text now, or its draft is gone.
+  const ended = snapshot?.status === 'reset' ? snapshot.ended : null;
+  const onEnded = useEffectEvent(() => {
+    setAnswer(initialState);
+    if (ended?.reason !== 'discarded' && dirty) {
+      const markdown = live.markdown?.getSnapshot() ?? body;
+      if (markdown !== published.body || changed.length > 0) setMine({ markdown, fields: changedFields(), base: published.body, textId: ended?.textId ?? null });
+    }
+    live.rejoin();
+  });
+  const over = shared && snapshot?.status === 'reset';
+  useEffect(() => {
+    if (!over) return;
+    const timer = setTimeout(() => onEnded(), 0);
+    return () => clearTimeout(timer);
+  }, [over]);
+
+  // Nobody typed for a while and the page went back to the agents: whoever
+  // comes back to the text takes it again.
+  const idle = shared && status === 'paused' && snapshot?.heldBy === null;
+  const wake = useEffectEvent(() => void provider?.resume());
+  useEffect(() => {
+    if (!idle) return;
+    const back = () => wake();
+    document.addEventListener('pointerdown', back);
+    document.addEventListener('keydown', back);
+    return () => {
+      document.removeEventListener('pointerdown', back);
+      document.removeEventListener('keydown', back);
+    };
+  }, [idle]);
+
+  const heldBy = shared && status === 'paused' ? (snapshot?.heldBy ?? null) : null;
+  const offline = shared && status === 'offline';
+  const refusedHere = shared && (snapshot?.refused ?? false);
+  const tell = useEffectEvent(() => {
+    if (heldBy !== null) {
+      notices.show({ id: 'session', stays: true, text: t('noticeHeld', { name: heldBy }), actions: [{ label: t('noticeCheck'), run: () => void provider?.resume() }] });
+    } else if (refusedHere) {
+      notices.show({ id: 'session', bad: true, stays: true, text: t('noticeRefused'), actions: [saveText] });
+    } else if (offline && dirty) {
+      notices.show({ id: 'session', stays: true, text: t('noticeOffline'), actions: [saveText] });
+    } else notices.drop('session');
+  });
+  useEffect(() => {
+    // A connection that drops for a moment is not news.
+    const timer = setTimeout(tell, offline ? 2_000 : 0);
+    return () => clearTimeout(timer);
+  }, [heldBy, offline, refusedHere, dirty]);
+
+  /* ------------------------------- drawing -------------------------------- */
+
+  const { version } = published;
+  // Somebody else published the draft everybody here was writing.
+  const byOther = snapshot?.lastSavedById && snapshot.participants.find((entry) => entry.client_id === provider?.clientId)?.user_id !== snapshot.lastSavedById ? snapshot.lastSavedBy : null;
+  const tellPublished = useEffectEvent(() => {
+    if (version > (initial.version ?? 0) && byOther) {
+      notices.show({ id: 'publish', text: t('noticePublishedBy', { name: byOther, version }), actions: [{ label: t('noticeOpen'), run: () => router.push(cancelHref) }] });
+    }
+  });
+  useEffect(() => tellPublished(), [version]);
+  const says = ((): { long: string; short: string } => {
+    if (pending) return { long: t('statusPublishing'), short: t('statusPublishing') };
+    if (comparing) return { long: t('statusComparing', { version }), short: t('statusNewer', { version }) };
+    if (shared && !snapshot) return { long: t('sessionJoining'), short: t('sessionJoining') };
+    if (answer.error === 'offline' || state.error === 'offline') return { long: t(mode === 'create' ? 'statusNotCreated' : 'statusNotPublished'), short: t('statusOfflineShort') };
+    if (offline) return { long: t(dirty ? 'statusOffline' : 'statusOfflineClean'), short: t('statusOfflineShort') };
+    if (shared && status === 'paused') return { long: t(idle ? 'statusIdle' : 'statusPaused', { version }), short: t('statusPausedShort') };
+    if (mode === 'create') {
+      if (savedAt === 'noRoom') return { long: t('statusNoRoom'), short: t('statusNoRoomShort') };
+      if (savedAt === null) return { long: t('statusNew'), short: t('statusNewShort') };
+      return { long: t('statusBrowser', { time: format.dateTime(savedAt, { hour: 'numeric', minute: '2-digit' }) }), short: t('statusDraftShort') };
+    }
+    if (solo) return dirty ? { long: t('statusSolo'), short: t('statusSoloShort') } : { long: t('statusClean', { version }), short: t('statusCleanShort') };
+    if (!ready) return { long: t('sessionJoining'), short: t('sessionJoining') };
+    if (!dirty) return { long: t('statusClean', { version }), short: t('statusCleanShort') };
+    if (!snapshot?.sent || unshared) return { long: t('statusSaving'), short: t('statusDraftShort') };
+    return { long: t('statusDraft', { version }), short: t('statusDraftShort') };
+  })();
   const withWhom = format.list(others.map((entry) => entry.name));
-  const leaveText = draft
-    ? t('leaveDraft')
-    : !shared
-      ? t('leaveLost')
-      : !onlyText
-        ? t('leaveFields')
-        : others.length > 0
-          ? t('leaveWith', { names: withWhom, count: others.length })
-          : t('leaveAlone');
-  const noteInput = (
-    <Input
-      id="note"
-      name="note"
-      value={note}
-      onChange={(event) => setNote(event.target.value)}
-      maxLength={300}
-      autoComplete="off"
-      aria-label={wide ? t('changeNote') : undefined}
-      placeholder={wide ? t('changeNote') : undefined}
-      title={t('changeNoteHint')}
-      className={wide ? 'min-h-10 w-70 min-w-0 shrink text-sm' : undefined}
-    />
-  );
-  const kindField = (
-    <fieldset>
-      <legend className="mb-2 text-sm font-semibold">{t('kind')}</legend>
-      <div className="options">
-        {(['human', 'technical'] as const).map((value) => (
-          <label key={value} className="option">
-            <input
-              type="radio"
-              name="kind"
-              value={value}
-              checked={kind === value}
-              onChange={() => {
-                kindChosen.current = true;
-                setKind(value);
-              }}
-            />
-            <span className="option-name">{t(value === 'human' ? 'kindHuman' : 'kindTechnical')}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
+  const together = others.length > 0 ? t('sessionWith', { names: withWhom, count: others.length }) : null;
+  const retry = problem.error === 'offline';
+  const mainLabel = pending ? tc('loading') : retry ? t('retry') : mode === 'create' ? t(narrow ? 'createShort' : 'create') : t('publish');
   const above = parents.find((parent) => parent.id === parentId);
-  // The way to the page: every page its address goes through.
-  const crumbs = [
-    { label: spaceName, href: spaceHref(spaceKey) },
-    ...(above ? parents.filter((parent) => parent.id === above.id || above.path.startsWith(`${parent.path}/`)) : []).map((parent) => ({
-      label: parent.title,
-      href: spacePageHref(spaceKey, parent.id),
-    })),
-  ];
+  const sameTitle = (value: string) => value.trim().toLocaleLowerCase();
+  const namesake = mode === 'create' && title.trim() !== '' ? parents.find((parent) => sameTitle(parent.title) === sameTitle(title)) : undefined;
+  const occupant = problem.taken ? parents.find((parent) => parent.path === resultingPath) : undefined;
+  const leaveText = draft ? t('leaveDraft') : !shared ? t('leaveLost') : others.length > 0 ? t('leaveWith', { names: withWhom, count: others.length }) : t('leaveAlone', { version });
+
+  const segmentField = (label: string, hint?: string) => (
+    <Field label={label} htmlFor="segment" hint={hint}>
+      <Input
+        id="segment"
+        value={segment}
+        readOnly={!writable}
+        onChange={(event) => write('segment', event.target.value)}
+        maxLength={80}
+        placeholder={generatedSegment || 'auth'}
+        autoComplete="off"
+        className="font-mono"
+      />
+    </Field>
+  );
+  const addressIn = problem.taken ? 'problem' : 'properties';
+  const inform = (tone: 'error' | 'info', text: ReactNode) => <Alert tone={tone}>{text}</Alert>;
+  const readOnlyLink = (
+    <Link href={cancelHref} className="tlink">
+      {t('claimReadOnly')}
+    </Link>
+  );
 
   return (
-    <div>
+    <div className="page-editor">
       <LeaveDialog
         href={leaving}
         text={leaveText}
-        keeps={Boolean(draft) || (shared && onlyText)}
-        saveLabel={mode === 'create' ? t('create') : undefined}
-        onSave={blocked ? undefined : () => saveButton.current?.click()}
+        keeps={draft !== undefined || shared}
+        together={shared && others.length > 0}
+        saveLabel={mode === 'create' ? t('create') : t('publish')}
+        onSave={
+          writable
+            ? () => {
+                after.current = leaving ?? undefined;
+                publish();
+              }
+            : undefined
+        }
+        onDiscard={shared && writable && status === 'live' ? () => void discard(leaving ?? undefined) : undefined}
         onStay={() => setLeaving(null)}
       />
-      <form
-        ref={formRef}
-        action={formAction}
-        className="grid grid-cols-1 gap-6 [--editor-bar:3.875rem] max-sm:gap-5"
-      >
-        {mode === 'create' ? <input type="hidden" name="spaceKey" value={spaceKey} /> : null}
-        {initial.pageId ? <input type="hidden" name="pageId" value={initial.pageId} /> : null}
-        {initial.baseContentHash ? (
-          <input type="hidden" name="baseContentHash" value={initial.baseContentHash} />
-        ) : null}
-        {/* Carries the lease into the save. Empty when the browser could not
-            take one, in which case the action takes one of its own. */}
-        {solo ? <input type="hidden" name="claimId" value={lease.claimId ?? ''} /> : null}
-        {mode === 'edit' ? <input type="hidden" name="changed" value={changed.join(' ')} /> : null}
-        {/* A save from inside a session names the browser's connection to it and
-            the document the body was read from; both are filled in as it is sent. */}
-        {shared ? <input type="hidden" name="collabClient" value={live.provider?.clientId ?? ''} /> : null}
-        {shared ? <input ref={vectorRef} type="hidden" name="collabStateVector" defaultValue="" /> : null}
-
-        <div className="editor-bar sticky top-0 z-30 -mt-7 -mr-10 -ml-14 flex min-h-15.5 items-center gap-x-4 gap-y-2 border-b-2 border-foreground bg-background py-2 pr-10 pl-14 text-sm max-sm:-mx-5 max-sm:-mt-4 max-sm:flex-wrap max-sm:px-5">
-          <p role="status" className="flex min-w-0 shrink-0 max-sm:shrink items-center gap-2">
-            {dirty || offline || paused ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground" /> : null}
-            <span className="truncate" title={status}>
-              {status}
-            </span>
-          </p>
-          {others.length > 0 ? (
-            <div className="flex min-w-0 items-center gap-2 text-muted-foreground" title={withWhom}>
-              {others.slice(0, 3).map((entry) => (
-                // The ring is the colour of this person's cursor in the text.
-                <span key={entry.client_id} className="rounded-full" style={{ boxShadow: `0 0 0 2px ${entry.colour}` }}>
-                  <Mark type="user" name={entry.name} />
-                </span>
-              ))}
-              <span className="truncate max-xl:sr-only">
-                {t(paused ? 'sessionWaiting' : 'sessionWith', { names: withWhom, count: others.length })}
-              </span>
-            </div>
-          ) : null}
-          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full max-sm:*:flex-1">
-            {wide && mode === 'edit' ? noteInput : null}
-            <Link href={cancelHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              {t('close')}
-            </Link>
+      {asking === 'upload' || asking === 'together' ? (
+        <EditorDialog open onClose={() => setAsking(null)} title={asking === 'upload' ? t('publishUploadTitle', { count: uploading }) : t('publishTogetherTitle', { names: withWhom })}>
+          <p>{t(asking === 'upload' ? 'publishUploadText' : 'publishTogetherText')}</p>
+          <div className="flex flex-wrap gap-2 pt-5 pb-6 max-sm:grid">
             <Button
-              ref={saveButton}
-              type="submit"
-              size="sm"
-              title={t('saveShortcut')}
-              disabled={pending || blocked}
-              onClick={(event) => {
-                // The visual editor reports changes after a short pause; the
-                // save must carry what is on screen, so it is read out now.
-                flushSync(() => {
-                  bodyEditor.current?.flush();
-                });
-                const provider = live.provider;
-                if (!shared || !provider) return;
-                // In a session the server has to have every edit the body was
-                // read from before it is told the body is saved, and sending them
-                // takes a moment: the form is submitted once they have gone.
-                event.preventDefault();
-                void provider.drain().then((sent) => {
-                  // The form says there is no connection; nothing is lost by waiting.
-                  if (!sent) return;
-                  if (vectorRef.current) vectorRef.current.value = provider.stateVector();
-                  formRef.current?.requestSubmit();
-                });
+              onClick={() => {
+                setAsking(null);
+                publish(true);
               }}
             >
-              {pending ? tc('loading') : mode === 'create' ? t('createShort') : t('saveShort')}
+              {t(asking === 'upload' ? 'publishWithout' : 'publishAll')}
+            </Button>
+            <Button variant="outline" onClick={() => setAsking(null)}>
+              {t('leaveStay')}
             </Button>
           </div>
-        </div>
+        </EditorDialog>
+      ) : null}
+      {asking === 'note' ? (
+        <EditorDialog
+          open
+          onClose={() => setAsking(null)}
+          title={t('changeNoteTitle')}
+          footer={
+            <Button size="sm" onClick={() => setAsking(null)}>
+              {t('changeNoteDone')}
+            </Button>
+          }
+        >
+          <Field label={t('changeNote')} htmlFor="note-dialog" hint={t('changeNoteHint')}>
+            <Input id="note-dialog" value={note} maxLength={300} autoComplete="off" autoFocus onChange={(event) => setNote(event.target.value)} />
+          </Field>
+        </EditorDialog>
+      ) : null}
 
-        <div className="grid gap-4">
-          <Breadcrumbs label={ts('breadcrumbLabel')} items={crumbs} />
-          <TitleField
-            value={title}
-            size={titleClass}
-            label={t('title')}
-            // A new page starts with its name; an edit starts wherever the reader was.
-            autoFocus={mode === 'create'}
-            onChange={setTitle}
-          />
-        </div>
-
-        <div ref={problems} className="grid gap-3 empty:hidden">
-          {notice}
-          {state.error === 'forbidden' ? <Alert tone="error">{t('errorForbidden')}</Alert> : null}
-          {state.error === 'conflict' ? (
-            <Alert tone="error">{state.message ?? t('errorConflict')}</Alert>
-          ) : null}
-          {state.error === 'offline' ? <Alert tone="error">{t('errorOffline')}</Alert> : null}
-          {state.error === 'stale_base' ? <Alert tone="error">{t('errorStaleBase')}</Alert> : null}
-          {state.error === 'validation' && !state.blockIssues ? (
-            <Alert tone="error">{state.message ?? t('errorValidation')}</Alert>
-          ) : null}
-          {state.error === 'validation' && state.blockIssues ? (
-            <Alert tone="error">{t('errorBlocks')}</Alert>
-          ) : null}
-          {state.error === 'not_found' ? <Alert tone="error">{t('errorNotFound')}</Alert> : null}
-          {state.error === 'claim_lost' && lease.status !== 'lost' ? <Alert tone="error">{t(solo ? 'claimLostSolo' : 'claimLost')}</Alert> : null}
-          {state.error === 'generic' ? <Alert tone="error">{t('errorGeneric')}</Alert> : null}
-          {solo && lease.status === 'acquiring' ? (
-            <Alert>{t('claimAcquiring')}</Alert>
-          ) : null}
-          {solo && lease.status === 'conflict' ? (
-            <Alert tone="error">
-              {t('claimHeldByOther', {
-                name: lease.heldBy ?? t('claimSomeoneElse'),
-                since: formatDateTime(format, lease.heldSince) ?? '—',
-              })}{' '}
-              <Link href={cancelHref} className="tlink">
-                {t('claimReadOnly')}
+        <div className="editor-bar sticky top-0 z-30 border-b-2 border-foreground bg-background">
+          <div className="editor-row flex min-h-14 items-center gap-4 text-sm max-sm:min-h-14.5 max-sm:gap-2">
+            {narrow ? (
+              <Link href={cancelHref} aria-label={t('closeEditor')} className="-ml-3 grid size-11 shrink-0 place-items-center">
+                <Icon name="close" className="size-5" />
               </Link>
-            </Alert>
-          ) : null}
-          {solo && lease.status === 'lost' ? (
-            <Alert tone="error">{t('claimLostSolo')}</Alert>
-          ) : null}
-          {solo && lease.status === 'error' ? (
-            <Alert tone="error">{t('claimError')}</Alert>
-          ) : null}
-          {mode === 'edit' && (live.mode === 'checking' || (shared && !sessionReady && snapshot?.status !== 'reset')) ? (
-            <Alert>{t('sessionJoining')}</Alert>
-          ) : null}
-          {sessionReady && snapshot.status === 'paused' ? (
-            <Alert tone={snapshot.heldBy ? 'error' : 'info'}>
-              <span className="flex flex-wrap items-center gap-3">
-                <span>
-                  {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}
-                </span>
-                <Button type="button" size="sm" variant="outline" onClick={() => void live.provider?.resume()}>
-                  {t('sessionResume')}
-                </Button>
+            ) : null}
+            <p role="status" className="flex min-w-0 items-center gap-2">
+              {dirty || offline ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground" /> : null}
+              <span className="truncate" title={says.long}>
+                {narrow ? says.short : says.long}
               </span>
-            </Alert>
-          ) : null}
-          {shared && snapshot?.status === 'paused' && !snapshot.ready ? (
-            <Alert tone="error">
-              {snapshot.heldBy ? t('sessionPausedHeld', { name: snapshot.heldBy }) : t('sessionPausedIdle')}{' '}
-              <Link href={cancelHref} className="tlink">
-                {t('claimReadOnly')}
-              </Link>
-            </Alert>
-          ) : null}
-          {shared && snapshot?.status === 'offline' ? <Alert tone="error">{t('sessionOffline')}</Alert> : null}
-          {shared && snapshot?.status === 'reset' ? (
-            <Alert tone="error">
-              {t('sessionReset')}{' '}
-              <a href="" className="tlink">
-                {t('sessionReload')}
-              </a>
-            </Alert>
-          ) : null}
-          {savedMeanwhile && initial.pageId && initial.version !== undefined ? (
-            <Alert>
-              {t('sessionSavedMeanwhile')}{' '}
-              <Link href={spacePageVersionHref(spaceKey, initial.pageId, initial.version)} className="tlink">
-                {t('sessionBefore')}
-              </Link>
-            </Alert>
-          ) : null}
+            </p>
+            {together ? (
+              <div className="flex min-w-0 shrink-[999] items-center gap-2 text-muted-foreground" title={together}>
+                {others.slice(0, 3).map((entry) => (
+                  // The ring is the colour of this person's cursor in the text.
+                  <span key={entry.client_id} className="rounded-full" style={{ boxShadow: `0 0 0 2px ${entry.colour}` }}>
+                    <Mark type="user" name={entry.name} />
+                  </span>
+                ))}
+                <span className="truncate max-xl:sr-only">{together}</span>
+              </div>
+            ) : null}
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {wide && mode === 'edit' && !comparing ? (
+                <input
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  maxLength={300}
+                  autoComplete="off"
+                  aria-label={t('changeNote')}
+                  placeholder={t('changeNote')}
+                  title={t('changeNoteHint')}
+                  className="min-h-10 w-45 border-b border-foreground bg-transparent placeholder:text-muted-foreground"
+                />
+              ) : null}
+              <div ref={setMoreSlot} className="contents" />
+              {narrow ? null : (
+                <Link href={cancelHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  {t('close')}
+                </Link>
+              )}
+              {comparing ? null : (
+                <Button
+                  size="sm"
+                  title={t('saveShortcut')}
+                  className="max-sm:min-h-11"
+                  disabled={pending || !writable || (mode === 'edit' && !dirty) || (offline && !retry)}
+                  onClick={() => publish()}
+                >
+                  {mainLabel}
+                </Button>
+              )}
+            </div>
+          </div>
+          <div ref={setToolsSlot} hidden={comparing} className="border-border sm:border-t" />
         </div>
 
-        {mode === 'create' ? (
-          <div className="grid items-start gap-x-8 gap-y-5 xl:grid-cols-2">
-            <Field label={t('where')} htmlFor="parentId">
-              <Select
-                id="parentId"
-                name="parentId"
-                value={parentId}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setParentId(next);
-                  // A page is usually written for the same readers as the one above it.
-                  const above = parents.find((parent) => parent.id === next);
-                  if (above && !kindChosen.current) setKind(above.kind);
-                }}
-              >
-                <option value="">{t('parentNone')}</option>
-                {parents.map((parent) => (
-                  <option key={parent.id} value={parent.id}>
-                    {/* Indented by depth, so the picker reads as the tree it is. */}
-                    {`${'\u00a0\u00a0'.repeat(parent.depth)}${parent.title} (${lastSegment(parent.path)})`}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {kindField}
+        {/* What is typed while a page is being created would go nowhere: the form is on its way out. */}
+        <div className="editor-page" inert={submitting}>
+          <PlaceLine
+            spaceKey={spaceKey}
+            spaceName={spaceName}
+            parents={parents}
+            parentId={parentId}
+            published={mode === 'edit'}
+            moveHref={initial.pageId ? spacePageMoveHref(spaceKey, initial.pageId) : undefined}
+            locked={!writable}
+            onChange={(next) => {
+              write('parentId', next);
+              // A page is usually written for the same readers as the one above it.
+              const chosen = parents.find((parent) => parent.id === next);
+              if (mode === 'create' && chosen && !kindChosen.current) write('kind', chosen.kind);
+            }}
+          />
+          <div className="editor-title">
+            <TitleField
+              fieldRef={titleField}
+              value={title}
+              size={titleClass}
+              label={t('title')}
+              readOnly={!writable || comparing}
+              // A new page starts with its name; an edit starts wherever the reader was.
+              autoFocus={mode === 'create'}
+              problem={untitled && title.trim() === '' ? t('titleNeeded') : null}
+              onChange={(next) => {
+                setUntitled(false);
+                write('title', next);
+              }}
+            />
           </div>
-        ) : (
-          <input type="hidden" name="parentId" value={initial.parentId} />
-        )}
+          {namesake ? (
+            <p className="mt-2 text-sm">
+              {t.rich('titleExists', {
+                title: namesake.title,
+                link: (chunks) => (
+                  <a href={spacePageHref(spaceKey, namesake.id)} target="_blank" rel="noopener" className="tlink">
+                    {chunks}
+                  </a>
+                ),
+              })}
+            </p>
+          ) : null}
 
-        <div className="grid gap-2">
-          {mode === 'edit' && !solo && !bodySession ? (
+          <div ref={problems} className="mt-6 grid max-w-[44rem] gap-3 empty:hidden">
+            {problem.taken ? (
+              <div role="alert" className="grid gap-3 border-2 border-destructive p-4">
+                <p className="font-semibold">
+                  {t.rich('errorTaken', {
+                    page: occupant?.title ?? resultingPath ?? '',
+                    place: above?.title ?? spaceName,
+                    link: (chunks) =>
+                      occupant ? (
+                        <a href={spacePageHref(spaceKey, occupant.id)} target="_blank" rel="noopener" className="tlink">
+                          {chunks}
+                        </a>
+                      ) : (
+                        chunks
+                      ),
+                  })}
+                </p>
+                {segmentField(t('otherAddress'))}
+                <div>
+                  <Button size="sm" disabled={pending || !writable} onClick={() => publish()}>
+                    {t(mode === 'create' ? 'createHere' : 'publishHere')}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {problem.error === 'forbidden' ? inform('error', t('errorForbidden')) : null}
+            {problem.error === 'conflict' && !problem.taken ? inform('error', t('errorConflict')) : null}
+            {problem.error === 'offline' ? inform('error', t(mode === 'create' ? 'errorOfflineNew' : 'errorOffline')) : null}
+            {problem.error === 'stale_base' && !over && !comparing ? inform('error', t('errorStaleBase')) : null}
+            {problem.error === 'validation' ? inform('error', problem.blockIssues ? t('errorBlocks') : (problem.message ?? t('errorValidation'))) : null}
+            {problem.error === 'not_found' ? inform('error', t('errorNotFound')) : null}
+            {problem.error === 'claim_lost' && lease.status !== 'lost' ? inform('error', t(solo ? 'claimLostSolo' : 'claimLost')) : null}
+            {problem.error === 'generic' || problem.error === 'rate_limited' ? inform('error', t('errorGeneric')) : null}
+            {solo && lease.status === 'acquiring' ? inform('info', t('claimAcquiring')) : null}
+            {solo && lease.status === 'conflict'
+              ? inform(
+                  'error',
+                  <>
+                    {t('claimHeldByOther', { name: lease.heldBy ?? t('claimSomeoneElse'), since: formatDateTime(format, lease.heldSince) ?? '—' })} {readOnlyLink}
+                  </>,
+                )
+              : null}
+            {solo && lease.status === 'lost' ? inform('error', t('claimLostSolo')) : null}
+            {solo && lease.status === 'error' ? inform('error', t('claimError')) : null}
+            {shared && status === 'paused' && !ready
+              ? inform(
+                  'error',
+                  <>
+                    {heldBy ? t('noticeHeldBefore', { name: heldBy }) : t('sessionJoining')} {readOnlyLink}
+                  </>,
+                )
+              : null}
+          </div>
+          {comparing || !notice ? null : (
+            <div className="editor-notice mt-6 max-w-[44rem] empty:hidden">
+              <TakesBackContext value={takesBack}>{notice}</TakesBackContext>
+            </div>
+          )}
+
+          {comparing ? (
+            <CompareView
+              base={mine.base}
+              mine={mine.markdown}
+              store={live.markdown!}
+              fields={(Object.entries(mine.fields) as [DraftField, string][]).flatMap(([name, value]) => (value === valueOf(name) ? [] : [{ name, mine: value, theirs: valueOf(name) }]))}
+              sections={parents}
+              version={version}
+              // Somebody has begun a new draft over that version, and it is their text now.
+              drafted={snapshot?.unsaved ?? false}
+              busy={pending || !writable}
+              onBack={mine.asked ? () => setMine(null) : undefined}
+              onEdit={(markdown, fields, over) => {
+                setReturning({ ...mine, markdown, fields, over });
+                setMine(null);
+              }}
+              onPublish={(markdown, fields) => {
+                live.applyMarkdown?.(markdown);
+                putBack(fields);
+                void send(markdown, undefined, fields).then((sent) => {
+                  if (sent && mine.textId && initial.pageId) void forget(initial.pageId, mine.textId);
+                  // Not published, it goes on as a draft, with the reason above it.
+                  setMine((now) => (now === mine ? null : now));
+                });
+              }}
+            />
+          ) : shared && !session ? (
             // Nothing to type into until the session says what the page is: an
             // editor opened on the form's copy would be editing a different
             // document from everybody else's.
-            <p className="border-y border-border py-4 text-muted-foreground">
-              {t('loadingEditor')}
-            </p>
+            <p className="py-6 text-muted-foreground">{t('loadingEditor')}</p>
           ) : (
-            <BodyEditor
-              name="body"
-              initialBody={bodySession && snapshot?.base ? snapshot.base.body : initial.body}
-              serverIssues={state.blockIssues ?? []}
-              onBodyChange={(next) => {
-                lastEditAt.current = Date.now();
-                setBody(next);
-              }}
-              handleRef={bodyEditor}
-              renderPreview={renderPreviewAction}
-              session={bodySession}
-              imageUploadEndpoint={
-                initial.pageId
-                  ? `/api/v1/pages/${initial.pageId}/images`
-                  : `/api/v1/spaces/${encodeURIComponent(spaceKey)}/images`
-              }
-            />
+            <Returning text={writable ? returning : null} onReady={bringBack}>
+              <BodyEditor
+                key={session ? session.provider.clientId : solo ? published.contentHash : 'own'}
+                name="body"
+                initialBody={mode === 'edit' ? published.body : initial.body}
+                serverIssues={problem.blockIssues ?? []}
+                onBodyChange={setBody}
+                handleRef={bodyEditor}
+                renderPreview={renderPreviewAction}
+                session={session}
+                place={{ spaceKey, pageId: initial.pageId, parentId: parentId || null, kind }}
+                onUploading={setUploading}
+                onUnshared={setUnshared}
+                templates={mode === 'create'}
+                toolsSlot={toolsSlot}
+                moreSlot={moreSlot}
+                moreRows={(close) => (
+                  <>
+                    <p className="border-b border-border px-4 py-3 text-sm">
+                      {says.long}
+                      {together ? <span className="block">{together}</span> : null}
+                    </p>
+                    {mode === 'edit' ? (
+                      <MenuRow
+                        icon="pencil"
+                        name={t('changeNoteTitle')}
+                        about={note.trim() || t('changeNoteBelow')}
+                        onChoose={() => {
+                          close();
+                          setAsking('note');
+                        }}
+                      />
+                    ) : null}
+                    {shared && dirty && others.length === 0 && status === 'live' ? (
+                      <>
+                        <MenuRow
+                          icon="delete"
+                          danger
+                          name={t('discardDraft')}
+                          onChoose={() => {
+                            close();
+                            void discard();
+                          }}
+                        />
+                        <MenuLine />
+                      </>
+                    ) : null}
+                  </>
+                )}
+              />
+            </Returning>
+          )}
+
+          {comparing ? null : (
+            <details className="editor-properties" open={resultingPath === 'invalid' || undefined}>
+              <summary className="cursor-pointer">
+                <strong>{t('properties')}</strong>{' '}
+                <span className="text-muted-foreground">
+                  {t(kind === 'human' ? 'propertiesHuman' : 'propertiesTechnical')}{' '}
+                  {segment.trim() === '' ? t('propertiesAddressAuto') : t('propertiesAddress', { segment: slugifySegment(segment) })}
+                </span>
+              </summary>
+              <div className="mt-5 grid max-w-[44rem] gap-5">
+                <div role="group" aria-labelledby="kind-label">
+                  <p id="kind-label" className="mb-2 text-sm font-semibold">
+                    {t('kind')}
+                  </p>
+                  <div className="seg">
+                    {(['human', 'technical'] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={kind === value}
+                        disabled={!writable}
+                        onClick={() => {
+                          kindChosen.current = true;
+                          write('kind', value);
+                        }}
+                      >
+                        {t(value === 'human' ? 'kindHuman' : 'kindTechnical')}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-sm text-muted-foreground">{t('kindHint')}</p>
+                </div>
+                <Field label={t('summary')} htmlFor="summary" hint={t('summaryHint')}>
+                  <Input id="summary" value={summary} readOnly={!writable} onChange={(event) => write('summary', event.target.value)} maxLength={2000} />
+                </Field>
+                <div className="grid gap-1.5">
+                  {addressIn === 'properties' ? segmentField(t('segment'), t(mode === 'create' ? 'segmentHintNew' : 'segmentHint')) : null}
+                  <p className="text-sm text-muted-foreground" aria-live="polite">
+                    {resultingPath === 'invalid'
+                      ? t('resultingPathUnknown')
+                      : resultingPath === null
+                        ? null
+                        : t.rich('resultingPath', { path: `${spaceKey}:${resultingPath}`, code: (chunks) => <code className="font-mono text-foreground">{chunks}</code> })}
+                  </p>
+                </div>
+              </div>
+            </details>
           )}
         </div>
-
-        {shared ? <p className="text-sm text-muted-foreground">{t('sessionAutosave')}</p> : null}
-        {wide || mode === 'create' ? null : (
-          <Field label={t('changeNotePlaceholder')} htmlFor="note" hint={t('changeNoteBelow')}>
-            {noteInput}
-          </Field>
-        )}
-
-        <details className="border-t border-foreground pt-4" open={resultingPath === 'invalid' || undefined}>
-          <summary className="cursor-pointer">
-            <span className="font-semibold">{t('properties')}</span>{' '}
-            <span className="text-muted-foreground">
-              {t(kind === 'human' ? 'propertiesHuman' : 'propertiesTechnical')}
-              {above ? `, ${t('propertiesUnder', { title: above.title })}` : null}
-            </span>
-          </summary>
-          <div className="mt-5 grid gap-5">
-            {mode === 'edit' && initial.pageId ? (
-              <div className="grid gap-5">
-                {kindField}
-                <p>
-                  {t('where')}: {parents.find((parent) => parent.id === initial.parentId)?.title ?? t('parentNone')}.{' '}
-                  <Link href={spacePageMoveHref(spaceKey, initial.pageId)} className="tlink">
-                    {t('moveElsewhere')}
-                  </Link>
-                </p>
-              </div>
-            ) : null}
-            <Field label={t('summary')} htmlFor="summary" hint={t('summaryHint')}>
-              <Input id="summary" name="summary" value={summary} onChange={(event) => setSummary(event.target.value)} maxLength={2000} />
-            </Field>
-            <div className="grid gap-1.5">
-              <Field label={t('segment')} htmlFor="segment" hint={t('segmentHint')}>
-                <Input
-                  id="segment"
-                  name="segment"
-                  value={segment}
-                  onChange={(event) => setSegment(event.target.value)}
-                  maxLength={80}
-                  placeholder={generatedSegment || 'auth'}
-                  className="font-mono"
-                />
-              </Field>
-              <p className="text-sm text-muted-foreground" aria-live="polite">
-                {resultingPath === 'invalid'
-                  ? t('resultingPathUnknown')
-                  : resultingPath === null
-                    ? null
-                    : t.rich('resultingPath', {
-                        space: spaceKey,
-                        path: resultingPath,
-                        code: (chunks) => <code className="font-mono text-foreground">{chunks}</code>,
-                      })}
-              </p>
-            </div>
-          </div>
-        </details>
-      </form>
     </div>
   );
 }
 
+async function forget(pageId: string, textId: string): Promise<void> {
+  const data = new FormData();
+  data.set('pageId', pageId);
+  data.set('textId', textId);
+  await deleteUnsavedTextAction({}, data).catch((error: unknown) => console.error('[pages] a set-aside text was not deleted', error));
+}
+
+/** Puts a text that waits back into the editor inside, once that editor is there. */
+function Returning({ text, onReady, children }: { text: Return | null; onReady: (text: Return) => void; children: ReactNode }) {
+  const ready = useEffectEvent(onReady);
+  useEffect(() => {
+    if (text) ready(text);
+  }, [text]);
+  return children;
+}
+
 /** The title as large as the page will show it, growing with its lines. Enter goes on to the text. */
 function TitleField({
+  fieldRef,
   value,
   size,
   label,
   autoFocus,
+  readOnly,
+  problem,
   onChange,
 }: {
+  fieldRef: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
   size: string;
   label: string;
   autoFocus: boolean;
+  readOnly: boolean;
+  problem: string | null;
   onChange: (value: string) => void;
 }) {
-  const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     // The browser's own autofocus would scroll the way to the page out of sight.
-    if (autoFocus) field.current?.focus({ preventScroll: true });
-  }, [autoFocus]);
+    if (autoFocus) fieldRef.current?.focus({ preventScroll: true });
+  }, [autoFocus, fieldRef]);
   useEffect(() => {
-    const element = field.current;
+    const element = fieldRef.current;
     if (!element) return;
     const fit = () => {
       element.style.height = 'auto';
@@ -714,17 +988,19 @@ function TitleField({
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [value]);
+  }, [value, fieldRef]);
   return (
+    <>
     <textarea
-      ref={field}
+      ref={fieldRef}
       id="title"
-      name="title"
       rows={1}
       value={value}
-      required
+      readOnly={readOnly}
       maxLength={300}
       aria-label={label}
+      aria-invalid={problem !== null}
+      aria-describedby={problem ? 'title-problem' : undefined}
       placeholder={label}
       onChange={(event) => onChange(event.target.value.replace(/\s*\n\s*/g, ' '))}
       onKeyDown={(event) => {
@@ -732,7 +1008,13 @@ function TitleField({
         event.preventDefault();
         document.querySelector<HTMLElement>('.visual-editor-body')?.focus();
       }}
-      className={`${size} block w-full resize-none overflow-hidden bg-transparent pb-1`}
+      className={`${size} block w-full resize-none overflow-hidden bg-transparent pb-1 placeholder:text-muted-foreground`}
     />
+    {problem ? (
+      <p id="title-problem" role="alert" className="mt-1 text-sm font-semibold text-destructive">
+        {problem}
+      </p>
+    ) : null}
+    </>
   );
 }

@@ -87,6 +87,9 @@ export interface ParsedMarkdown {
 
 const parser = unified().use(remarkParse).use(remarkGfm).freeze();
 
+/** The one tag a cell may hold: a line break, which Markdown has no other way to write there. */
+const CELL_BREAK = /^<br\s*\/?>$/i;
+
 /** Raised while converting a block that cannot be represented faithfully. */
 class KeepAsSource extends Error {}
 
@@ -156,6 +159,8 @@ type Mark = { type: string; attrs?: Record<string, unknown> };
 
 interface Converter {
   markdown: string;
+  /** Inside a table cell, where `<br>` is the only way to start a line. */
+  cell?: boolean;
   /** Depth of containers around the node being converted. */
   depth: number;
 }
@@ -222,6 +227,10 @@ function inline(ctx: Converter, nodes: PhrasingContent[], marks: Mark[] = []): J
         out.push(marks.length > 0 ? { type: 'hardBreak', marks } : { type: 'hardBreak' });
         break;
       default:
+        if (ctx.cell && node.type === 'html' && CELL_BREAK.test(node.value)) {
+          out.push(marks.length > 0 ? { type: 'hardBreak', marks } : { type: 'hardBreak' });
+          break;
+        }
         // Raw HTML, references to definitions, footnote references.
         out.push(rawInline(ctx, node, marks));
     }
@@ -242,17 +251,35 @@ function blocks(ctx: Converter, nodes: Array<BlockContent | DefinitionContent>):
   return nodes.map((node) => block(ctx, node));
 }
 
-function listItemContent(ctx: Converter, item: ListItem): JSONContent[] {
+/**
+ * Whether a list item is a task. `- [ ]` with nothing after it counts as well:
+ * GFM reads the box as text there, people mean a task that is not written yet.
+ */
+function checkOf(item: ListItem): boolean | null {
+  if (typeof item.checked === 'boolean') return item.checked;
+  const box = emptyBox(item);
+  return box === null ? null : box !== '[ ]';
+}
+
+function emptyBox(item: ListItem): string | null {
+  const [first] = item.children;
+  const text = first?.type === 'paragraph' && first.children.length === 1 ? first.children[0] : undefined;
+  return text?.type === 'text' && /^\[[ xX]\]$/.test(text.value) ? text.value : null;
+}
+
+function listItemContent(ctx: Converter, item: ListItem, task = false): JSONContent[] {
   const [first, ...rest] = item.children;
+  if (!first) return [{ type: 'paragraph' }];
   // The editor's list item starts with a paragraph; Markdown's may start with
-  // anything, or be empty. Those lists are kept as source.
-  if (!first || first.type !== 'paragraph') throw new KeepAsSource();
-  return [paragraph(ctx, first), ...blocks(ctx, rest)];
+  // anything. Those lists are kept as source.
+  if (first.type !== 'paragraph') throw new KeepAsSource();
+  const line = typeof item.checked !== 'boolean' && task && emptyBox(item) !== null ? { type: 'paragraph' } : paragraph(ctx, first);
+  return [line, ...blocks(ctx, rest)];
 }
 
 function list(ctx: Converter, node: List): JSONContent {
   const inner = nested(ctx);
-  const checked = node.children.map((item) => item.checked);
+  const checked = node.children.map((item) => (node.ordered ? item.checked : checkOf(item)));
   const isTaskList = checked.every((value) => value === true || value === false);
   if (!isTaskList && checked.some((value) => value === true || value === false)) {
     throw new KeepAsSource();
@@ -263,10 +290,10 @@ function list(ctx: Converter, node: List): JSONContent {
     return {
       type: 'taskList',
       attrs: { spread },
-      content: node.children.map((item) => ({
+      content: node.children.map((item, index) => ({
         type: 'taskItem',
-        attrs: { checked: item.checked === true },
-        content: listItemContent(inner, item),
+        attrs: { checked: checked[index] === true },
+        content: listItemContent(inner, item, true),
       })),
     };
   }
@@ -279,7 +306,7 @@ function list(ctx: Converter, node: List): JSONContent {
 }
 
 function table(ctx: Converter, node: Table): JSONContent {
-  const inner = nested(ctx);
+  const inner = { ...nested(ctx), cell: true };
   const columns = Math.max(...node.children.map((row) => row.children.length));
   const align = node.align ?? [];
   return {
@@ -468,12 +495,12 @@ function markNode(mark: Mark): PhrasingContent & Parents {
   }
 }
 
-function leaf(node: JSONContent, isCode: boolean): PhrasingContent | null {
+function leaf(node: JSONContent, isCode: boolean, inCell: boolean): PhrasingContent | null {
   switch (node.type) {
     case 'text':
       return isCode ? { type: 'inlineCode', value: node.text ?? '' } : { type: 'text', value: node.text ?? '' };
     case 'hardBreak':
-      return { type: 'break' };
+      return inCell ? { type: 'html', value: '<br>' } : { type: 'break' };
     case 'image':
       return {
         type: 'image',
@@ -488,8 +515,50 @@ function leaf(node: JSONContent, isCode: boolean): PhrasingContent | null {
   }
 }
 
+const EMPHASIS = new Set(['bold', 'italic', 'strike']);
+
+/**
+ * Spaces at the edge of bold text are taken out of it. Markdown does not see
+ * emphasis whose marker touches a space, and would have to spell the space
+ * `&#x20;`. Between two pieces with the same emphasis a space stays inside.
+ */
+function unmarkEdgeSpaces(nodes: JSONContent[]): JSONContent[] {
+  const pieces = nodes.flatMap((node): JSONContent[] => {
+    const marks = (node.marks ?? []) as Mark[];
+    if (node.type !== 'text' || marks.some((mark) => mark.type === 'code') || !marks.some((mark) => EMPHASIS.has(mark.type))) {
+      return [node];
+    }
+    const [, before = '', words = '', after = ''] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.text ?? '') ?? [];
+    return [before, words, after].filter((part) => part !== '').map((part) => ({ ...node, text: part }));
+  });
+  const has = (node: JSONContent | undefined, type: string): boolean =>
+    ((node?.marks ?? []) as Mark[]).some((mark) => mark.type === type);
+  const blank = (node: JSONContent): boolean => node.type === 'text' && !has(node, 'code') && (node.text ?? '').trim() === '';
+  const wordsBefore: Array<JSONContent | undefined> = [];
+  pieces.reduce<JSONContent | undefined>((last, piece) => {
+    wordsBefore.push(last);
+    return blank(piece) ? last : piece;
+  }, undefined);
+  let next: JSONContent | undefined;
+  const out: JSONContent[] = [];
+  for (let index = pieces.length - 1; index >= 0; index -= 1) {
+    const piece = pieces[index]!;
+    if (!blank(piece)) {
+      next = piece;
+      out.push(piece);
+      continue;
+    }
+    const marks = ((piece.marks ?? []) as Mark[]).filter(
+      (mark) => !EMPHASIS.has(mark.type) || (has(wordsBefore[index], mark.type) && has(next, mark.type)),
+    );
+    out.push({ ...piece, marks });
+  }
+  return out.reverse();
+}
+
 /** Flat, marked inline nodes back into nested Markdown phrasing. */
-function toPhrasing(nodes: JSONContent[]): PhrasingContent[] {
+function toPhrasing(flat: JSONContent[], inCell = false): PhrasingContent[] {
+  const nodes = unmarkEdgeSpaces(flat);
   const root: { children: PhrasingContent[] } = { children: [] };
   const stack: Array<{ mark: Mark; node: PhrasingContent & Parents }> = [];
 
@@ -510,7 +579,7 @@ function toPhrasing(nodes: JSONContent[]): PhrasingContent[] {
       stack.push({ mark, node: created });
       parent = created as { children: PhrasingContent[] };
     }
-    const converted = leaf(node, isCode);
+    const converted = leaf(node, isCode, inCell);
     if (converted) {
       const previous = parent.children[parent.children.length - 1];
       // Adjacent plain text is one text node in Markdown.
@@ -521,9 +590,20 @@ function toPhrasing(nodes: JSONContent[]): PhrasingContent[] {
   return root.children;
 }
 
-/** The line of a block, without the spaces typed at its end: Markdown would have to spell them `&#x20;`. */
+/**
+ * The line of a block, without the spaces and the line breaks at its ends:
+ * Markdown would have to spell the first `&#x20;`, and reads the second as a
+ * backslash.
+ */
 function toLine(children: JSONContent[]): PhrasingContent[] {
-  const line = toPhrasing(children);
+  const words = (node: JSONContent): boolean => node.type !== 'hardBreak' && !(node.type === 'text' && /^[ \t]*$/.test(node.text ?? '') && !node.marks?.some((mark) => mark.type === 'code'));
+  let from = 0;
+  let to = children.length;
+  while (from < to && !words(children[from]!)) from += 1;
+  while (to > from && !words(children[to - 1]!)) to -= 1;
+  const line = toPhrasing(children.slice(from, to));
+  const first = line[0];
+  if (first?.type === 'text') first.value = first.value.replace(/^[ \t]+/, '');
   const last = line.at(-1);
   if (last?.type === 'text') {
     last.value = last.value.replace(/[ \t]+$/, '');
@@ -532,11 +612,37 @@ function toLine(children: JSONContent[]): PhrasingContent[] {
   return line;
 }
 
+/**
+ * The rows of a table with every cell in its own column. Markdown has no merged
+ * cells, so one that spans several is written in the first of them and the rest
+ * are left empty; without this, whatever follows it would move to the left.
+ */
+function layOut(rows: JSONContent[]): JSONContent[][] {
+  const grid: JSONContent[][] = rows.map(() => []);
+  rows.forEach((row, rowIndex) => {
+    let column = 0;
+    for (const cell of row.content ?? []) {
+      while (grid[rowIndex]![column] !== undefined) column += 1;
+      const across = Math.max(1, Number(cell.attrs?.colspan ?? 1) || 1);
+      const down = Math.max(1, Number(cell.attrs?.rowspan ?? 1) || 1);
+      for (let y = rowIndex; y < Math.min(rows.length, rowIndex + down); y += 1) {
+        for (let x = column; x < column + across; x += 1) {
+          grid[y]![x] = y === rowIndex && x === column ? cell : { type: cell.type, attrs: { align: cell.attrs?.align } };
+        }
+      }
+      column += across;
+    }
+  });
+  return grid;
+}
+
 function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
   const children = node.content ?? [];
   switch (node.type) {
-    case 'paragraph':
-      return children.length === 0 ? [] : [{ type: 'paragraph', children: toLine(children) }];
+    case 'paragraph': {
+      const line = toLine(children);
+      return line.length === 0 ? [] : [{ type: 'paragraph', children: line }];
+    }
     case 'heading':
       return [
         {
@@ -562,12 +668,15 @@ function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
           start: node.type === 'orderedList' ? Number(node.attrs?.start ?? 1) : null,
           spread,
           children: children.map(
-            (item): ListItem => ({
-              type: 'listItem',
-              spread,
-              checked: node.type === 'taskList' ? Boolean(item.attrs?.checked) : null,
-              children: (item.content ?? []).flatMap(toBlock),
-            }),
+            (item): ListItem => {
+              const written = (item.content ?? []).flatMap(toBlock);
+              if (node.type !== 'taskList') return { type: 'listItem', spread, checked: null, children: written };
+              const checked = Boolean(item.attrs?.checked);
+              if (item.content?.[0] && !isEmptyParagraph(item.content[0])) return { type: 'listItem', spread, checked, children: written };
+              // The serialiser drops the box of a task with no words, and the task with it.
+              const box: Paragraph = { type: 'paragraph', children: [{ type: 'html', value: checked ? '[x]' : '[ ]' }] };
+              return { type: 'listItem', spread, checked: null, children: [box, ...written] };
+            },
           ),
         },
       ];
@@ -594,10 +703,10 @@ function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
     case 'horizontalRule':
       return [{ type: 'thematicBreak' }];
     case 'table': {
-      const rows = children;
-      const columns = Math.max(1, ...rows.map((row) => (row.content ?? []).length));
+      const rows = layOut(children);
+      const columns = Math.max(1, ...rows.map((row) => row.length));
       const align: AlignType[] = [];
-      const header = rows[0]?.content ?? [];
+      const header = rows[0] ?? [];
       for (let column = 0; column < columns; column += 1) {
         const value = header[column]?.attrs?.align;
         align.push(value === 'left' || value === 'center' || value === 'right' ? value : null);
@@ -606,8 +715,7 @@ function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
         {
           type: 'table',
           align,
-          children: rows.map((row) => {
-            const cells = row.content ?? [];
+          children: rows.map((cells) => {
             return {
               type: 'tableRow',
               children: Array.from({ length: columns }, (_, column) => ({
@@ -615,9 +723,9 @@ function toBlock(node: JSONContent): Array<BlockContent | DefinitionContent> {
                 children: toPhrasing(
                   (cells[column]?.content ?? []).flatMap((cellBlock, index, all) => [
                     ...(cellBlock.content ?? []),
-                    // A cell holds one line; pasted multi-paragraph cells are joined.
-                    ...(index < all.length - 1 ? [{ type: 'text', text: ' ' }] : []),
+                    ...(index < all.length - 1 ? [{ type: 'hardBreak' }] : []),
                   ]),
+                  true,
                 ),
               })),
             };
@@ -652,10 +760,16 @@ const calloutHandler: Handle = (node, _parent, state, info) => {
 /**
  * Text, with a mention written the way people and agents write one: `@[Ada
  * Lovelace]`, not `@\\[Ada Lovelace]`. A bracket followed by `(` keeps its
- * escape, because without it that would be a link.
+ * escape, because without it that would be a link. A star or an underscore
+ * between two spaces means itself, so `2 * 3` is written `2 * 3`.
  */
 const textHandler: Handle = (node, _parent, state, info) =>
-  state.safe((node as { value: string }).value, info).replace(/@\\\[([^\]\n]{1,100})\](?![(:[])/g, '@[$1]');
+  state
+    .safe((node as { value: string }).value, info)
+    .replace(/@\\\[([^\]\n]{1,100})\](?![(:[])/g, '@[$1]')
+    .replace(/(?<=[^\s] )(?:\\[*_])+(?= )/g, (stars) => stars.replaceAll('\\', ''))
+    // Inside a word an underscore is an underscore: `snake_case`.
+    .replace(/(?<=[\p{L}\p{N}])(?:\\_)+(?=[\p{L}\p{N}])/gu, (marks) => marks.replaceAll('\\', ''));
 
 /**
  * Wraps the table serialiser so a delimiter row reads `| --- | :---: |`, the
@@ -698,6 +812,18 @@ function remarkTableDelimiters(this: unknown): void {
   if (base) extensions.push({ handlers: { table: tableHandler(base) } });
 }
 
+/**
+ * What stands on the next line inside a list item without becoming part of the
+ * block above it. Everything else gets an empty line even in a tight list: a
+ * paragraph right under a table is a row of it, and one under a quote is in it.
+ */
+const joinInItem: NonNullable<StringifyOptions['join']>[number] = (left, right, parent) => {
+  if (parent.type !== 'listItem' || parent.spread) return undefined;
+  if (left.type === 'code' || left.type === 'heading') return 0;
+  if (left.type !== 'paragraph') return 1;
+  return right.type === 'code' || right.type === 'heading' || right.type === 'blockquote' || (right.type === 'list' && (!right.ordered || (right.start ?? 1) === 1)) ? 0 : 1;
+};
+
 function stringifyOptions(style: MarkdownStyle): StringifyOptions {
   return {
     bullet: style.bullet,
@@ -712,6 +838,7 @@ function stringifyOptions(style: MarkdownStyle): StringifyOptions {
     closeAtx: false,
     ruleRepetition: 3,
     ruleSpaces: false,
+    join: [joinInItem],
     handlers: { callout: calloutHandler, text: textHandler } as unknown as StringifyOptions['handlers'],
   };
 }

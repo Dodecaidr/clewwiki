@@ -187,3 +187,16 @@ describe('block marks', () => {
     expect(forged).not.toContain('data-comments');
   });
 });
+
+describe('a picture with a caption', () => {
+  it('shows it under the picture, as text', async () => {
+    expect(await renderMarkdown('![Graph](/a.png "Load on <b>Monday</b>")')).toBe(
+      '<figure><img src="/a.png" alt="Graph"><figcaption>Load on &#x3C;b>Monday&#x3C;/b></figcaption></figure>',
+    );
+  });
+
+  it('is left alone without one, and inside a sentence', async () => {
+    expect(await renderMarkdown('![Graph](/a.png)')).not.toContain('figure');
+    expect(await renderMarkdown('See ![Graph](/a.png "Load")')).toContain('title="Load"');
+  });
+});

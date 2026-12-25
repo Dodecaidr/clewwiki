@@ -99,8 +99,8 @@ describe('renderChartSvg', () => {
     const light = renderChartSvg(CHART_EXAMPLES['stacked-bar']);
     const dark = renderChartSvg(CHART_EXAMPLES['stacked-bar'], { mode: 'dark' });
     expect(light).toContain('chart-fill-3');
-    expect(light).toContain('#2a78d6');
-    expect(dark).toContain('#3987e5');
+    expect(light).toContain('#0a0a0a');
+    expect(dark).toContain('#f5f5f3');
   });
 
   it('handles large series without per-mark titles', () => {
