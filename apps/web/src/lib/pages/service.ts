@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle
 import { claims, pageComments, pageRevisions, pageReviews, pages, spaces } from '@clewwiki/db';
 import type { SQL } from 'drizzle-orm';
 import { diffText, splitLines } from '@clewwiki/content/diff';
+import { isUnspaced, unspacedWords } from '@clewwiki/content/scripts';
 import type { ActorKind, PageKind, RevisionOrigin } from '@clewwiki/db';
 
 import { computeContentHash } from './content';
@@ -2161,6 +2162,22 @@ export function readMarks(value: string): MarkedText {
   return pieces;
 }
 
+/** The text with every occurrence of the terms marked, whatever its case. */
+export function markTerms(text: string, terms: readonly string[]): MarkedText {
+  if (text === '' || terms.length === 0) return text === '' ? [] : [{ text, hit: false }];
+  const words = [...terms].sort((a, b) => b.length - a.length).map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text
+    .split(new RegExp(`(${words.join('|')})`, 'iu'))
+    .map((piece, index) => ({ text: piece, hit: index % 2 === 1 }))
+    .filter((piece) => piece.text !== '');
+}
+
+/** Characters of the text shown before and after what was found in it. */
+const BEFORE_HIT = 30;
+const SNIPPET_LENGTH = 140;
+/** A term is looked for in the whole text, so their number is the price of the search. */
+const MAX_LOOSE_TERMS = 8;
+
 interface SearchRow extends Record<string, unknown> {
   id: string;
   space_id: string;
@@ -2175,6 +2192,24 @@ interface SearchRow extends Record<string, unknown> {
   updated_by_id: string;
   snippet: string;
   marked_title: string;
+}
+
+function hitOf(row: SearchRow, title: MarkedText, snippet: MarkedText, partial: boolean): SearchHit {
+  return {
+    pageId: row.id,
+    spaceId: row.space_id,
+    spaceKey: row.space_key,
+    spaceName: row.space_name,
+    path: row.path,
+    title: row.title,
+    kind: row.kind,
+    snippet: snippet.map((piece) => piece.text).join(''),
+    marked: { title, snippet },
+    contentHash: row.content_hash,
+    updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
+    updatedBy: { type: row.updated_by_type, id: row.updated_by_id },
+    partial,
+  };
 }
 
 /**
@@ -2247,24 +2282,54 @@ export async function searchPages(
 
     const rows = Array.isArray(result) ? (result as SearchRow[]) : [];
     return rows.map((row) => {
-      const snippet = readMarks(row.snippet ?? '');
-      return {
-        pageId: row.id,
-        spaceId: row.space_id,
-        spaceKey: row.space_key,
-        spaceName: row.space_name,
-        path: row.path,
-        title: row.title,
-        kind: row.kind,
-        snippet: snippet.map((piece) => piece.text).join(''),
-        marked: { title: readMarks(row.marked_title), snippet },
-        contentHash: row.content_hash,
-        updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
-        updatedBy: { type: row.updated_by_type, id: row.updated_by_id },
-        partial,
-      };
+      return hitOf(row, readMarks(row.marked_title), readMarks(row.snippet ?? ''), partial);
     });
   };
+
+  // Japanese and Chinese have no spaces, so the index holds whole phrases: a
+  // word in the middle of one is found by reading the text itself.
+  const written = searchTerms(query, MAX_LOOSE_TERMS);
+  const loose = async (terms: readonly string[], partial: boolean, afterUnspaced = false): Promise<SearchHit[]> => {
+    if (terms.length === 0) return [];
+    const has = (field: SQL, term: string): SQL =>
+      // The terms are letters and digits only, see `searchTerms`.
+      afterUnspaced ? sql`${field} ~* ${`[ぁ-ヿ一-鿿]${term}`}` : sql`strpos(lower(${field}), ${term}) > 0`;
+    const count = (field: SQL): SQL => sql`(${sql.join(terms.map((term) => sql`(${has(field, term)})::int`), sql` + `)})`;
+    const each = sql.join(
+      terms.map((term) => has(sql`(p.title || ' ' || coalesce(p.summary, '') || ' ' || p.body)`, term)),
+      partial ? sql` or ` : sql` and `,
+    );
+    const text = sql`(p.title || ' ' || coalesce(p.summary, '') || ' ' || p.body)`;
+    const result = await db.execute<SearchRow>(sql`
+      select f.*, substr(f.plain, greatest(f.at - ${BEFORE_HIT}, 1), ${SNIPPET_LENGTH}) as snippet, f.at > ${BEFORE_HIT + 1} as cut
+      from (
+        select p.id, p.space_id, s.key as space_key, s.name as space_name, p.path, p.title, p.kind,
+               p.content_hash, p.updated_at, p.updated_by_type, p.updated_by_id,
+               p.title as marked_title, t.plain,
+               coalesce((select min(nullif(strpos(lower(t.plain), term), 0)) from unnest(array[${sql.join(terms.map((term) => sql`${term}::text`), sql`, `)}]) as term), 1) as at
+        from pages p
+        join spaces s on s.id = p.space_id and s.workspace_id = p.workspace_id,
+        lateral (select coalesce(p.summary || ' ', '') || regexp_replace(p.body, ${LINK_WITH_TARGET}, ${'\\1'}, 'g') as plain) as t
+        where p.workspace_id = ${workspaceId}
+          and p.space_id in (${spaceFilter})
+          and p.deleted_at is null
+          ${options.includeArchived ? sql`` : sql`and p.archived_at is null`}
+          ${options.kind ? sql`and p.kind = ${options.kind}::page_kind` : sql``}
+          and (${each})
+        order by ${partial ? sql`${count(text)} desc, ` : sql``}${count(sql`p.title`)} desc, p.updated_at desc
+        limit ${limit}
+      ) as f
+    `);
+    return (Array.isArray(result) ? (result as unknown as (SearchRow & { cut: boolean })[]) : []).map((row) => {
+      const snippet = markTerms(`${row.cut ? '… ' : ''}${row.snippet.replace(/\s+/g, ' ').trim()}`, terms);
+      return hitOf(row, markTerms(row.title, terms), snippet, partial);
+    });
+  };
+  if (isUnspaced(query)) {
+    const whole = await loose(written, false);
+    if (whole.length > 0) return whole;
+    return loose(written.flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term])).slice(0, MAX_LOOSE_TERMS), true);
+  }
 
   const direct = await run(sql`plainto_tsquery('russian', ${query})`);
   if (direct.length > 0) return direct;
@@ -2275,6 +2340,10 @@ export async function searchPages(
   if (terms.length === 0) return [];
   const beginnings = await run(sql`to_tsquery('russian', ${toPrefixQuery(terms)})`);
   if (beginnings.length > 0) return beginnings;
+
+  // `環境はDockerで`: a Latin word inside such a phrase.
+  const inside = await loose(written, false, true);
+  if (inside.length > 0) return inside;
 
   // Still nothing: pages with some of the words, those with the most first. A
   // word is also tried as typed on the other keyboard layout and as the title

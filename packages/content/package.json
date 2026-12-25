@@ -13,6 +13,7 @@
     "./mermaid": "./src/mermaid.ts",
     "./paragraphs": "./src/paragraphs.ts",
     "./paths": "./src/paths.ts",
+    "./scripts": "./src/scripts.ts",
     "./skill": "./src/skill.ts",
     "./slug": "./src/slug.ts"
   },

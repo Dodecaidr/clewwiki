@@ -72,6 +72,20 @@ describe('names in any alphabet and as the editor saves them', () => {
   });
 });
 
+describe('names in a text without spaces', () => {
+  it('finds a name right after a character and ends it where the characters begin again', () => {
+    expect(parseMentions('担当@Danaさんに確認')).toEqual(['Dana']);
+    expect(parseMentions('请@backend-agent检查')).toEqual(['backend-agent']);
+    expect(parseMentions('請@[山田太郎]確認')).toEqual(['山田太郎']);
+  });
+
+  it('brackets a name written in such characters, and still knows an address', () => {
+    expect(mentionSyntax('山田太郎')).toBe('@[山田太郎]');
+    expect(parseMentions('連絡先はdana@example.comです')).toEqual([]);
+    expect(mentionBeingTyped('担当@Da', 5)).toEqual({ from: 2, query: 'Da' });
+  });
+});
+
 describe('offering names while one is typed', () => {
   const people: Mentionable[] = ['Grace Hopper', 'Ada Lovelace', 'docs-ada', 'Canada desk'].map((name) => ({
     type: 'user',

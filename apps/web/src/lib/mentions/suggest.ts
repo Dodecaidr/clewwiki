@@ -1,4 +1,4 @@
-import { mentionKey } from './parse';
+import { NOT_IN_A_WORD, mentionKey } from './parse';
 
 /** Somebody who can be offered while a name is being typed. */
 export interface Mentionable {
@@ -31,8 +31,10 @@ export function matchMentionable(all: readonly Mentionable[], typed: string): Me
     .map((candidate) => candidate.entry);
 }
 
+const UNFINISHED = new RegExp(`${NOT_IN_A_WORD}@\\[?([\\p{L}\\p{N}][^\\n@[\\]]{0,59})?$`, 'u');
+
 /** The unfinished mention that ends at `caret`, if there is one: where its `@` is and what follows it. */
 export function mentionBeingTyped(text: string, caret: number): { from: number; query: string } | null {
-  const match = /(?<![\p{L}\p{N}_@])@\[?([\p{L}\p{N}][^\n@[\]]{0,59})?$/u.exec(text.slice(0, caret));
+  const match = UNFINISHED.exec(text.slice(0, caret));
   return match ? { from: match.index, query: match[1] ?? '' } : null;
 }
